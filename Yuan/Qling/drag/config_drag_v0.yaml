@@ -1,0 +1,43 @@
+# Nova2 drag task, dirfrac-v2 mechanics, PPO recipe inherited verbatim
+# from the IJRR config_line_cont_dirfrac_v2.yaml mainline.
+env:
+  n_envs: 128
+  dt: 0.05              # 20 Hz control
+  device: cpu
+  seed: 0
+  max_steps: 400        # 20 s per episode
+  n_pool: 10000
+  goal_eps: 0.025
+  static_eps: 0.05
+
+ppo:
+  total_timesteps: 30000000
+  learning_rate: 3.0e-4
+  n_steps: 32
+  anneal_lr: true
+  gamma: 0.99
+  gae_lambda: 0.95
+  n_minibatches: 32
+  update_epochs: 10
+  norm_adv: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.01
+  vf_coef: 0.5
+  max_grad_norm: 0.5
+  target_kl: 0.02
+  hidden_dim: 512
+  init_log_std: -0.5
+  normalize_returns: true
+  # entropy of the SQUASHED action (tanh Jacobian corrected) -- the v2
+  # lesson: without it log_std pins at the cap and actions go bang-bang
+  squashed_entropy: true
+  # reproducibility: fixes net init + action sampling (task pool has its
+  # own env.seed)
+  torch_seed: 0
+
+train:
+  eval_every: 250000
+  eval_n_envs: 256
+  eval_seed: 42
+  ckpt_every_n_updates: 10

@@ -1,0 +1,48 @@
+# 45x35 container turnaround with ONE regrasp (strict plan:
+# Wm4a wp0-42 -> S9a wp42-52). Margin-governed dirfrac + release action.
+env:
+  kind: regrasp
+  scenario:
+    L: 0.45
+    W: 0.35
+    H: 0.26
+    slot_center: [0.495, 0.30]
+    pull_out_x: 0.015
+    turn_center: [-0.05, 0.44]   # fixed-checker strict plan: 1 regrasp
+    n_pull: 9
+    n_transit: 6
+    n_rot: 25
+  n_envs: 128
+  dt: 0.05
+  device: cpu
+  seed: 0
+  max_steps: 1000
+  margin_speed_scale: 0.03
+
+ppo:
+  total_timesteps: 10000000
+  learning_rate: 3.0e-4
+  n_steps: 32
+  anneal_lr: true
+  gamma: 0.99
+  gae_lambda: 0.95
+  n_minibatches: 32
+  update_epochs: 10
+  norm_adv: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.01
+  vf_coef: 0.5
+  max_grad_norm: 0.5
+  target_kl: 0.02
+  hidden_dim: 512
+  init_log_std: -0.5
+  normalize_returns: true
+  squashed_entropy: true
+  torch_seed: 0
+
+train:
+  eval_every: 250000
+  eval_n_envs: 128
+  eval_seed: 42
+  ckpt_every_n_updates: 10

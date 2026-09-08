@@ -189,6 +189,9 @@ class DragEnvConfig:
     #       random terrains (only BottleTerrainEnv reads it); each env
     #       slot is bound to bank entry (env_index % T) for its lifetime.
     terrain_bank: str = ''
+    #   contact_bank: npz of 3-D contact-family tables Zc(phi, psi, u)
+    #       (only BottleContactEnv reads it; relaxed-contact regime).
+    contact_bank: str = ''
 
 
 class Nova2DragEnv:

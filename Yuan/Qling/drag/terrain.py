@@ -95,6 +95,24 @@ def resting_fields(terrain: Terrain, w_eff: float, body_r: float,
     return z_best, ph_best
 
 
+def contact_slab(terrain: Terrain, w_eff: float, body_r: float,
+                 ug: np.ndarray, phis: np.ndarray):
+    """z(phi, u): lowest NON-PENETRATING center height at each FIXED
+    pitch (relative to the flat resting height). No argmin -- this is
+    the whole one-parameter contact family the relaxed-contact regime
+    moves in: at every (u, phi) the returned height touches the
+    terrain somewhere (>=1 contact point) by construction."""
+    s = np.linspace(-1.0, 1.0, 81)
+    out = np.zeros((len(phis), len(ug)))
+    for j, phi in enumerate(phis):
+        ys = (ug[:, None] + body_r * math.sin(phi)
+              + s[None, :] * w_eff * math.cos(phi))
+        hs = terrain.h(ys)
+        z_face = (hs - s[None, :] * w_eff * math.sin(phi)).max(axis=1)
+        out[j] = z_face + body_r * math.cos(phi) - body_r
+    return out
+
+
 def build_tables(terrain: Terrain, body_r: float, half_len: float,
                  y_lo: float, y_hi: float, ny: int = 601,
                  npsi: int = 61):

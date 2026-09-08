@@ -24,6 +24,8 @@ from .bottle_terrain_fixeda import BottleTerrainFixedAEnv
 from .bottle_terrain_blind import BottleTerrainBlindEnv
 from .bottle_terrain_mem import BottleTerrainMemEnv
 from .bottle_terrain_scan import BottleTerrainScanEnv
+from .bottle_terrain2_env import BottleTerrain2Env
+from .bottle_contact_env import BottleContactEnv
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
@@ -44,13 +46,18 @@ def main():
              'bottle_terrain_fixeda': BottleTerrainFixedAEnv,
              'bottle_terrain_blind': BottleTerrainBlindEnv,
              'bottle_terrain_mem': BottleTerrainMemEnv,
-             'bottle_terrain_scan': BottleTerrainScanEnv}
+             'bottle_terrain_scan': BottleTerrainScanEnv,
+             'bottle_terrain2': BottleTerrain2Env,
+             'bottle_contact': BottleContactEnv}
     env = kinds[cfg['env'].get('kind', 'bottle_terrain')](
         DragEnvConfig(**kw))
     print(f'bank {kw["terrain_bank"]}  T={env.tab_dz.shape[0]}')
 
-    def surf_at(yv, rows=None):
-        tid = env.terrain_id if rows is None else env.terrain_id[rows]
+    def surf_at(yv, xv=None):
+        tid = env.terrain_id
+        if hasattr(env, 'gamma') and xv is not None:
+            sg, cg = env._axes(tid)
+            yv = env._u_of(xv, yv, sg.unsqueeze(1), cg.unsqueeze(1))
         y = yv.clamp(float(env.prof_y[0]), float(env.prof_y[-1]))
         i = torch.bucketize(y, env.prof_y).clamp(1, len(env.prof_y) - 1)
         w = (y - env.prof_y[i - 1]) / (env.prof_y[i] - env.prof_y[i - 1])
@@ -74,21 +81,31 @@ def main():
                            device=DEV)
     p, R, _, _ = env._frames(env.q)
     c0, ps0 = env._center(p, R)
-    dz0, _, _, _ = env._fields(c0[:, 1], ps0)
-    # goal center height field
     ax_y = torch.cos(env.goal_phi) * torch.sin(env.goal_yaw)
+    ax_x = torch.cos(env.goal_phi) * torch.cos(env.goal_yaw)
     gy = env.goal_xy[:, 1] + (L_ / 2) * ax_y
-    dzg, _, _, _ = env._fields(gy, env.goal_yaw)
+    gx = env.goal_xy[:, 0] + (L_ / 2) * ax_x
+    if isinstance(env, BottleTerrain2Env):
+        sg0, cg0 = env._axes(env.terrain_id)
+        u0 = env._u_of(c0[:, 0], c0[:, 1], sg0, cg0)
+        ug = env._u_of(gx, gy, sg0, cg0)
+        (dz0, _, _, _), _ = env._fields2(c0[:, 0], c0[:, 1], ps0)
+        (dzg, _, _, _), _ = env._fields2(gx, gy, env.goal_yaw)
+    else:
+        u0, ug = c0[:, 1], gy
+        dz0, _, _, _ = env._fields(c0[:, 1], ps0)
+        dzg, _, _, _ = env._fields(gy, env.goal_yaw)
     dh = (dzg - dz0).abs()
-    # folds crossed: count bank knots strictly between start/goal center-y
+    # folds crossed: count bank knots strictly between start/goal
+    # SLOPE-DIRECTION coordinates
     ky = torch.tensor(env.bank_knots_y[env.terrain_id.cpu().numpy()],
                       device=DEV, dtype=torch.float32)
     nk = torch.tensor(env.bank_n_knots[env.terrain_id.cpu().numpy()],
                       device=DEV)
     idx = torch.arange(ky.shape[1], device=DEV).unsqueeze(0)
     interior = (idx >= 1) & (idx < (nk - 1).unsqueeze(1))
-    lo = torch.minimum(c0[:, 1], gy).unsqueeze(1)
-    hi = torch.maximum(c0[:, 1], gy).unsqueeze(1)
+    lo = torch.minimum(u0, ug).unsqueeze(1)
+    hi = torch.maximum(u0, ug).unsqueeze(1)
     folds = ((ky > lo) & (ky < hi) & interior).sum(dim=1)
 
     succ = torch.zeros(N, dtype=torch.bool, device=DEV)
@@ -113,7 +130,7 @@ def main():
                               .unsqueeze(-1)).squeeze(-1)
                 cw = (torch.einsum('bij,cj->bci', R_obj, corners)
                       + p_obj.unsqueeze(1))
-                surf = surf_at(cw[..., 1])
+                surf = surf_at(cw[..., 1], cw[..., 0])
                 clear = (cw[..., 2] - surf).amin(dim=1)
                 pen = -clear
                 pen_all += pen[alive].tolist()
@@ -124,11 +141,22 @@ def main():
                         pen_worst[t_i] = max(pen_worst.get(t_i, 0.0),
                                              float(pen[i]))
                 cc, ps = env._center(pp, RR)
-                _, phi, _, _ = env._fields(cc[:, 1], ps)
                 u_b = R_obj[:, :, 1]
-                n = torch.stack([torch.zeros_like(phi),
-                                 -torch.sin(phi), torch.cos(phi)], dim=1)
-                roll = torch.cross(u_b, n, dim=1).norm(dim=1)
+                if isinstance(env, BottleContactEnv):
+                    # pitch is a free DOF here: the family violation
+                    # is roll alone
+                    roll = u_b[:, 0].abs()
+                elif isinstance(env, BottleTerrain2Env):
+                    (_, phi, _, _), (sg, cg) = env._fields2(
+                        cc[:, 0], cc[:, 1], ps)
+                    n = env._normal(phi, sg, cg)
+                    roll = torch.cross(u_b, n, dim=1).norm(dim=1)
+                else:
+                    _, phi, _, _ = env._fields(cc[:, 1], ps)
+                    n = torch.stack([torch.zeros_like(phi),
+                                     -torch.sin(phi),
+                                     torch.cos(phi)], dim=1)
+                    roll = torch.cross(u_b, n, dim=1).norm(dim=1)
                 roll_all += roll[alive].tolist()
                 qd_viol += int(((env.qdot.abs() > env.qd_limit * 1.001)
                                 .any(dim=1) & alive).sum())

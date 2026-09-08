@@ -165,11 +165,15 @@ class BottleContactEnv(BottleTerrainScanEnv):
         settled = dphi <= TILT_SUCC
         info['success'] = info['success'] & settled
         info['is_placed'] = info['is_placed'] & settled
-        # dense settle shaping, LINEAR like the yaw term (a hard
-        # success gate alone is a cliff: transport converged at
-        # placed 0.89 / success 0.23 with the bottle parked tilted
-        # and no gradient telling it to lie down)
-        r = r + 0.1 * (1.0 - dphi / (math.pi / 4.0))
+        # dense settle shaping, LINEAR like the yaw term. A hard
+        # success gate alone is a cliff (transport converged to a
+        # TILTED PARK at placed 0.89 / success 0.23); a scripted
+        # probe showed settling from a 24-deg park takes ~3 s and
+        # succeeds 71/76 -- the skill is easy, so the shaping only
+        # needs to price tilt correctly from the START of training
+        # (warm-starting from the tilted-park optimum did not escape
+        # at weight 0.1).
+        r = r + 0.25 * (1.0 - dphi / (math.pi / 4.0))
         return r, info
 
     # -- obs -----------------------------------------------------------

@@ -90,6 +90,10 @@ def main():
     succ = torch.zeros(N, dtype=torch.bool, device=DEV)
     pen_all, roll_all, qd_viol, dq_max, marg_min = [], [], 0, 0.0, 1.0
     pen_worst = {}                       # terrain -> worst frame pen
+    hov_all = []                         # two-sided: min corner
+    #                                      clearance ABOVE the surface
+    #                                      (levitation, the descent-side
+    #                                      violation penetration misses)
     q_prev = env.q.clone()
     with torch.no_grad():
         for t in range(env.cfg.max_steps):
@@ -106,8 +110,10 @@ def main():
                 cw = (torch.einsum('bij,cj->bci', R_obj, corners)
                       + p_obj.unsqueeze(1))
                 surf = surf_at(cw[..., 1])
-                pen = -(cw[..., 2] - surf).amin(dim=1)
+                clear = (cw[..., 2] - surf).amin(dim=1)
+                pen = -clear
                 pen_all += pen[alive].tolist()
+                hov_all += clear.clamp(min=0)[alive].tolist()
                 for i in (pen > 0.002).nonzero().squeeze(1).tolist():
                     if alive[i]:
                         t_i = int(env.terrain_id[i])
@@ -165,6 +171,11 @@ def main():
         top = sorted(pen_worst.items(), key=lambda x: -x[1])[:5]
         print('    >2mm frames on terrains: '
               + '  '.join(f'#{t} {v*1000:.1f}mm' for t, v in top))
+    hov_all = np.array(hov_all)
+    print(f'[1b] levitation (corner gap above surface): max '
+          f'{hov_all.max()*1000:.2f}mm  '
+          f'p99 {np.percentile(hov_all, 99)*1000:.3f}mm  '
+          f'med {np.median(hov_all)*1000:.4f}mm')
     print(f'[2] body-attitude dev: max {roll_all.max():.2f}deg  '
           f'p99 {np.percentile(roll_all, 99):.3f}deg')
     if succ.any():

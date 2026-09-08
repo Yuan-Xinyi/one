@@ -161,9 +161,15 @@ class BottleContactEnv(BottleTerrainScanEnv):
         center, hd = self._center(p, R)
         phi, _ = self._phi_of(R)
         _, phi_star, _, _ = super()._fields(center[:, 1], hd)
-        settled = (phi - phi_star).abs() <= TILT_SUCC
+        dphi = (phi - phi_star).abs()
+        settled = dphi <= TILT_SUCC
         info['success'] = info['success'] & settled
         info['is_placed'] = info['is_placed'] & settled
+        # dense settle shaping, LINEAR like the yaw term (a hard
+        # success gate alone is a cliff: transport converged at
+        # placed 0.89 / success 0.23 with the bottle parked tilted
+        # and no gradient telling it to lie down)
+        r = r + 0.1 * (1.0 - dphi / (math.pi / 4.0))
         return r, info
 
     # -- obs -----------------------------------------------------------

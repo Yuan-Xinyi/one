@@ -36,6 +36,7 @@ from .bottle_slope_env import BottleSlopeEnv
 from .bottle_hill_env import BottleHillEnv
 from .bottle_terrain_env import BottleTerrainEnv
 from .bottle_terrain_fixeda import BottleTerrainFixedAEnv
+from .bottle_terrain_blind import BottleTerrainBlindEnv
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import PPOConfig, train  # noqa: E402
@@ -47,13 +48,15 @@ ENV_KINDS = {'drag': Nova2DragEnv, 'container': ContainerDragEnv,
              'bottle_slope': BottleSlopeEnv,
              'bottle_hill': BottleHillEnv,
              'bottle_terrain': BottleTerrainEnv,
-             'bottle_terrain_fixeda': BottleTerrainFixedAEnv}
+             'bottle_terrain_fixeda': BottleTerrainFixedAEnv,
+             'bottle_terrain_blind': BottleTerrainBlindEnv}
 
 
 def build_env(kind, cfg_obj, sc_kwargs):
     cls = ENV_KINDS[kind]
     if kind in ('drag', 'bottle', 'bottle_slope', 'bottle_hill',
-                'bottle_terrain', 'bottle_terrain_fixeda'):
+                'bottle_terrain', 'bottle_terrain_fixeda',
+                'bottle_terrain_blind'):
         return cls(cfg_obj)
     sc = ContainerScenario(**sc_kwargs) if sc_kwargs else None
     return cls(cfg_obj, scenario=sc)

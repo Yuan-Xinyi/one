@@ -21,6 +21,7 @@ import yaml
 from .drag_env import DragEnvConfig
 from .bottle_terrain_env import BottleTerrainEnv
 from .bottle_terrain_fixeda import BottleTerrainFixedAEnv
+from .bottle_terrain_blind import BottleTerrainBlindEnv
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
@@ -38,7 +39,8 @@ def main():
     if len(sys.argv) > 5:
         kw['terrain_bank'] = sys.argv[5]
     kinds = {'bottle_terrain': BottleTerrainEnv,
-             'bottle_terrain_fixeda': BottleTerrainFixedAEnv}
+             'bottle_terrain_fixeda': BottleTerrainFixedAEnv,
+             'bottle_terrain_blind': BottleTerrainBlindEnv}
     env = kinds[cfg['env'].get('kind', 'bottle_terrain')](
         DragEnvConfig(**kw))
     print(f'bank {kw["terrain_bank"]}  T={env.tab_dz.shape[0]}')

@@ -15,6 +15,9 @@ import yaml
 
 from .drag_env import DragEnvConfig
 from .bottle_terrain_env import BottleTerrainEnv
+from .bottle_terrain_blind import BottleTerrainBlindEnv
+from .bottle_terrain_mem import BottleTerrainMemEnv
+from .bottle_terrain_scan import BottleTerrainScanEnv
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
@@ -32,7 +35,12 @@ def main():
     if bank:
         kw['terrain_bank'] = bank
     kw.update(n_envs=N, seed=SEED, device=DEV, start_mode='wp0')
-    env = BottleTerrainEnv(DragEnvConfig(**kw))
+    kinds = {'bottle_terrain': BottleTerrainEnv,
+             'bottle_terrain_blind': BottleTerrainBlindEnv,
+             'bottle_terrain_mem': BottleTerrainMemEnv,
+             'bottle_terrain_scan': BottleTerrainScanEnv}
+    env = kinds[cfg['env'].get('kind', 'bottle_terrain')](
+        DragEnvConfig(**kw))
     agent = Agent(env.obs_dim, env.act_dim, hidden_dim=512,
                   init_log_std=-0.5, squashed_entropy=True).to(DEV)
     agent.load_state_dict(torch.load(ckpt, map_location=DEV))

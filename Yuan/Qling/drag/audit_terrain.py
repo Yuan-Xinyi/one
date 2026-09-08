@@ -42,6 +42,10 @@ def main():
     kw.update(n_envs=N, seed=SEED, device=DEV, start_mode='wp0')
     if len(sys.argv) > 5:
         kw['terrain_bank'] = sys.argv[5]
+        if kw.get('contact_bank'):
+            # keep the contact tables paired with the terrain bank
+            kw['contact_bank'] = sys.argv[5].replace('bank_',
+                                                     'contact_')
     kinds = {'bottle_terrain': BottleTerrainEnv,
              'bottle_terrain_fixeda': BottleTerrainFixedAEnv,
              'bottle_terrain_blind': BottleTerrainBlindEnv,

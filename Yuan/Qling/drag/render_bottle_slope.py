@@ -77,6 +77,19 @@ def main():
         THETA = math.radians(float(d['theta_deg']))
     if 'knots' in d:
         KNOTS = d['knots']
+    # rotated-extrusion terrain: fold lines at angle gamma; the whole
+    # raised structure is the axis-aligned one rotated by -gamma about
+    # the vertical axis through (0, Y_FOLD)
+    gam = math.radians(float(d['gamma_deg'])) if 'gamma_deg' in d \
+        else 0.0
+    cgam, sgam = math.cos(-gam), math.sin(-gam)
+    Rg_z = np.array([[cgam, -sgam, 0.0], [sgam, cgam, 0.0],
+                     [0.0, 0.0, 1.0]])
+    piv = np.array([0.0, Y_FOLD, 0.0])
+
+    def place(body, rotmat, pos):
+        body.set_rotmat_pos(rotmat=Rg_z @ rotmat,
+                            pos=Rg_z @ (np.asarray(pos) - piv) + piv)
 
     kin = BatchedChainKinematics(NOVA2, dtype=torch.float32,
                                  tcp_offset=GRIPPER_TCP_OFFSET)
@@ -109,7 +122,7 @@ def main():
                           rgb=(0.72, 0.74, 0.80))
             nrm = np.array([0.0, -math.sin(ang), math.cos(ang)])
             mid = np.array([0.0, (y0 + y1) / 2, (z0k + z1k) / 2])                 - 0.012 * nrm
-            b.set_rotmat_pos(rotmat=rotx(ang), pos=mid)
+            place(b, rotx(ang), mid)
             b.attach_to(base.scene)
     else:
         ramp_len = 0.45

@@ -18,11 +18,15 @@ from .bottle_terrain_env import BottleTerrainEnv
 from .bottle_terrain_blind import BottleTerrainBlindEnv
 from .bottle_terrain_mem import BottleTerrainMemEnv
 from .bottle_terrain_scan import BottleTerrainScanEnv
+from .bottle_terrain2_env import BottleTerrain2Env
+from .bottle_contact_env import BottleContactEnv
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
 
-SEED, N, DEV = 123, 512, 'cuda'
+import os
+SEED, DEV = 123, 'cuda'
+N = int(os.environ.get('QLING_REC_N', 512))
 
 
 def main():
@@ -38,7 +42,9 @@ def main():
     kinds = {'bottle_terrain': BottleTerrainEnv,
              'bottle_terrain_blind': BottleTerrainBlindEnv,
              'bottle_terrain_mem': BottleTerrainMemEnv,
-             'bottle_terrain_scan': BottleTerrainScanEnv}
+             'bottle_terrain_scan': BottleTerrainScanEnv,
+             'bottle_terrain2': BottleTerrain2Env,
+             'bottle_contact': BottleContactEnv}
     env = kinds[cfg['env'].get('kind', 'bottle_terrain')](
         DragEnvConfig(**kw))
     agent = Agent(env.obs_dim, env.act_dim, hidden_dim=512,
@@ -110,20 +116,33 @@ def main():
         cut = min(int(t_succ[i]) + 40, qs.shape[0] - 1)
         gyaw = env.goal_yaw[i:i + 1]
         gphi = env.goal_phi[i:i + 1]
+        if hasattr(env, 'gamma'):
+            env._pose_rows = torch.tensor([i], device=DEV)
         Rg = env._pose_R(gyaw, gphi)[0].cpu()
+        if hasattr(env, 'gamma'):
+            env._pose_rows = None
         axis = Rg[:, 2]
         ox, oy = float(env.goal_xy[i, 0]), float(env.goal_xy[i, 1])
         cy = oy + (L / 2) * float(axis[1])
-        dz, _, _, _ = env._fields(torch.tensor([cy], device=DEV),
-                                  gyaw.to(DEV),
-                                  rows=torch.tensor([i], device=DEV))
+        cx = ox + (L / 2) * float(axis[0])
+        rr = torch.tensor([i], device=DEV)
+        if hasattr(env, 'gamma'):
+            (dz, _, _, _), _ = env._fields2(
+                torch.tensor([cx], device=DEV),
+                torch.tensor([cy], device=DEV), gyaw.to(DEV), rows=rr)
+            extra = dict(gamma_deg=math.degrees(
+                float(env.gamma[tid])))
+        else:
+            dz, _, _, _ = env._fields(torch.tensor([cy], device=DEV),
+                                      gyaw.to(DEV), rows=rr)
+            extra = {}
         oz = env._zc_flat + float(dz[0]) - (L / 2) * float(axis[2])
         out = f'drag/runs/terrain_show_{rank}.npz'
         np.savez(out, q=qs[:cut + 1, i].numpy(), theta_deg=45.0,
                  g_p=env.g_p[gi].cpu().numpy(),
                  g_R=env.g_R[gi].cpu().numpy(), jaw=0.038,
                  goal_p=np.array([ox, oy, oz]), goal_R=Rg.numpy(),
-                 knots=knots)
+                 knots=knots, **extra)
         print(f'  {out}: env {i} terrain #{tid} folds {int(folds[i])} '
               f'dh {float((dzg - dz0)[i])*100:+.1f}cm '
               f'dyaw {math.degrees(float(dyaw[i])):.0f}deg '

@@ -56,7 +56,7 @@ def main():
     def surf_at(yv, xv=None):
         tid = env.terrain_id
         if hasattr(env, 'gamma') and xv is not None:
-            sg, cg = env._axes(tid)
+            sg, cg = env._axes_of(env.gamma)
             yv = env._u_of(xv, yv, sg.unsqueeze(1), cg.unsqueeze(1))
         y = yv.clamp(float(env.prof_y[0]), float(env.prof_y[-1]))
         i = torch.bucketize(y, env.prof_y).clamp(1, len(env.prof_y) - 1)
@@ -86,7 +86,7 @@ def main():
     gy = env.goal_xy[:, 1] + (L_ / 2) * ax_y
     gx = env.goal_xy[:, 0] + (L_ / 2) * ax_x
     if isinstance(env, BottleTerrain2Env):
-        sg0, cg0 = env._axes(env.terrain_id)
+        sg0, cg0 = env._axes_of(env.gamma)
         u0 = env._u_of(c0[:, 0], c0[:, 1], sg0, cg0)
         ug = env._u_of(gx, gy, sg0, cg0)
         (dz0, _, _, _), _ = env._fields2(c0[:, 0], c0[:, 1], ps0)

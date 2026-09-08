@@ -131,7 +131,7 @@ def main():
                 torch.tensor([cx], device=DEV),
                 torch.tensor([cy], device=DEV), gyaw.to(DEV), rows=rr)
             extra = dict(gamma_deg=math.degrees(
-                float(env.gamma[tid])))
+                float(env.gamma[i])))
         else:
             dz, _, _, _ = env._fields(torch.tensor([cy], device=DEV),
                                       gyaw.to(DEV), rows=rr)

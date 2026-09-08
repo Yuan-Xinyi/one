@@ -44,19 +44,37 @@ class BottleTerrain2Env(BottleTerrainEnv):
 
     def _build_field_table(self):
         super()._build_field_table()
-        T = self.tab_dz.shape[0]
-        g = np.zeros(T, dtype=np.float32)
-        for t in range(T):
-            if t % 4:
-                g[t] = np.random.default_rng(1234 + t).uniform(
+        # PER-ENV-SLOT rotation angle (not per terrain): 4096 slots x
+        # 96 terrains gives 42x the (terrain, gamma) diversity of a
+        # per-terrain angle -- the autopsy showed the per-terrain
+        # version generalizes at 94% to unseen axis-aligned terrains
+        # but only 86-89% to ANY unseen rotation, independent of the
+        # angle: a coverage failure, not a difficulty ramp. The rng
+        # seed derives from the bank filename so the eval bank draws
+        # a DIFFERENT angle set than training.
+        import zlib
+        base = zlib.crc32(self.cfg.terrain_bank.encode()) % 100000
+        E = self.cfg.n_envs
+        g = np.zeros(E, dtype=np.float32)
+        for e in range(E):
+            if e % 4:
+                g[e] = np.random.default_rng(base + e).uniform(
                     -GAMMA_MAX_DEG, GAMMA_MAX_DEG)
-        self.gamma = torch.tensor(np.radians(g))
+        self.gamma = torch.tensor(np.radians(g))     # per ENV slot
 
     # -- rotated frame helpers ---------------------------------------
-    def _axes(self, tid):
-        g = self.gamma[tid]
-        sg, cg = torch.sin(g), torch.cos(g)
-        return sg, cg
+    def _gamma_for(self, n_rows, rows):
+        """Per-row rotation angle: explicit env rows, else the full
+        batch, else zeros (flat-band anchor probes)."""
+        if rows is not None:
+            return self.gamma[rows]
+        if n_rows == self.cfg.n_envs:
+            return self.gamma
+        return torch.zeros(n_rows, dtype=self.gamma.dtype,
+                           device=self.gamma.device)
+
+    def _axes_of(self, g):
+        return torch.sin(g), torch.cos(g)
 
     def _u_of(self, x, y, sg, cg):
         return self.Y_FOLD + sg * x + cg * (y - self.Y_FOLD)
@@ -69,11 +87,10 @@ class BottleTerrain2Env(BottleTerrainEnv):
         psi_table = psi_world + gamma (matches _center's (a_f, a_u)
         decomposition; the sign was validated by the random-action
         penetration probe)."""
-        tid = self._tid_for(y_c, rows)
-        sg, cg = self._axes(tid)
+        g = self._gamma_for(y_c.shape[0], rows)
+        sg, cg = self._axes_of(g)
         u = self._u_of(x_c, y_c, sg, cg)
-        return super()._fields(u, _wrap(psi + self.gamma[tid]),
-                               rows=rows), (sg, cg)
+        return super()._fields(u, _wrap(psi + g), rows=rows), (sg, cg)
 
     # -- constraint hooks (rotated axes) ------------------------------
     def _constraint_rows(self, J, p, R):
@@ -155,10 +172,8 @@ class BottleTerrain2Env(BottleTerrainEnv):
         p_obj = p - (R_obj @ self.g_p[self.grasp_idx].unsqueeze(-1)
                      ).squeeze(-1)
         u_b = R_obj[:, :, 1]
-        tid = self.terrain_id if u_b.shape[0] == self.cfg.n_envs \
-            else torch.zeros(u_b.shape[0], dtype=torch.long,
-                             device=u_b.device)
-        sg, cg = self._axes(tid)
+        g = self._gamma_for(u_b.shape[0], None)
+        sg, cg = self._axes_of(g)
         ub_u = sg * u_b[:, 0] + cg * u_b[:, 1]
         phi_b = torch.atan2(-ub_u, u_b[:, 2])
         axis = R_obj[:, :, 2]
@@ -179,16 +194,12 @@ class BottleTerrain2Env(BottleTerrainEnv):
         """Yaw about z, then tilt about the FOLD direction."""
         n = psi.shape[0]
         dev = psi.device
-        tid = self.terrain_id[:n] if n == self.cfg.n_envs else None
         # rows for goal/start sampling are threaded by the caller via
         # _pose_rows (set around _pose_R calls); default axis-aligned
         rows = getattr(self, '_pose_rows', None)
-        if rows is not None and rows.shape[0] == n:
-            g = self.gamma[self.terrain_id[rows]].to(dev)
-        elif tid is not None:
-            g = self.gamma[tid].to(dev)
-        else:
-            g = torch.zeros(n, device=dev)
+        if rows is not None and rows.shape[0] != n:
+            rows = None
+        g = self._gamma_for(n, rows).to(dev)
         cps, sps = torch.cos(psi), torch.sin(psi)
         cph, sph = torch.cos(phi), torch.sin(phi)
         Rz = torch.zeros((n, 3, 3), device=dev)
@@ -283,7 +294,8 @@ class BottleTerrain2Env(BottleTerrainEnv):
         else:
             assert pts.shape[0] == self.cfg.n_envs
             tid = self.terrain_id
-        sg, cg = self._axes(tid)
+        g = self._gamma_for(pts.shape[0], rows)
+        sg, cg = self._axes_of(g)
         u = self._u_of(pts[..., 0], pts[..., 1], sg.unsqueeze(1),
                        cg.unsqueeze(1))
         uq = u.clamp(float(self.prof_y[0]), float(self.prof_y[-1]))
@@ -297,7 +309,8 @@ class BottleTerrain2Env(BottleTerrainEnv):
 
     def _height_at_xy(self, x, y, rows=None):
         tid = self._tid_for(y, rows)
-        sg, cg = self._axes(tid)
+        g = self._gamma_for(y.shape[0], rows)
+        sg, cg = self._axes_of(g)
         u = self._u_of(x, y, sg, cg)
         uq = u.clamp(float(self.prof_y[0]), float(self.prof_y[-1]))
         i = torch.bucketize(uq, self.prof_y).clamp(

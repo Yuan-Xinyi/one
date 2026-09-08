@@ -22,6 +22,8 @@ from .drag_env import DragEnvConfig
 from .bottle_terrain_env import BottleTerrainEnv
 from .bottle_terrain_fixeda import BottleTerrainFixedAEnv
 from .bottle_terrain_blind import BottleTerrainBlindEnv
+from .bottle_terrain_mem import BottleTerrainMemEnv
+from .bottle_terrain_scan import BottleTerrainScanEnv
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
@@ -40,7 +42,9 @@ def main():
         kw['terrain_bank'] = sys.argv[5]
     kinds = {'bottle_terrain': BottleTerrainEnv,
              'bottle_terrain_fixeda': BottleTerrainFixedAEnv,
-             'bottle_terrain_blind': BottleTerrainBlindEnv}
+             'bottle_terrain_blind': BottleTerrainBlindEnv,
+             'bottle_terrain_mem': BottleTerrainMemEnv,
+             'bottle_terrain_scan': BottleTerrainScanEnv}
     env = kinds[cfg['env'].get('kind', 'bottle_terrain')](
         DragEnvConfig(**kw))
     print(f'bank {kw["terrain_bank"]}  T={env.tab_dz.shape[0]}')

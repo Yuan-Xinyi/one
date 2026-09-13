@@ -251,6 +251,52 @@ class Rig:
             q = torch.where(alive.unsqueeze(1), q_new, q)
         return done_at, viol_joint
 
+    def rollout_scored(self, q0, law, tau_scale, prefix=0.25):
+        """Like rollout, but also returns prefix-horizon scores that
+        a deployable selector may use: alive at `prefix` of the path,
+        and the peak torque ratio within the prefix (no peeking past
+        it)."""
+        B = q0.shape[0]
+        q = q0.clone()
+        alive = ~torch.isnan(q[:, 0])
+        q = torch.nan_to_num(q, nan=0.0)
+        done_at = torch.zeros(B, device=DEV)
+        tau_max = (TAU_RATED.to(DEV) * tau_scale)
+        lo = self.kin.lmt_lo.to(DEV)
+        hi = self.kin.lmt_up.to(DEV)
+        rep = B // self.T
+        tid = torch.arange(B, device=DEV) // rep
+        peak = torch.zeros(B, device=DEV)
+        alive_pref = torch.ones(B, dtype=torch.bool, device=DEV)
+        for w in range(self.n_wp_max - 1):
+            p_d, R_d = ee_pose(self.xs[tid], self.ug[tid, w + 1],
+                               self.zc[tid, w + 1],
+                               self.ph[tid, w + 1], DEV)
+            p, R, J = self._fk(q)
+            e = pose_error(p, R, p_d, R_d)
+            Jp = torch.linalg.pinv(J)
+            q_new = (q + (Jp @ e.unsqueeze(-1)).squeeze(-1)
+                     .clamp(-0.15, 0.15)).clamp(lo, hi)
+            W6 = torch.zeros((B, 6), device=DEV)
+            W6[:, :3] = self.wrench(w)[tid]
+            p2, R2, J2 = self._fk(q_new)
+            tau = (J2.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+            over = (tau.abs() > tau_max).any(dim=1)
+            e2 = pose_error(p2, R2, p_d, R_d)
+            lost = e2.norm(dim=1) > 0.02
+            fail = (over | lost) & alive & (w < self.n_wp[tid] - 1)
+            alive = alive & ~fail
+            prog = ((w + 1) / (self.n_wp[tid] - 1).clamp(min=1)
+                    ).clamp(max=1.0).float()
+            in_pref = prog <= prefix
+            r = (tau.abs() / tau_max).amax(dim=1)
+            peak = torch.where(in_pref & alive,
+                               torch.maximum(peak, r), peak)
+            alive_pref = torch.where(in_pref, alive, alive_pref)
+            done_at = torch.where(alive, prog, done_at)
+            q = torch.where(alive.unsqueeze(1), q_new, q)
+        return done_at, alive_pref, peak
+
     def _grad(self, q, law, tid, w, eps=1e-3):
         B = q.shape[0]
         base = self._objective(q, law, tid, w)

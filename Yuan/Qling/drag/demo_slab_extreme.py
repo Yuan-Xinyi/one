@@ -109,6 +109,7 @@ def main():
         if bool((s_i >= n_wp - 1.5).any()) else s_i.shape[0] - 1
     np.savez(f'{args.out}.npz',
              q=qs[:t_end + 1, i].cpu().numpy(),
+             s=ss[:t_end + 1, i].cpu().numpy(),
              over_at=-1,
              yc=env.b_yc[tid].cpu().numpy(),
              zc=env.b_zc[tid].cpu().numpy(),

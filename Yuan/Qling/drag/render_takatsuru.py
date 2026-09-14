@@ -40,6 +40,9 @@ def main():
     qs = torch.tensor(d['q'], dtype=torch.float32)
     over_at = int(d['over_at']) if 'over_at' in d else -1
     yc, zc, ph, x0 = d['yc'], d['zc'], d['ph'], float(d['x0'])
+    if 'drop' in d:                 # per-task drop (slab-path episodes)
+        sc.DROP = float(d['drop'])
+    s_of_t = d['s'] if 's' in d else None
 
     kin = BatchedChainKinematics('xarm7', dtype=torch.float32,
                                  tcp_offset=0.0)
@@ -94,7 +97,9 @@ def main():
         for o in hide:
             o.set_rotmat_pos(rotmat=np.eye(3),
                              pos=np.array([0.0, 0.0, -9.0]))
-        k = min(t, len(yc) - 1)
+        k = (int(round(float(s_of_t[t]))) if s_of_t is not None
+             else t)
+        k = min(max(k, 0), len(yc) - 1)
         cp, sp = float(np.cos(ph[k])), float(np.sin(ph[k]))
         slab.set_rotmat_pos(
             rotmat=np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]]),

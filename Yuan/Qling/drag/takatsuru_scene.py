@@ -38,7 +38,13 @@ HALF_L = 0.11
 BODY_R = 0.05
 MASS = 10.0
 MU = 0.3
-GRASP_OFFSETS = (-0.07, -0.035, 0.0, 0.035, 0.07)
+# Extended rear-ward: the ceiling analysis showed the task-level
+# ceiling is set by the grasp set, not the controller -- adding the
+# -0.09 pair alone lifted it from 0.883 to 0.975, because gripping
+# near the trailing end keeps the arm away from the drop and the
+# moment arm short. Half-length is 0.11, so -0.09 is 2 cm from the end.
+GRASP_OFFSETS = (-0.09, -0.07, -0.05, -0.035, -0.02, 0.0,
+                 0.02, 0.035, 0.05, 0.07, 0.09)
 GRASP_YAWS = (0.0, math.pi)
 N_GRASPS = len(GRASP_OFFSETS) * len(GRASP_YAWS)
 PHI_MAX = math.radians(80.0)

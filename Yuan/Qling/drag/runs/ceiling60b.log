@@ -1,0 +1,26 @@
+
+=== ceiling decomposition, 60 tasks ===
+L0 achieved   (critic one shot)      0.883
+L1 oracle     (best of 30 cands)     0.883
+L2 connected  (best of 8 branches/grasp) 0.883
+L2.5 roadmap  (connected chain exists) 0.933
+L3 pointwise  (some config exists)   0.983
+
+losses:
+  selection      L1-L0 = +0.000
+  candidate set  L2-L1 = +0.000
+  CONTROLLER     L2.5-L2 = +0.050   (a connected chain exists but our tracker misses it)
+  topological    L3-L2.5 = +0.050   (configs exist but do not connect)
+  infeasible     1 -L3 = +0.017
+
+per-grasp feasibility (pointwise / connected):
+  grasp 0: 0.98 / 0.83
+  grasp 1: 0.98 / 0.85
+  grasp 2: 0.67 / 0.62
+  grasp 3: 0.67 / 0.60
+  grasp 4: 0.42 / 0.27
+  grasp 5: 0.42 / 0.27
+  grasp 6: 0.00 / 0.00
+  grasp 7: 0.00 / 0.00
+  grasp 8: 0.00 / 0.00
+  grasp 9: 0.00 / 0.00

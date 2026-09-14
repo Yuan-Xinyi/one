@@ -70,7 +70,9 @@ def make_tasks(n_traj, seed):
         dz, phi = resting_fields(terr, BODY_R, BODY_R, ug)
         folds = sum(1 for ky in terr.ky[1:-1] if u0 < ky < u1)
         trajs.append(dict(x=x, ug=ug, dz=dz - BODY_R * 0 - 0.0,
-                          phi=phi, folds=folds, length=length))
+                          phi=phi, folds=folds, length=length,
+                          terr_knots=np.stack([terr.ky, terr.kz],
+                                              axis=1)))
         n_wp_max = max(n_wp_max, n_wp)
     return trajs, n_wp_max
 
@@ -128,6 +130,7 @@ class Rig:
         self.ug, self.zc, self.ph = (v.to(DEV) for v in (ug, zc, ph))
         self.xs = xs.to(DEV)
         self.n_wp_max = n_wp_max
+        self.mass = MASS
 
     def wrench(self, w):
         """Hand wrench (force only) at waypoint index w: reaction of
@@ -142,7 +145,7 @@ class Rig:
         d = fm.inplane_dirs(phi, torch.zeros(T, device=DEV),
                             torch.ones(T, device=DEV), [0.0])[:, 0]
         L = torch.zeros((T, 3), device=DEV)
-        L[:, 2] = MASS * fm.G
+        L[:, 2] = self.mass * fm.G
         v = fm.local_normal(phi, torch.zeros(T, device=DEV),
                             torch.ones(T, device=DEV)) - MU * d
         N = ((L * v).sum(1) / (v * v).sum(1).clamp_min(1e-9)

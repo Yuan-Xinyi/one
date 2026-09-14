@@ -1,0 +1,4 @@
+  chunk 0..200: kept 1600/1600, complete 0.146
+  chunk 200..400: kept 1600/1600, complete 0.156
+3200 samples over 400 tasks -> drag/data/seeds_eval.npz
+  positive rate 0.151; per-task any-success 0.378

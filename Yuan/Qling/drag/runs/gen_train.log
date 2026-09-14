@@ -1,0 +1,8 @@
+  chunk 0..200: kept 1600/1600, complete 0.164
+  chunk 200..400: kept 1600/1600, complete 0.121
+  chunk 400..600: kept 1600/1600, complete 0.158
+  chunk 600..800: kept 1600/1600, complete 0.118
+  chunk 800..1000: kept 1600/1600, complete 0.145
+  chunk 1000..1200: kept 1600/1600, complete 0.116
+9600 samples over 1200 tasks -> drag/data/seeds_train.npz
+  positive rate 0.137; per-task any-success 0.408

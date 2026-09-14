@@ -33,6 +33,7 @@ import math
 import torch
 
 G = 9.81
+MU_DEFAULT = 0.3
 
 
 def _cone_distance(L, n, mu):

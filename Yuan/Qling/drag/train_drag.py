@@ -42,6 +42,7 @@ from .bottle_terrain_scan import BottleTerrainScanEnv
 from .bottle_terrain2_env import BottleTerrain2Env
 from .bottle_contact_env import BottleContactEnv
 from .bottle_terrain2_g5 import BottleTerrain2G5Env
+from .slab_path_env import SlabPathEnv, SlabPathConfig
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import PPOConfig, train  # noqa: E402
@@ -63,6 +64,8 @@ ENV_KINDS = {'drag': Nova2DragEnv, 'container': ContainerDragEnv,
 
 
 def build_env(kind, cfg_obj, sc_kwargs):
+    if kind == 'slab_path':
+        return SlabPathEnv(cfg_obj)
     cls = ENV_KINDS[kind]
     if kind in ('drag', 'bottle', 'bottle_slope', 'bottle_hill',
                 'bottle_terrain', 'bottle_terrain_fixeda',
@@ -98,7 +101,8 @@ def make_eval_fn(env_kwargs, n_envs, seed, device, kind='drag',
     kw = dict(env_kwargs)
     # eval always from the true task start, never mid-curriculum
     kw.update(n_envs=n_envs, seed=seed, start_mode='wp0')
-    eval_env = build_env(kind, DragEnvConfig(**kw), sc_kwargs)
+    cfg_cls = SlabPathConfig if kind == 'slab_path' else DragEnvConfig
+    eval_env = build_env(kind, cfg_cls(**kw), sc_kwargs)
 
     def eval_fn(agent):
         # identical tasks every pass: re-seed the env's sampler
@@ -171,7 +175,8 @@ def main():
     device = torch.device(cfg['env'].get('device', 'cpu'))
     kind = cfg['env'].pop('kind', 'drag')
     sc_kwargs = cfg['env'].pop('scenario', None)
-    env = build_env(kind, DragEnvConfig(**cfg['env']), sc_kwargs)
+    cfg_cls = SlabPathConfig if kind == 'slab_path' else DragEnvConfig
+    env = build_env(kind, cfg_cls(**cfg['env']), sc_kwargs)
     ppo_cfg = PPOConfig(**cfg['ppo'])
 
     # critic-in-the-loop envs (free regrasp): build the agent up front

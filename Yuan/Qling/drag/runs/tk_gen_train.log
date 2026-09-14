@@ -1,0 +1,11 @@
+  0..60: 1800 cands, complete 0.104, per-task any 0.883
+  60..120: 1800 cands, complete 0.123, per-task any 0.833
+  120..180: 1800 cands, complete 0.118, per-task any 0.917
+  180..240: 1800 cands, complete 0.119, per-task any 0.900
+  240..300: 1800 cands, complete 0.104, per-task any 0.850
+  300..360: 1800 cands, complete 0.118, per-task any 0.833
+  360..420: 1800 cands, complete 0.117, per-task any 0.833
+  420..480: 1800 cands, complete 0.127, per-task any 0.850
+  480..540: 1800 cands, complete 0.111, per-task any 0.850
+  540..600: 1800 cands, complete 0.107, per-task any 0.817
+18000 samples over 600 tasks -> drag/data/tk_train.npz

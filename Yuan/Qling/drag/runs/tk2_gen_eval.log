@@ -1,0 +1,5 @@
+  0..60: 3960 cands, complete 0.134, per-task any 1.000
+  60..120: 3960 cands, complete 0.106, per-task any 0.983
+  120..180: 3960 cands, complete 0.122, per-task any 0.983
+  180..200: 1320 cands, complete 0.135, per-task any 1.000
+13200 samples over 200 tasks -> drag/data/tk2_eval.npz

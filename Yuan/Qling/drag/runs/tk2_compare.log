@@ -1,0 +1,14 @@
+
+=== table-edge unloading, 60 tasks, 10 kg, tau x0.8 ===
+reference pipeline   success 0.917   3.36 s/task (RRT 0.00 s, 3.0 grasps tried)   failures {'robot': 5}
+ours, critic top-1   success 1.000   0.8 ms/task selection (+ 139 ms IK branches)
+ours, top-3 retry    success 1.000
+random candidate     success 0.119
+oracle (best of 66)  success 1.000
+
+attempts |  reference success (s/task) |  ours success (s/task)
+       1 |  0.367  (1.27)            |  1.000  (0.140)
+       2 |  0.583  (2.53)            |  1.000  (0.140)
+       3 |  0.800  (3.80)            |  1.000  (0.140)
+       5 |  0.867  (6.33)            |  1.000  (0.140)
+      10 |  0.917  (12.66)            |  1.000  (0.140)

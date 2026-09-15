@@ -65,6 +65,7 @@ class SlabPathConfig:
     tau_hi: float = 0.9
     # candidates
     k_branch: int = 2
+    eps_cand: float = 0.0            # train-time random-candidate rate
     # control
     lambda_0: float = 0.05
     sigma_thr: float = 0.05
@@ -368,6 +369,16 @@ class SlabPathEnv:
             self.q = save_q
             self.grasp = save_g
             flat = vals.view(n, G * K)
+            if self.cfg.eps_cand > 0.0:
+                # counterfactual coverage for the value head: a small
+                # fraction of resets executes a random valid candidate
+                # instead of the argmax (training-time only; eval
+                # scripts never set eps_cand)
+                explore = (torch.rand((n,), generator=self.gen)
+                           < self.cfg.eps_cand).to(dev)
+                rnd = torch.rand((n, G * K), generator=self.gen).to(dev)
+                rnd[~valid.view(n, G * K)] = -1e9
+                flat = torch.where(explore.unsqueeze(1), rnd, flat)
         else:
             flat = torch.rand((n, G * K), generator=self.gen).to(dev)
             flat[~valid.view(n, G * K)] = -1e9

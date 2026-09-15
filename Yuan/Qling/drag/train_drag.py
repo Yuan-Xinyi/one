@@ -101,6 +101,8 @@ def make_eval_fn(env_kwargs, n_envs, seed, device, kind='drag',
     kw = dict(env_kwargs)
     # eval always from the true task start, never mid-curriculum
     kw.update(n_envs=n_envs, seed=seed, start_mode='wp0')
+    if kind == 'slab_path':
+        kw['eps_cand'] = 0.0         # eval picks are pure argmax
     cfg_cls = SlabPathConfig if kind == 'slab_path' else DragEnvConfig
     eval_env = build_env(kind, cfg_cls(**kw), sc_kwargs)
 

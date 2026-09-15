@@ -128,6 +128,7 @@ class SlabPathEnv:
         self.steps = torch.zeros(B, device=dev)
         self.done_persistent = torch.zeros(B, dtype=torch.bool,
                                            device=dev)
+        self.succ_latch = torch.zeros(B, dtype=torch.bool, device=dev)
         self.L0 = torch.ones(B, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev)
 
@@ -273,25 +274,39 @@ class SlabPathEnv:
         Nc = Vh[:, 1:, :]                     # (B, 5, 6)
         return Nc @ J, Nc, Vn
 
-    def _obs(self):
-        q_bar = (2 * (self.q - self.lo) / (self.hi - self.lo) - 1)
-        p, R, J, _ = self.kin.tcp_fk_jac(self.q)
-        W6 = self._wrench()
-        tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
-        ratio = (tau.abs() / self._tau_max()).clamp(max=2.0)
+    def _obs(self, idx=None):
+        """Observation batch; idx (long tensor) restricts it to a row
+        subset (used by reset-time candidate scoring so the full-batch
+        FK is not repeated per candidate)."""
+        if idx is None:
+            q, s, task, grasp, a_prev = (self.q, self.s, self.task,
+                                         self.grasp, self.a_prev)
+        else:
+            q, s, task, grasp, a_prev = (self.q[idx], self.s[idx],
+                                         self.task[idx],
+                                         self.grasp[idx],
+                                         self.a_prev[idx])
+        q_bar = (2 * (q - self.lo) / (self.hi - self.lo) - 1)
+        p, R, J, _ = self.kin.tcp_fk_jac(q)
         W = self.cfg.n_wp
-        prog = self.s / (W - 1)
-        meta = self.b_meta[self.task]
+        sidx = s.long().clamp(0, W - 1)
+        W6 = torch.zeros((q.shape[0], 6), device=self.device)
+        W6[:, :3] = self.b_F[task, sidx]
+        tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+        tau_max = (TAU_RATED.to(self.device).unsqueeze(0)
+                   * self.b_meta[task, 3].unsqueeze(1))
+        ratio = (tau.abs() / tau_max).clamp(max=2.0)
+        prog = s / (W - 1)
+        meta = self.b_meta[task]
         mgn = meta[:, 2:3] * fm.G                     # weight
         # force-need preview at fractions ahead
         previews = []
         for f in (0.0, 0.1, 0.25, 0.5):
-            si = (self.s + f * W).long().clamp(0, W - 1)
-            previews.append(self.b_F[self.task, si].norm(dim=1,
-                                                         keepdim=True)
+            si = (s + f * W).long().clamp(0, W - 1)
+            previews.append(self.b_F[task, si].norm(dim=1,
+                                                    keepdim=True)
                             / mgn.clamp_min(1e-6))
-        sidx = self.s.long().clamp(0, W - 1)
-        phi = self.b_ph[self.task, sidx]
+        phi = self.b_ph[task, sidx]
         return torch.cat([
             q_bar, q_bar * q_bar,
             prog.unsqueeze(1), ratio,
@@ -301,9 +316,9 @@ class SlabPathEnv:
             meta[:, 1:2] / 0.2,                       # drop
             torch.sin(phi).unsqueeze(1),
             torch.cos(phi).unsqueeze(1),
-            self.g_p[self.grasp, 1:2] / 0.09,         # grasp offset
+            self.g_p[grasp, 1:2] / 0.09,              # grasp offset
             (1 - q_bar.abs()).amin(dim=1, keepdim=True),
-            self.a_prev[:, :7].mean(dim=1, keepdim=True),
+            a_prev[:, :7].mean(dim=1, keepdim=True),
         ], dim=1)
 
     # ---------------------------------------------------------- reset
@@ -325,6 +340,7 @@ class SlabPathEnv:
         self.steps[rows] = 0
         self.a_prev[rows] = 0.0
         self.done_persistent[rows] = False
+        self.succ_latch[rows] = False
         self.L0[rows] = (self.b_yc[task, -1]
                          - self.b_yc[task, 0]).abs().clamp_min(0.05)
         self.goal_xy[rows] = torch.stack(
@@ -338,7 +354,6 @@ class SlabPathEnv:
             # selection, no separate selector)
             save_q = self.q.clone()
             save_g = self.grasp.clone()
-            save_s = self.s.clone()
             vals = torch.full((n, G, K), -1e9, device=dev)
             for g in range(G):
                 for k in range(K):
@@ -348,11 +363,10 @@ class SlabPathEnv:
                     r_sel = rows[v_ok]
                     self.q[r_sel] = cand_q[v_ok, g, k]
                     self.grasp[r_sel] = g
-                    obs = self._obs()
-                    vals[v_ok, g, k] = self.value_fn(obs)[r_sel]
+                    # sliced obs: FK only on the resetting rows
+                    vals[v_ok, g, k] = self.value_fn(self._obs(r_sel))
             self.q = save_q
             self.grasp = save_g
-            self.s = save_s
             flat = vals.view(n, G * K)
         else:
             flat = torch.rand((n, G * K), generator=self.gen).to(dev)
@@ -379,8 +393,12 @@ class SlabPathEnv:
         A, Nc, Vn = self._rows(J)
         A_pinv = damped_pinv_rows(A, cfg.lambda_0, cfg.sigma_thr)
 
-        # hold feedback: pull the EE back onto the path point P(s)
-        sidx = self.s.long().clamp(0, cfg.n_wp - 1)
+        # hold feedback: pull the EE back onto the path point P(s).
+        # NEAREST waypoint, not floor(s): flooring biases the hold
+        # backward by up to one spacing, which turned the final
+        # approach into a tug-of-war (progress median froze at
+        # (W-2)/(W-1) with success never firing)
+        sidx = self.s.round().long().clamp(0, cfg.n_wp - 1)
         p_d, R_d = self._ee_pose_at(self.task, self.grasp, sidx)
         e6 = pose_error(p, R, p_d, R_d)
         e_c = (Nc @ e6.unsqueeze(-1)).squeeze(-1)     # constraint part
@@ -418,13 +436,18 @@ class SlabPathEnv:
         V = self._tangent()
         ds = ((d6 * V).sum(dim=1)
               / (V * V).sum(dim=1).clamp_min(1e-12))
+        # cap the per-step advance: an uncapped sprint jumps ~5
+        # waypoints per step, and in the pivot section the reference
+        # pose then moves >10 deg in one step -- beyond what the
+        # reprojection can follow (the drift-death cluster)
+        ds = ds.clamp(-2.0, 2.0)
         s_new = (self.s + ds).clamp(0.0, cfg.n_wp - 1.0)
 
         # Newton reprojection onto the path pose at s_new (the drag
         # line's post-integration step; without it first-order
         # projection error accumulates and random actions die of
         # drift within a few steps)
-        sidx2 = s_new.long().clamp(0, cfg.n_wp - 1)
+        sidx2 = s_new.round().long().clamp(0, cfg.n_wp - 1)
         p_d2, R_d2 = self._ee_pose_at(self.task, self.grasp, sidx2)
         for _ in range(2):
             pr, Rr, Jr, _ = self.kin.tcp_fk_jac(q_new)
@@ -443,13 +466,15 @@ class SlabPathEnv:
         died_jl = q_bar.abs().amax(dim=1) > 0.999
         died = (died_tau | died_drift | died_jl) & active
 
+        # SUCCESS DOES NOT TERMINATE (drag-line semantics: the shared
+        # eval loop guards with ~done_persistent, so a terminate-on-
+        # success env reports 0 forever). The bonus is paid once via
+        # a latch; the state-level flag stays up for the metric.
         success = (s_new >= cfg.n_wp - 1.5) & active & ~died
+        newly = success & ~self.succ_latch
+        self.succ_latch |= success
         prog_r = (s_new - self.s) / (cfg.n_wp - 1)
-        reward = prog_r * 20.0
-        reward = torch.where(success,
-                             torch.full_like(reward,
-                                             cfg.success_reward),
-                             reward)
+        reward = prog_r * 20.0 + newly.float() * cfg.success_reward
         reward = torch.where(died, torch.full_like(reward, 0.0),
                              reward)
 
@@ -457,7 +482,7 @@ class SlabPathEnv:
         self.s = torch.where(active, s_new, self.s)
         self.steps += 1
         trunc = (self.steps >= cfg.max_steps) & active
-        term = (died | success)
+        term = died
         self.done_persistent |= (term | trunc)
         self.a_prev = actions
 

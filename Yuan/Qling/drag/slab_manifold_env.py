@@ -822,16 +822,24 @@ class SlabManifoldEnv:
         died_jl = q_bar[:, :7].abs().amax(dim=1) > 0.999
         died_coll = ~self._clearance_ok(q_new, terr, self._xr(task)) \
             | out_of_range
-        died = (died_tau | died_drift | died_jl | died_coll) & active
+        # an episode that has reached the goal state is FROZEN: no
+        # further motion, deaths or reward until truncation (the goal
+        # is a single state; the shared eval loop reads the flag on
+        # the last step, so the state must stay there)
+        frozen = self.succ_latch & active
+        died = (died_tau | died_drift | died_jl | died_coll) & active \
+            & ~frozen
 
         success = self._success(task, y_new, phi_new, Zs2, nc2) \
             & active & ~died
         newly = success & ~self.succ_latch
         self.succ_latch |= success
-        # the reported flag is latched: once the goal state has been
-        # reached the task counts as done even if the policy keeps
-        # moving afterwards (the flip's goal is a single angle)
         success = self.succ_latch & active & ~died
+        move = active & ~frozen
+        q_new = torch.where(move.unsqueeze(1), q_new, self.q)
+        y_new = torch.where(move, y_new, y)
+        phi_new = torch.where(move, phi_new, phi)
+        Zs2 = torch.where(move, Zs2, self.z)
         if cfg.progress == 'phi':
             prog_r = (phi_new.abs() - phi.abs()) / math.pi
         else:

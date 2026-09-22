@@ -243,6 +243,72 @@ def min_hand_force(ctr, g, cpts, nrms, nc, W, r):
     return F, N, feas
 
 
+def static_force_one(ctr, g, cpts, nrms, W, mu):
+    """Exact minimum-norm hand force at REST with ONE contact: the
+    tangential force is free inside the cone |T| <= mu N. The moment
+    equation N a_n + T a_t = b is a line in (N, T); |F|^2 is a convex
+    quadratic along it, so the minimiser is the clamp of the
+    unconstrained line minimiser onto the cone interval."""
+    n = nrms[:, 0]
+    t = torch.stack([n[:, 1], -n[:, 0]], dim=1)
+    c = cpts[:, 0]
+    a_n = _cross2(c - g, n)
+    a_t = _cross2(c - g, t)
+    b = _cross2(g - ctr, W)
+    eps = 1e-6
+    by_N = a_t.abs() >= a_n.abs()          # parametrize by N (else T)
+    # branch A: N = s, T = (b - s a_n)/a_t
+    at_s = torch.where(a_t.abs() < eps, torch.full_like(a_t, eps), a_t)
+    pA = -W - (b / at_s).unsqueeze(1) * t
+    vA = -n + (a_n / at_s).unsqueeze(1) * t
+    # cone: |b - s a_n| <= mu s |a_t|  ->  two linear bounds on s
+    #   b - s a_n <=  mu s |a_t|  ->  s (a_n + mu|a_t|) >= b
+    #   b - s a_n >= -mu s |a_t|  ->  s (a_n - mu|a_t|) <= b
+    k1 = a_n + mu * a_t.abs()
+    k2 = a_n - mu * a_t.abs()
+    loA = torch.zeros_like(b)
+    hiA = torch.full_like(b, 1e9)
+    loA = torch.where(k1 > eps, torch.maximum(loA, b / k1.clamp_min(eps)), loA)
+    hiA = torch.where(k1 < -eps, torch.minimum(hiA, b / k1.clamp_max(-eps)), hiA)
+    okA = torch.where(k1.abs() <= eps, b <= 1e-6, torch.ones_like(by_N))
+    hiA = torch.where(k2 > eps, torch.minimum(hiA, b / k2.clamp_min(eps)), hiA)
+    loA = torch.where(k2 < -eps, torch.maximum(loA, b / k2.clamp_max(-eps)), loA)
+    okA = okA & torch.where(k2.abs() <= eps, b >= -1e-6,
+                            torch.ones_like(by_N))
+    okA = okA & (hiA >= loA - 1e-9)
+    sA = (-(pA * vA).sum(1) / (vA * vA).sum(1).clamp_min(eps)).clamp(loA, hiA)
+    FA = pA + sA.unsqueeze(1) * vA
+    NA = sA
+    # branch B: T = s, N = (b - s a_t)/a_n
+    an_s = torch.where(a_n.abs() < eps, torch.full_like(a_n, eps), a_n)
+    pB = -W - (b / an_s).unsqueeze(1) * n
+    vB = -t + (a_t / an_s).unsqueeze(1) * n
+    # N >= 0 and |s| <= mu N  ->  |s| <= mu (b - s a_t)/a_n
+    # solve on a fine grid of the admissible s range (robust, cheap)
+    def Nof(s):
+        if s.dim() == 2:
+            return (b.unsqueeze(1) - s * a_t.unsqueeze(1)) / an_s.unsqueeze(1)
+        return (b - s * a_t) / an_s
+    s_lim = (mu * (b / an_s).abs() / (1 - mu * (a_t / an_s).abs()).clamp_min(1e-3)
+             ).clamp_max(1e4)
+    grid = torch.linspace(-1.0, 1.0, 401, device=W.device)
+    sg = s_lim.unsqueeze(1) * grid.unsqueeze(0)               # (B,401)
+    Ng = Nof(sg)
+    okg = (Ng >= -1e-9) & (sg.abs() <= mu * Ng + 1e-9)
+    Fg = (pB.unsqueeze(1) + sg.unsqueeze(2) * vB.unsqueeze(1)).norm(dim=2)
+    Fg = torch.where(okg, Fg, torch.full_like(Fg, float('inf')))
+    jB = Fg.argmin(dim=1)
+    ar = torch.arange(W.shape[0], device=W.device)
+    sB = sg[ar, jB]
+    okB = okg[ar, jB]
+    FB = pB + sB.unsqueeze(1) * vB
+    NB = Nof(sB)
+    F = torch.where(by_N.unsqueeze(1), FA, FB)
+    N = torch.where(by_N, NA, NB)
+    ok = torch.where(by_N, okA, okB)
+    return F, N, ok
+
+
 def hand_force(ctr, g, cpts, nrms, nc, W, mu, v_t):
     """Required hand force with friction state from the contact
     tangential velocities v_t (B,2): sliding contacts use kinetic
@@ -270,6 +336,17 @@ def hand_force(ctr, g, cpts, nrms, nc, W, mu, v_t):
             best_F = torch.where(better.unsqueeze(1), F, best_F)
             best_N = torch.where(better.unsqueeze(1), N, best_N)
             feas_any |= feas
+    # exact cone optimum for a resting single contact
+    rest1 = (nc == 1) & ~moving[:, 0]
+    if bool(rest1.any()):
+        F1, N1, ok1 = static_force_one(ctr, g, cpts, nrms, W, mu)
+        fn1 = torch.where(ok1, F1.norm(dim=1),
+                          torch.full_like(best_n, float('inf')))
+        better = rest1 & (fn1 < best_n)
+        best_F = torch.where(better.unsqueeze(1), F1, best_F)
+        best_N = torch.where(better.unsqueeze(1),
+                             torch.stack([N1, 0 * N1], 1), best_N)
+        feas_any |= rest1 & ok1
     return best_F, feas_any, best_N
 
 

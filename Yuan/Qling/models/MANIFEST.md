@@ -7,7 +7,10 @@
 | rg50_ctd_agent.pt | 50×40 原始尺寸调头（1 换抓，slot_y=0.40） | **100%**（512/512，全部经计划换抓） | regrasp / 37 / 8 |
 | rg45_8k_v2_agent.pt | 45×35 调头（剧本换抓版） | 63.3%（成功全经换抓；残余失败=出工作区） | regrasp / 37 / 8 |
 | bottle_v3_10M_agent.pt | compare_exp 躺瓶 SE(2) 全位姿（20 抓取候选） | **100%**（critic 选抓取 6/8；~4M 步中期快照，训练仍在续） | bottle / 35 / 7 |
+| task1_flip_v4_final.pt | 榻榻米翻面（Nakatsuru 图 8 任务 1，夹短边绕长边翻 180°，2.5 kg，固定底座+台）| **critic 一次选中 0.996/0.993**（留出 2048 任务 ×2），随机候选 0.36，oracle 0.999；中位 1.5 s | slab_manifold / 47 / 8 |
+| task1_flip_v4_6M.pt | 同上，6M 步早期快照 | 0.958/0.953（留出 2048 ×2） | slab_manifold / 47 / 8 |
 
+- task1_flip_v4_config.yaml 为任务 1 的完整解析配置；留出评测：`python -m drag.eval_manifold --config drag/config_task1_flip.yaml --ckpt models/task1_flip_v4_final.pt --n 2048`。
 - 配套 `*_config.yaml` 为各自训练时的完整解析配置（复现入口：`python -m drag.train_drag --config <yaml>`）。
 - 加载评测：见 drag/eval_container.py、drag/autopsy_regrasp.py、drag/eval_final.py 的 Agent 构造方式（hidden 512，squashed_entropy）。
 - 注意：bottle/regrasp_free 类环境评测须用 2026-08-31 修复后的代码（倾角-方位保持、候选主序选择器、start_mode 生效）。

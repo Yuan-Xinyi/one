@@ -642,7 +642,10 @@ class SlabManifoldEnv:
         cpts, nrms, nc, Zs = self.mf.contacts(y, phi, HL, terr)
         vc = self._contact_vel(task, y, phi, cpts, Zs, dy_p, dphi_p)
         t_dir = torch.stack([nrms[..., 1], -nrms[..., 0]], -1)
-        v_t = (vc * t_dir).sum(-1) * rho.unsqueeze(1)
+        # contact slip relative to the hand speed (scale-free); a
+        # zero-throttle command leaves every contact at rest
+        v_hand = d6[:, :3].norm(dim=1, keepdim=True).clamp_min(1e-6)
+        v_t = (vc * t_dir).sum(-1) / v_hand * (rho > 0.05).float().unsqueeze(1)
         F, feas, _, _, _, _, _ = self._statics(task, grasp, y, phi, v_t)
         W6 = self._arm_wrench(F)
         tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
@@ -672,11 +675,11 @@ class SlabManifoldEnv:
 
         drift = pose_error(p2, R2, p_d2, R_d2).norm(dim=1)
         cpts2, nrms2, nc2, _ = self.mf.contacts(y_new, phi_new, HL, terr)
-        vc2 = self._contact_vel(task, y_new, phi_new, cpts2, Zs2,
-                                dy / cfg.dt, dphi / cfg.dt)
+        vc2 = self._contact_vel(task, y_new, phi_new, cpts2, Zs2, dy, dphi)
         t2 = torch.stack([nrms2[..., 1], -nrms2[..., 0]], -1)
+        v_hand2 = (p2 - p).norm(dim=1, keepdim=True).clamp_min(1e-6)
         F2, feas2, _, _, _, _, _ = self._statics(
-            task, grasp, y_new, phi_new, (vc2 * t2).sum(-1))
+            task, grasp, y_new, phi_new, (vc2 * t2).sum(-1) / v_hand2)
         tau2 = (J2.transpose(-1, -2) @ self._arm_wrench(F2).unsqueeze(-1)
                 ).squeeze(-1)
         died_tau = (tau2.abs() > self._tau_max(task)).any(dim=1) | ~feas2

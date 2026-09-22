@@ -376,12 +376,19 @@ def static_force_one(ctr, g, cpts, nrms, W, mu):
     return F, N, ok
 
 
+SLIDE_RATIO = 0.10
+
+
 def hand_force(ctr, g, cpts, nrms, nc, W, mu, v_t):
     """Required hand force with friction state from the contact
-    tangential velocities v_t (B,2): sliding contacts use kinetic
-    friction opposing motion, resting ones the static enumeration.
+    tangential velocities v_t (B,2), given RELATIVE to the hand speed:
+    a contact slides (kinetic friction opposing motion) when it moves
+    faster than SLIDE_RATIO of the hand; otherwise it is at rest
+    (static friction, free inside the cone). A pure pivot about a
+    corner therefore counts as resting, as it should -- an absolute
+    threshold turned every pivot into a locked-direction slide.
     Returns F (B,2), feasible (B,), N (B,2)."""
-    moving = v_t.abs() > 1e-4
+    moving = v_t.abs() > SLIDE_RATIO
     r_kin = -mu * torch.sign(v_t)
     best_F = torch.zeros_like(W)
     best_n = torch.full((W.shape[0],), float('inf'), device=W.device)

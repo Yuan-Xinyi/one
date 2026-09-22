@@ -1,11 +1,12 @@
-# Nakatsuru et al. 2023, Fig. 8/9 task 1: flip the tatami (164 x 82 x
-# 3 cm, 2.5 kg) on the work table (180 x 74 x 75.5 cm).
-# Layout of Fig. 9(a): the robot stands beside the table's long side
-# on a pedestal (arm base 0.75 m above the floor), the tatami lies
-# along the table with its near long edge overhanging by 8 cm, and
-# the gripper pinches that edge from behind. The plane of motion is
-# across the table (y), the pivot is the far long edge; the base may
-# translate +-0.25 m across the table (eq. 3e).
+# Task 1: flip the tatami (164 x 82 x 3 cm, 2.5 kg) about one of its
+# LONG edges, gripping a SHORT edge (user's layout, 2026-09-22).
+# World: table 180 x 74 x 75.5 cm at the origin, x along its length.
+# The tatami lies across the table (long axis along y, overhanging
+# 0.45 m on both sides), occupying x in [-0.82, 0]; the pivot long
+# edge is at x = 0. The robot stands at (0, -1.07) on a 0.46 m
+# pedestal facing the near short edge (y = -0.82) and pinches it from
+# the side; grasp candidates are positions along that edge. No base
+# translation. Plane of motion: x-z (env y = world x).
 env:
   device: cuda
   kind: slab_manifold
@@ -16,25 +17,24 @@ env:
   scenario: flip
   progress: phi
   grasp: edge
-  edge_approach: behind
+  edge_approach: side
   hinge: true
-  edge_tilts_deg: [-75.0, -60.0, -45.0, -30.0, -15.0]
-  y_edge: 0.79            # far long edge (near edge at 0.05)
-  table_len: 0.74
-  table_z: 0.005          # 0.755 - 0.75 (pedestal at table height)
+  y_edge: 0.90            # table end (+x)
+  table_len: 1.80
+  table_z: 0.295          # 0.755 - 0.46
   near_h: 0.755
   deep_drop: 0.755
-  pivot_y: 0.79
+  pivot_y: 0.0
   bar_hz: 0.015
   hl_lo: 0.41
   hl_hi: 0.41
-  plate_w: 1.64           # along the table (x); table is 1.8 long
-  side_overhang: 0.0
-  x0_lo: 0.0
-  x0_hi: 0.0
-  base_lo: -0.25
-  base_hi: 0.25
-  base_vmax: 0.25
+  plate_w: 1.64           # lateral (world y)
+  side_overhang: 0.45     # table 0.74 wide laterally
+  x0_lo: 1.07             # tatami centre-line, lateral from the base
+  x0_hi: 1.07
+  edge_pad: 0.015
+  base_lo: 0.0
+  base_hi: 0.0
   mass_lo: 2.2
   mass_hi: 2.8
   clearance: 0.06

@@ -103,6 +103,7 @@ class SlabManifoldConfig:
     x0_hi: float = 0.15
     edge_tilts_deg: tuple = (-75.0, -60.0, -45.0, -30.0, -15.0)
     edge_approach: str = 'behind'    # behind (pitch candidates) | side
+    edge_xg: float = 0.0             # behind: lateral grasp offset from centre
     # hinge grasp: a parallel pinch on a thin edge resists everything
     # except rotation about the edge line (world x here), matching the
     # moment-free statics. The gripper's pitch about that line is then
@@ -296,7 +297,7 @@ class SlabManifoldEnv:
         if cfg.grasp == 'edge' and cfg.edge_approach == 'behind':
             sg = (-HLt + cfg.edge_pad).unsqueeze(1).expand(NB, self.n_g)
             zg = torch.zeros_like(sg)
-            xg = torch.zeros_like(sg)
+            xg = torch.full_like(sg, cfg.edge_xg)
         elif cfg.grasp == 'edge':
             fr = torch.tensor(GRASP_FRAC, device=dev)
             sg = HLt.unsqueeze(1) * fr.unsqueeze(0)

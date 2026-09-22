@@ -1,12 +1,12 @@
-# Nakatsuru et al. 2023, Fig. 8/9 task 2: unload the tatami (164 x 82
-# x 3 cm, 2.5 kg) from the work table (180 x 74 x 75.5 cm) to the
-# floor, ending leaning on the table's far end.
-# Layout of Fig. 9(b): the robot stands at the table's short end on a
-# pedestal (arm base 0.75 m above the floor); the tatami lies along
-# the table with its near short edge overhanging by 5 cm and is
-# pinched there from behind; it is pushed along the table (y) until
-# it tips over the far end. The base may translate 0..1.3 m along
-# the table (eq. 3e).
+# Task 2: hold the tatami (164 x 82 x 3 cm, 2.5 kg) by its near LONG
+# edge and slide it ACROSS the table until it tips over the far long
+# edge and leans on the floor (user's layout, 2026-09-22).
+# World: table 180 x 74 x 75.5 cm at the origin. The tatami lies
+# along the table with its centre at y = -0.30 (near edge overhanging
+# by 0.34 m, centre of mass on the table). The robot stands at
+# (-1.28, -0.60) on a 0.46 m pedestal and pinches the near long edge
+# from behind, 7 cm from its -x end. No base translation. Plane of
+# motion: y-z.
 env:
   device: cuda
   kind: slab_manifold
@@ -19,25 +19,26 @@ env:
   progress: y
   grasp: edge
   edge_approach: behind
-  hinge: true
   edge_tilts_deg: [-75.0, -60.0, -45.0, -30.0, -15.0]
-  y_edge: 1.88            # far end (near end at 0.08)
-  table_len: 1.80
-  table_z: 0.005
+  edge_xg: -0.75
+  hinge: true
+  y_edge: 0.97            # far long edge (near edge at 0.23)
+  table_len: 0.74
+  table_z: 0.295
   near_h: 0.755
   drop_lo: 0.755
   drop_hi: 0.755
-  y0_override: 0.85       # centre; near edge at 0.03
+  y0_override: 0.30       # centre; near edge 0.11 in front of the base
   bar_hz: 0.015
-  hl_lo: 0.82
-  hl_hi: 0.82
-  plate_w: 0.82           # across the table (x); table is 0.74 wide
-  side_overhang: 0.04
-  x0_lo: 0.0
-  x0_hi: 0.0
+  hl_lo: 0.41
+  hl_hi: 0.41
+  plate_w: 1.64
+  side_overhang: 0.0
+  x0_lo: 1.28
+  x0_hi: 1.28
+  edge_pad: 0.015
   base_lo: 0.0
-  base_hi: 1.3
-  base_vmax: 0.25
+  base_hi: 0.0
   mass_lo: 2.2
   mass_hi: 2.8
   clearance: 0.06

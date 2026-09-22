@@ -1,6 +1,12 @@
-# Nakatsuru et al. 2023, Fig. 8 task 2: unload the plate from the
-# table, ending leaning on the table edge with its lower end on the
-# lower level, scaled to a fixed-base xArm7.
+# Nakatsuru et al. 2023, Fig. 8/9 task 2: unload the tatami (164 x 82
+# x 3 cm, 2.5 kg) from the work table (180 x 74 x 75.5 cm) to the
+# floor, ending leaning on the table's far end.
+# Layout of Fig. 9(b): the robot stands at the table's short end on a
+# pedestal (arm base 0.75 m above the floor); the tatami lies along
+# the table with its near short edge overhanging by 5 cm and is
+# pinched there from behind; it is pushed along the table (y) until
+# it tips over the far end. The base may translate 0..1.3 m along
+# the table (eq. 3e).
 env:
   device: cuda
   kind: slab_manifold
@@ -12,28 +18,34 @@ env:
   goal: lean
   progress: y
   grasp: edge
-  y_edge: 0.55
-  table_z: 0.15
-  table_len: 0.25
-  near_h: 0.5
-  overhang: 0.06
-  drop_lo: 0.15
-  drop_hi: 0.22
+  edge_approach: behind
+  hinge: true
+  edge_tilts_deg: [-75.0, -60.0, -45.0, -30.0, -15.0]
+  y_edge: 1.88            # far end (near end at 0.08)
+  table_len: 1.80
+  table_z: 0.005
+  near_h: 0.755
+  drop_lo: 0.755
+  drop_hi: 0.755
+  y0_override: 0.85       # centre; near edge at 0.03
   bar_hz: 0.015
-  hl_lo: 0.15
-  hl_hi: 0.15
-  plate_w: 0.62
-  side_overhang: 0.05
-  x0_lo: 0.30
-  x0_hi: 0.30
-  mass_lo: 2.5
-  mass_hi: 6.0
+  hl_lo: 0.82
+  hl_hi: 0.82
+  plate_w: 0.82           # across the table (x); table is 0.74 wide
+  side_overhang: 0.04
+  x0_lo: 0.0
+  x0_hi: 0.0
+  base_lo: 0.0
+  base_hi: 1.3
+  base_vmax: 0.25
+  mass_lo: 2.2
+  mass_hi: 2.8
   clearance: 0.06
   phi_lo_deg: -85.0
   phi_hi_deg: 20.0
   start_mode: mixed
   p_mid: 0.5
-  mid_phi_lo_deg: -70.0
+  mid_phi_lo_deg: -75.0
   mid_phi_hi_deg: 10.0
 ppo:
   anneal_lr: true

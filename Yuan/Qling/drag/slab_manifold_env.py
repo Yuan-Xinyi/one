@@ -74,6 +74,8 @@ class SlabManifoldConfig:
     near_h: float = 0.5              # depth beyond the near edge
     deep_drop: float = 0.5           # flip: depth beyond the far edge
     overhang: float = 0.06           # plate start: rear overhang
+    pivot_y: float = float('nan')    # flip: pivot line (default near far edge)
+    y0_override: float = float('nan')  # unload: start centre (default rear overhang)
     base_h: float = 0.15             # load: arm base above the floor
     h_lo: float = 0.25               # load: table height range
     h_hi: float = 0.32
@@ -99,10 +101,22 @@ class SlabManifoldConfig:
     side_overhang: float = 0.0       # >0: table narrower than the plate
     x0_lo: float = -0.15             # object centre-line x range
     x0_hi: float = 0.15
-    edge_tilts_deg: tuple = (-45.0, -30.0, -15.0, 0.0, 15.0)
+    edge_tilts_deg: tuple = (-75.0, -60.0, -45.0, -30.0, -15.0)
+    edge_approach: str = 'behind'    # behind (pitch candidates) | side
+    # hinge grasp: a parallel pinch on a thin edge resists everything
+    # except rotation about the edge line (world x here), matching the
+    # moment-free statics. The gripper's pitch about that line is then
+    # a free DOF: 3 constraint rows instead of 4.
+    hinge: bool = False
+    # optional base translation along the plane's y axis (Nakatsuru
+    # eq. 3e): an 8th prismatic joint, enabled when base_hi > base_lo
+    base_lo: float = 0.0
+    base_hi: float = 0.0
+    base_vmax: float = 0.25          # m/s
     tcp_offset: float = 0.15
     grip_mass: float = 0.9
     mu: float = 0.3
+    f_max: float = float('inf')      # optional |F_h| cap (N)
     phi_lo_deg: float = -85.0        # admissible tilt range
     phi_hi_deg: float = 85.0
     clearance: float = 0.02
@@ -129,7 +143,6 @@ class SlabManifoldConfig:
 
 
 GRASP_FRAC = (-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3)
-ACT_DIM = 8
 N_ROWS = 4
 SCAN_OFFS = (-0.10, 0.0, 0.05, 0.10, 0.15, 0.20, 0.30)
 # meta columns
@@ -154,14 +167,25 @@ class SlabManifoldEnv:
                                           dtype=torch.float32,
                                           tcp_offset=cfg.tcp_offset)
         self.mf = bm.BarManifold(cfg.bar_hz, dev)
-        self.n = 7
+        self.base_dof = cfg.base_hi > cfg.base_lo
+        self.n = 8 if self.base_dof else 7
+        self.n_rows = 3 if cfg.hinge else N_ROWS
+        # hinge: the rotation error about world x is not a constraint
+        self.err_mask = torch.ones(6, device=dev)
+        if cfg.hinge:
+            self.err_mask[3] = 0.0
         self.n_envs = cfg.n_envs
-        self.obs_dim = self.OBS_DIM
-        self.act_dim = ACT_DIM
+        self.obs_dim = self.OBS_DIM + 2 * (self.n - 7)
+        self.act_dim = self.n + 1
         self.gen = torch.Generator(device='cpu').manual_seed(cfg.seed)
         self.lo = self.kin.lmt_lo.to(dev)
         self.hi = self.kin.lmt_up.to(dev)
-        self.qd_limit = torch.full((self.n,), 3.14, device=dev) * 0.5
+        self.qd_limit = torch.full((7,), 3.14, device=dev) * 0.5
+        if self.base_dof:
+            self.lo = torch.cat([self.lo, torch.tensor([cfg.base_lo], device=dev)])
+            self.hi = torch.cat([self.hi, torch.tensor([cfg.base_hi], device=dev)])
+            self.qd_limit = torch.cat([self.qd_limit,
+                                       torch.tensor([cfg.base_vmax], device=dev)])
         self.value_fn = None
         self.phi_lo = math.radians(cfg.phi_lo_deg)
         self.phi_hi = math.radians(cfg.phi_hi_deg)
@@ -174,7 +198,7 @@ class SlabManifoldEnv:
         self.z = torch.zeros(B, device=dev)
         self.task = torch.zeros(B, dtype=torch.long, device=dev)
         self.grasp = torch.zeros(B, dtype=torch.long, device=dev)
-        self.a_prev = torch.zeros((B, ACT_DIM), device=dev)
+        self.a_prev = torch.zeros((B, self.act_dim), device=dev)
         self.steps = torch.zeros(B, device=dev)
         self.done_persistent = torch.zeros(B, dtype=torch.bool,
                                            device=dev)
@@ -186,19 +210,22 @@ class SlabManifoldEnv:
     def _grasp_frames(self):
         """Gripper rotations in the object frame, one per candidate."""
         cfg = self.cfg
-        if cfg.grasp == 'edge':
-            # plate pinched near its trailing corner from the SIDE: the
-            # gripper approaches along -X (object width axis), closes
-            # across the thickness (x_g = Z object); candidates roll
-            # the wrist about the approach axis. Approaching along the
-            # width keeps the gripper body beside the plate, so reach
-            # does not grow with the tilt (an approach from behind
-            # puts the flange 0.15 m beyond the edge at 180 deg).
-            # z_g = +X (from beside the plate toward its centre-line),
-            # x_g = Z (closing across the thickness), y_g = -Y
+        if cfg.grasp == 'edge' and cfg.edge_approach == 'behind':
+            # plate pinched at its trailing edge from BEHIND (the
+            # paper's grasp): gripper z into the edge (+Y object),
+            # closing across the thickness (x_g = Z object); the
+            # candidates pitch the gripper about the object's x axis
+            # so the body clears the table and the arm base
+            R_edge = np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+                              dtype=float)
+            Rs = [_rx(math.radians(t)) @ R_edge for t in cfg.edge_tilts_deg]
+        elif cfg.grasp == 'edge':
+            # plate pinched near its trailing corner from the SIDE
+            # (gripper along +X toward the centre-line), candidates =
+            # positions along the overhanging edge
             R_side = np.array([[0, 0, 1], [0, -1, 0], [1, 0, 0]],
                               dtype=float)
-            Rs = [_rx(math.radians(t)) @ R_side for t in cfg.edge_tilts_deg]
+            Rs = [R_side] * len(GRASP_FRAC)
         else:
             Rs = [np.array([[1, 0, 0], [0, -1, 0], [0, 0, -1]],
                            dtype=float)] * len(GRASP_FRAC)
@@ -242,13 +269,16 @@ class SlabManifoldEnv:
                 y1 = yv + HL + rng.uniform(0.02, 0.05)
             elif cfg.scenario == 'flip':
                 drop, z0, run, phi0 = cfg.deep_drop, cfg.table_z, 0.01, 0.0
-                y_p = ye - HL - 0.02                 # pivot: front edge
+                y_p = (cfg.pivot_y if math.isfinite(cfg.pivot_y)
+                       else ye - HL - 0.02)          # pivot: front edge
                 y0 = y_p - HL
                 y1 = y_p + HL
             else:                                    # unload
                 drop = rng.uniform(cfg.drop_lo, cfg.drop_hi)
                 z0, run, phi0 = cfg.table_z, bm.RUN, 0.0
-                if cfg.table_len > 0:                # plate: overhang
+                if math.isfinite(cfg.y0_override):
+                    y0 = cfg.y0_override
+                elif cfg.table_len > 0:              # plate: overhang
                     y0 = y_n - cfg.overhang + HL
                 else:
                     y0 = ye - HL - rng.uniform(0.10, 0.20)
@@ -263,8 +293,13 @@ class SlabManifoldEnv:
                                    device=dev)
         # grasp points in the object frame (NB, G, 3)
         HLt = self.b_meta[:, HL_]
-        if cfg.grasp == 'edge':
+        if cfg.grasp == 'edge' and cfg.edge_approach == 'behind':
             sg = (-HLt + cfg.edge_pad).unsqueeze(1).expand(NB, self.n_g)
+            zg = torch.zeros_like(sg)
+            xg = torch.zeros_like(sg)
+        elif cfg.grasp == 'edge':
+            fr = torch.tensor(GRASP_FRAC, device=dev)
+            sg = HLt.unsqueeze(1) * fr.unsqueeze(0)
             zg = torch.zeros_like(sg)
             xg = torch.full_like(sg, -(cfg.plate_w / 2 - cfg.edge_pad))
         else:
@@ -297,17 +332,46 @@ class SlabManifoldEnv:
         R_o[:, 2, 1], R_o[:, 2, 2] = s, c
         return p, R_o @ self.g_R[grasp], Zs
 
+    # ------------------------------------------------- kinematics (n)
+    def _fk(self, q):
+        """TCP pose and (6, n) Jacobian; with the base joint the TCP
+        is offset along the plane's y axis and J gains a unit column."""
+        p, R, J, T = self.kin.tcp_fk_jac(q[:, :7])
+        if self.base_dof:
+            s = q[:, 7]
+            p = p + torch.stack([0 * s, s, 0 * s], dim=1)
+            col = torch.zeros((q.shape[0], 6, 1), device=self.device)
+            col[:, 1, 0] = 1.0
+            J = torch.cat([J, col], dim=2)
+        return p, R, J, T
+
+    def _links(self, q):
+        T = self.kin.link_transforms(q[:, :7])
+        if self.base_dof:
+            T = T.clone()
+            T[:, :, 1, 3] += q[:, 7:8]
+        return T
+
+    def _tau(self, J, W6):
+        """Arm joint torques (B, 7) from the TCP wrench (the base
+        translation carries no torque budget)."""
+        return (J[:, :, :7].transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+
+    def _err(self, p, R, p_d, R_d):
+        """Pose error with the hinge axis (world x rotation) masked."""
+        return pose_error(p, R, p_d, R_d) * self.err_mask
+
     def _ik(self, p_d, R_d, iters=100):
         B = p_d.shape[0]
         q = self.lo + (self.hi - self.lo) * torch.rand((B, self.n),
                                                        device=self.device)
         for _ in range(iters):
-            p, R, J, _ = self.kin.tcp_fk_jac(q)
-            e = pose_error(p, R, p_d, R_d)
+            p, R, J, _ = self._fk(q)
+            e = self._err(p, R, p_d, R_d)
             q = (q + (torch.linalg.pinv(J) @ e.unsqueeze(-1)
                       ).squeeze(-1).clamp(-0.2, 0.2)).clamp(self.lo, self.hi)
-        p, R, J, _ = self.kin.tcp_fk_jac(q)
-        ok = pose_error(p, R, p_d, R_d).norm(dim=1) < 1e-3
+        p, R, J, _ = self._fk(q)
+        ok = self._err(p, R, p_d, R_d).norm(dim=1) < 1e-3
         return q, ok, J
 
     def _seed_branches(self, restarts=40):
@@ -370,7 +434,7 @@ class SlabManifoldEnv:
         for r in range(restarts):
             q, ok, J = self._ik(p_d, R_d)
             ok &= self._clearance_ok(q, self._terr(task), self._xr(task)) & ok_stat
-            tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+            tau = self._tau(J, W6)
             ok &= (tau.abs() <= self._tau_max(task)).all(dim=1)
             new = ok & ~found
             sols[new] = q[new]
@@ -396,7 +460,7 @@ class SlabManifoldEnv:
         """Link origins 2..7 and the gripper's mid-point stay above the
         terrain by cfg.clearance. Beside the table (outside its x
         extent xr = (B,2)) the ground is the deep floor."""
-        T = self.kin.link_transforms(q)
+        T = self._links(q)
         P = T[:, 2:, :3, 3]                                   # (B,6,3)
         g_mid = T[:, 7, :3, 3] + 0.075 * T[:, 7, :3, 2]       # (B,3)
         P = torch.cat([P, g_mid.unsqueeze(1)], dim=1)
@@ -425,6 +489,10 @@ class SlabManifoldEnv:
         W = torch.stack([torch.zeros_like(m), -m * G], 1)
         F, feas, N = bm.hand_force(ctr, g2, cpts, nrms, nc, W,
                                    self.cfg.mu, v_t)
+        if math.isfinite(self.cfg.f_max):
+            # optional scalar hand-force cap (Nakatsuru eq. 2d); the
+            # per-joint torque budget is the binding constraint anyway
+            feas = feas & (F.norm(dim=1) <= self.cfg.f_max)
         return F, feas, cpts, nrms, nc, Zs, ctr
 
     def _arm_wrench(self, F):
@@ -452,12 +520,33 @@ class SlabManifoldEnv:
         HL = self.b_meta[task, HL_]
         sg, zg = self._gp(task, grasp)
         Vy, Vphi = self.mf.tangents(y, phi, HL, self._terr(task), sg, zg)
-        T2 = torch.stack([Vy, Vphi], dim=1)
-        _, _, Vh = torch.linalg.svd(T2, full_matrices=True)
-        Nc = Vh[:, 2:, :]
+        if self.cfg.hinge:
+            # free directions: the grasp point's motion along the two
+            # manifold DOF (position only) and the pitch about world x
+            B = y.shape[0]
+            ex = torch.zeros((B, 6), device=self.device)
+            ex[:, 3] = 1.0
+            Vy = torch.cat([Vy[:, :3], torch.zeros_like(Vy[:, 3:])], 1)
+            Vphi = torch.cat([Vphi[:, :3], torch.zeros_like(Vphi[:, 3:])], 1)
+            T3 = torch.stack([Vy, Vphi, ex], dim=1)
+            _, _, Vh = torch.linalg.svd(T3, full_matrices=True)
+            Nc = Vh[:, 3:, :]
+        else:
+            T2 = torch.stack([Vy, Vphi], dim=1)
+            _, _, Vh = torch.linalg.svd(T2, full_matrices=True)
+            Nc = Vh[:, 2:, :]
         return Nc @ J, Nc, Vy, Vphi
 
-    def _twist_to_rates(self, d6, phi, sg, zg):
+    def _twist_to_rates(self, d6, phi, sg, zg, Vy=None, Vphi=None):
+        """Hand twist -> object rates (dy, dphi). Rigid grasp: the
+        object rotates with the hand. Hinge: solve the 2x2 map from
+        (dy, dphi) to the grasp point's in-plane displacement."""
+        if self.cfg.hinge:
+            M = torch.stack([Vy[:, 1:3], Vphi[:, 1:3]], dim=2)   # (B,2,2)
+            rates = torch.linalg.solve(
+                M + 1e-6 * torch.eye(2, device=self.device),
+                d6[:, 1:3].unsqueeze(-1)).squeeze(-1)
+            return rates[:, 0], rates[:, 1]
         dphi = d6[:, 3]
         c, s = torch.cos(phi), torch.sin(phi)
         dy = d6[:, 1] + (sg * s + zg * c) * dphi
@@ -489,12 +578,12 @@ class SlabManifoldEnv:
                 self.grasp[idx], self.a_prev[idx])
         B = q.shape[0]
         q_bar = (2 * (q - self.lo) / (self.hi - self.lo) - 1)
-        p, R, J, _ = self.kin.tcp_fk_jac(q)
+        p, R, J, _ = self._fk(q)
         v0 = torch.zeros((B, 2), device=self.device)
         F, feas, cpts, nrms, nc, Zs, ctr = self._statics(
             task, grasp, y, phi, v0)
         W6 = self._arm_wrench(F)
-        tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+        tau = self._tau(J, W6)
         ratio = (tau.abs() / self._tau_max(task)).clamp(max=2.0)
         ratio = torch.where(feas.unsqueeze(1), ratio,
                             torch.full_like(ratio, 2.0))
@@ -524,7 +613,7 @@ class SlabManifoldEnv:
             (grasp.float() / max(1, self.n_g - 1)).unsqueeze(1),  # 1
             ((y_goal - y) / L0).unsqueeze(1),                # 1
             (1 - q_bar.abs()).amin(dim=1, keepdim=True),     # 2
-            a_prev[:, :7].mean(dim=1, keepdim=True),
+            a_prev[:, :self.n].mean(dim=1, keepdim=True),
         ], dim=1)
 
     # ---------------------------------------------------------- reset
@@ -606,8 +695,8 @@ class SlabManifoldEnv:
     def step(self, actions, auto_reset=True):
         cfg = self.cfg
         actions = actions.clamp(-1, 1).to(self.device)
-        u = actions[:, :7]
-        rho = 0.5 * (actions[:, 7] + 1.0)
+        u = actions[:, :self.n]
+        rho = 0.5 * (actions[:, self.n] + 1.0)
         active = ~self.done_persistent
         task, grasp = self.task, self.grasp
         sg, zg = self._gp(task, grasp)
@@ -615,18 +704,18 @@ class SlabManifoldEnv:
         HL = self.b_meta[task, HL_]
         terr = self._terr(task)
 
-        p, R, J, _ = self.kin.tcp_fk_jac(self.q)
+        p, R, J, _ = self._fk(self.q)
         A, Nc, Vy, Vphi = self._rows(J, task, grasp, y, phi)
         A_pinv = damped_pinv_rows(A, cfg.lambda_0, cfg.sigma_thr)
 
         p_d, R_d, _ = self._ee_pose(task, grasp, y, phi)
-        e6 = pose_error(p, R, p_d, R_d)
+        e6 = self._err(p, R, p_d, R_d)
         e_c = (Nc @ e6.unsqueeze(-1)).squeeze(-1)
         qdot_hold = (A_pinv @ (cfg.k_hold * e_c).unsqueeze(-1)
                      ).squeeze(-1)
 
         _, _, Vh = torch.linalg.svd(A.double(), full_matrices=True)
-        Nn = Vh.transpose(-1, -2)[..., N_ROWS:]
+        Nn = Vh.transpose(-1, -2)[..., self.n_rows:]
         xi = (Nn @ (Nn.transpose(-1, -2)
                     @ u.double().unsqueeze(-1))).squeeze(-1)
         xi = (xi / xi.norm(dim=1, keepdim=True).clamp_min(1e-6)
@@ -638,7 +727,7 @@ class SlabManifoldEnv:
                                                       ).clamp_min(0.0)
 
         d6 = (J @ xi.unsqueeze(-1)).squeeze(-1)
-        dy_p, dphi_p = self._twist_to_rates(d6, phi, sg, zg)
+        dy_p, dphi_p = self._twist_to_rates(d6, phi, sg, zg, Vy, Vphi)
         cpts, nrms, nc, Zs = self.mf.contacts(y, phi, HL, terr)
         vc = self._contact_vel(task, y, phi, cpts, Zs, dy_p, dphi_p)
         t_dir = torch.stack([nrms[..., 1], -nrms[..., 0]], -1)
@@ -648,7 +737,7 @@ class SlabManifoldEnv:
         v_t = (vc * t_dir).sum(-1) / v_hand * (rho > 0.05).float().unsqueeze(1)
         F, feas, _, _, _, _, _ = self._statics(task, grasp, y, phi, v_t)
         W6 = self._arm_wrench(F)
-        tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+        tau = self._tau(J, W6)
         margin = (1.0 - (tau.abs() / self._tau_max(task)).amax(dim=1)
                   ).clamp(0.0, 1.0)
         alpha = alpha * (margin / cfg.torque_governor).clamp(0.1, 1.0)
@@ -656,9 +745,9 @@ class SlabManifoldEnv:
         qdot = qdot_hold + (rho * alpha).unsqueeze(1) * xi
         q_new = (self.q + cfg.dt * qdot).clamp(self.lo, self.hi)
 
-        p2, R2, J2, _ = self.kin.tcp_fk_jac(q_new)
+        p2, R2, J2, _ = self._fk(q_new)
         d6r = torch.cat([p2 - p, pose_error(p, R, p2, R2)[:, 3:]], 1)
-        dy, dphi = self._twist_to_rates(d6r, phi, sg, zg)
+        dy, dphi = self._twist_to_rates(d6r, phi, sg, zg, Vy, Vphi)
         y_new = y + dy
         phi_raw = phi + dphi
         phi_new = phi_raw.clamp(self.phi_lo, self.phi_hi)
@@ -666,26 +755,27 @@ class SlabManifoldEnv:
 
         p_d2, R_d2, Zs2 = self._ee_pose(task, grasp, y_new, phi_new)
         for _ in range(2):
-            pr, Rr, Jr, _ = self.kin.tcp_fk_jac(q_new)
-            er = pose_error(pr, Rr, p_d2, R_d2)
+            pr, Rr, Jr, _ = self._fk(q_new)
+            er = self._err(pr, Rr, p_d2, R_d2)
             q_new = (q_new + (torch.linalg.pinv(Jr)
                               @ er.unsqueeze(-1)).squeeze(-1)
                      .clamp(-0.03, 0.03)).clamp(self.lo, self.hi)
-        p2, R2, J2, _ = self.kin.tcp_fk_jac(q_new)
+        p2, R2, J2, _ = self._fk(q_new)
 
-        drift = pose_error(p2, R2, p_d2, R_d2).norm(dim=1)
+        drift = self._err(p2, R2, p_d2, R_d2).norm(dim=1)
         cpts2, nrms2, nc2, _ = self.mf.contacts(y_new, phi_new, HL, terr)
         vc2 = self._contact_vel(task, y_new, phi_new, cpts2, Zs2, dy, dphi)
         t2 = torch.stack([nrms2[..., 1], -nrms2[..., 0]], -1)
         v_hand2 = (p2 - p).norm(dim=1, keepdim=True).clamp_min(1e-6)
         F2, feas2, _, _, _, _, _ = self._statics(
             task, grasp, y_new, phi_new, (vc2 * t2).sum(-1) / v_hand2)
-        tau2 = (J2.transpose(-1, -2) @ self._arm_wrench(F2).unsqueeze(-1)
-                ).squeeze(-1)
+        tau2 = self._tau(J2, self._arm_wrench(F2))
         died_tau = (tau2.abs() > self._tau_max(task)).any(dim=1) | ~feas2
         died_drift = drift > cfg.drift_eps
         q_bar = (2 * (q_new - self.lo) / (self.hi - self.lo) - 1)
-        died_jl = q_bar.abs().amax(dim=1) > 0.999
+        # arm joints only: the base reaching its travel limit is not
+        # a failure, it just stops there
+        died_jl = q_bar[:, :7].abs().amax(dim=1) > 0.999
         died_coll = ~self._clearance_ok(q_new, terr, self._xr(task)) \
             | out_of_range
         died = (died_tau | died_drift | died_jl | died_coll) & active
@@ -730,5 +820,5 @@ class SlabManifoldEnv:
         return torch.stack([self.b_meta[self.task, X0], self.y], dim=1)
 
     def _frames(self, q):
-        p, R, J, _ = self.kin.tcp_fk_jac(q)
+        p, R, J, _ = self._fk(q)
         return p, R, J, R[:, :, 2]

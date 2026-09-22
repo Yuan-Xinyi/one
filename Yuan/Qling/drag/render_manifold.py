@@ -120,7 +120,9 @@ def main():
     gripper.set_jaw_width(min(0.085, jaw + 0.005))
     gripper.attach_to(scene)
 
-    tfs = kin.link_transforms(qs)
+    tfs = kin.link_transforms(qs[:, :7])
+    if qs.shape[1] == 8:               # prismatic base along y
+        tfs[:, :, 1, 3] += qs[:, 7:8]
     frames_dir = tempfile.mkdtemp(prefix='mf_frames_')
     T = qs.shape[0]
     hold = [0] * 8 + list(range(T)) + [T - 1] * 15

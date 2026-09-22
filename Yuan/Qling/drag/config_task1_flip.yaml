@@ -1,5 +1,11 @@
-# Nakatsuru et al. 2023, Fig. 8 task 1: flip the plate over on the
-# table (pivot about its far edge), scaled to a fixed-base xArm7.
+# Nakatsuru et al. 2023, Fig. 8/9 task 1: flip the tatami (164 x 82 x
+# 3 cm, 2.5 kg) on the work table (180 x 74 x 75.5 cm).
+# Layout of Fig. 9(a): the robot stands beside the table's long side
+# on a pedestal (arm base 0.75 m above the floor), the tatami lies
+# along the table with its near long edge overhanging by 8 cm, and
+# the gripper pinches that edge from behind. The plane of motion is
+# across the table (y), the pivot is the far long edge; the base may
+# translate +-0.25 m across the table (eq. 3e).
 env:
   device: cuda
   kind: slab_manifold
@@ -10,20 +16,27 @@ env:
   scenario: flip
   progress: phi
   grasp: edge
-  y_edge: 0.55
-  table_z: 0.15
-  table_len: 0.25
-  near_h: 0.5
-  deep_drop: 0.5
+  edge_approach: behind
+  hinge: true
+  edge_tilts_deg: [-75.0, -60.0, -45.0, -30.0, -15.0]
+  y_edge: 0.79            # far long edge (near edge at 0.05)
+  table_len: 0.74
+  table_z: 0.005          # 0.755 - 0.75 (pedestal at table height)
+  near_h: 0.755
+  deep_drop: 0.755
+  pivot_y: 0.79
   bar_hz: 0.015
-  hl_lo: 0.10
-  hl_hi: 0.10
-  plate_w: 0.62
-  side_overhang: 0.05
-  x0_lo: 0.30
-  x0_hi: 0.30
-  mass_lo: 2.5
-  mass_hi: 6.0
+  hl_lo: 0.41
+  hl_hi: 0.41
+  plate_w: 1.64           # along the table (x); table is 1.8 long
+  side_overhang: 0.0
+  x0_lo: 0.0
+  x0_hi: 0.0
+  base_lo: -0.25
+  base_hi: 0.25
+  base_vmax: 0.25
+  mass_lo: 2.2
+  mass_hi: 2.8
   clearance: 0.06
   phi_lo_deg: -190.0
   phi_hi_deg: 10.0

@@ -75,6 +75,10 @@ class SlabManifoldConfig:
     deep_drop: float = 0.5           # flip: depth beyond the far edge
     overhang: float = 0.06           # plate start: rear overhang
     pivot_y: float = float('nan')    # flip: pivot line (default near far edge)
+    pivot_jit: float = 0.0           # flip: per-task uniform jitter of pivot_y (+-)
+    table_z_lo: float = float('nan')  # flip: per-task table level range
+    table_z_hi: float = float('nan')  # (overrides table_z when finite)
+    obs_mass_bias: float = 0.0       # eval: bias (kg) added to the OBSERVED mass only
     y0_override: float = float('nan')  # unload: start centre (default rear overhang)
     base_h: float = 0.15             # load: arm base above the floor
     h_lo: float = 0.25               # load: table height range
@@ -276,8 +280,12 @@ class SlabManifoldEnv:
                 y1 = yv + HL + rng.uniform(0.02, 0.05)
             elif cfg.scenario == 'flip':
                 drop, z0, run, phi0 = cfg.deep_drop, cfg.table_z, 0.01, 0.0
+                if math.isfinite(cfg.table_z_lo):
+                    z0 = rng.uniform(cfg.table_z_lo, cfg.table_z_hi)
                 y_p = (cfg.pivot_y if math.isfinite(cfg.pivot_y)
                        else ye - HL - 0.02)          # pivot: front edge
+                if cfg.pivot_jit > 0:
+                    y_p += rng.uniform(-cfg.pivot_jit, cfg.pivot_jit)
                 y0 = y_p - HL
                 y1 = y_p + HL
             else:                                    # unload
@@ -651,7 +659,8 @@ class SlabManifoldEnv:
             (nc == 2).float().unsqueeze(1), rel_c, nrms[..., 0],  # 5
             F / mg,                                          # 2
             scan,                                            # 7
-            ((m - 12.0) / 6.0).unsqueeze(1), meta[:, TAU:TAU + 1],  # 4
+            ((m + self.cfg.obs_mass_bias - 12.0) / 6.0).unsqueeze(1),
+            meta[:, TAU:TAU + 1],                            # 4
             (drop / 0.2).unsqueeze(1), (HL / 0.25).unsqueeze(1),
             (grasp.float() / max(1, self.n_g - 1)).unsqueeze(1),  # 1
             ((y_goal - y) / L0).unsqueeze(1),                # 1

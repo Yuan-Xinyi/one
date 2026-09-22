@@ -1,0 +1,70 @@
+# Task 1 (tatami flip) HEAVY family (mass ceiling probe): identical layout to
+# config_task1_flip.yaml, only the plate mass is widened from the
+# paper's 2.5 kg to 2-12 kg (uniform), so that one policy (mass is in
+# the observation) can be probed for how its contact behaviour
+# changes with the load. Geometry is mass-independent (hl fixed).
+# Warm-started from the 2.5 kg policy (task1_flip_v4/agent_best.pt).
+env:
+  device: cuda
+  kind: slab_manifold
+  n_envs: 8192
+  seed: 0
+  n_bank: 16384
+  k_branch: 2
+  scenario: flip
+  progress: phi
+  grasp: edge
+  edge_approach: side
+  hinge: true
+  y_edge: 0.90
+  table_len: 1.80
+  table_z: 0.295
+  near_h: 0.755
+  deep_drop: 0.755
+  pivot_y: 0.0
+  bar_hz: 0.015
+  hl_lo: 0.41
+  hl_hi: 0.41
+  plate_w: 1.64
+  table_x_lo: 0.70
+  table_x_hi: 1.44
+  x0_lo: 1.07
+  x0_hi: 1.07
+  edge_pad: 0.015
+  base_lo: 0.0
+  base_hi: 0.0
+  mass_lo: 8.0
+  mass_hi: 14.0
+  clearance: 0.06
+  phi_lo_deg: -190.0
+  phi_hi_deg: 10.0
+  start_mode: mixed
+  p_mid: 0.6
+  mid_phi_lo_deg: -185.0
+  mid_phi_hi_deg: -70.0
+ppo:
+  anneal_lr: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.02
+  gae_lambda: 0.95
+  gamma: 0.99
+  hidden_dim: 512
+  init_log_std: -0.5
+  learning_rate: 0.0003
+  max_grad_norm: 0.5
+  n_minibatches: 32
+  n_steps: 32
+  norm_adv: true
+  normalize_returns: true
+  squashed_entropy: true
+  target_kl: 0.02
+  torch_seed: 0
+  total_timesteps: 100000000
+  update_epochs: 10
+  vf_coef: 0.5
+train:
+  ckpt_every_n_updates: 10
+  eval_every: 2000000
+  eval_n_envs: 128
+  eval_seed: 42

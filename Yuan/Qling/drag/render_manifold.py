@@ -136,8 +136,11 @@ def main():
         parts = json.load(open(mesh_table))
         zmin = min(p['lo'][2] for p in parts)
         cx, cy = (x_lo + x_hi) / 2, (y_n + run_n + y_e) / 2
+        rot90 = os.environ.get('MESH_TABLE_ROT90') == '1'   # table length along the plane axis
         for p in parts:
             lo, hi = np.array(p['lo']), np.array(p['hi'])
+            if rot90:
+                lo, hi = lo[[1, 0, 2]], hi[[1, 0, 2]]
             c = (lo + hi) / 2
             he = (hi - lo) / 2
             ossop.box(pos=(cx + c[0], cy + c[1], floor_z - zmin + c[2]),

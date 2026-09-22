@@ -1,15 +1,15 @@
 # Task 1: flip the tatami (164 x 82 x 3 cm, 2.5 kg) about one of its
 # LONG edges, gripping a SHORT edge -- final layout (2026-09-22).
 # World: table 180 x 74 x 75.5 cm at the origin, x along its length.
-# The tatami lies ALONG the table: x in [-0.95, 0.69] (near end 5 cm
-# past the table end so the gripper can pinch it), y in [-0.82, 0]
-# (far long edge on the table's centre line, near side overhanging
-# 0.45 m as in the paper's photos). The robot stands at the table's
-# short end, base (-1.20, 0) on a 0.46 m pedestal, facing the near
-# short edge and pinching it from beyond the table end; grasp
-# candidates are positions along that edge, 0.29-0.78 m from the
-# pivot. It flips about the long edge y = 0 and lands on y in
-# [0, 0.82]. No base translation. Plane of motion: y-z.
+# The robot stands beside the table's LONG side, base (0, -1.07) on a
+# 0.46 m pedestal, facing the table's centre line (+y). The tatami
+# lies ACROSS the table (long axis along y, overhanging 0.45 m on
+# both sides), occupying x in [-0.82, 0]; the pivot long edge is at
+# x = 0 and the flipped tatami lands on x in [0, 0.82]. The gripper
+# pinches the near short edge (y = -0.82) from the side; grasp
+# candidates are positions along it, 0.29-0.78 m from the pivot.
+# No base translation. Plane of motion: x-z (env y = world x,
+# env x = world y).
 env:
   device: cuda
   kind: slab_manifold
@@ -22,8 +22,8 @@ env:
   grasp: edge
   edge_approach: side
   hinge: true
-  y_edge: 0.37            # far long edge (near edge at -0.37)
-  table_len: 0.74
+  y_edge: 0.90            # table end (+x)
+  table_len: 1.80
   table_z: 0.295          # 0.755 - 0.46
   near_h: 0.755
   deep_drop: 0.755
@@ -31,9 +31,9 @@ env:
   bar_hz: 0.015
   hl_lo: 0.41
   hl_hi: 0.41
-  plate_w: 1.64           # lateral (world x, along the table)
-  table_x_lo: 0.30        # table x in [-0.90, 0.90] world, base at x=-1.20
-  table_x_hi: 2.10
+  plate_w: 1.64           # lateral (world y, across the table)
+  table_x_lo: 0.70        # table y in [-0.37, 0.37] world, base at y=-1.07
+  table_x_hi: 1.44
   x0_lo: 1.07             # tatami centre-line, lateral from the base
   x0_hi: 1.07
   edge_pad: 0.015

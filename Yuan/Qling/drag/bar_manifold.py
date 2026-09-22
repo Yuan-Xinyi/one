@@ -376,7 +376,7 @@ def static_force_one(ctr, g, cpts, nrms, W, mu):
     return F, N, ok
 
 
-SLIDE_RATIO = 0.10
+SLIDE_RATIO = 0.25
 
 
 def hand_force(ctr, g, cpts, nrms, nc, W, mu, v_t):

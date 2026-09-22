@@ -13,9 +13,9 @@
 env:
   device: cuda
   kind: slab_manifold
-  n_envs: 2048
+  n_envs: 8192
   seed: 0
-  n_bank: 4096
+  n_bank: 16384
   k_branch: 2
   scenario: flip
   progress: phi
@@ -45,9 +45,9 @@ env:
   phi_lo_deg: -190.0
   phi_hi_deg: 10.0
   start_mode: mixed
-  p_mid: 0.5
+  p_mid: 0.6
   mid_phi_lo_deg: -185.0
-  mid_phi_hi_deg: 5.0
+  mid_phi_hi_deg: -70.0
 ppo:
   anneal_lr: true
   clip_coef: 0.2

@@ -85,8 +85,16 @@ def main():
     ap.add_argument('--drop', type=float, default=None)
     ap.add_argument('--tau', type=float, default=None)
     ap.add_argument('--no-oracle', action='store_true')
+    ap.add_argument('--config', default=None,
+                    help='training yaml; its env section defines the task')
     args = ap.parse_args()
-    kw = dict(n_envs=args.n, n_bank=args.n, seed=args.tasks_seed)
+    kw = {}
+    if args.config:
+        import yaml
+        kw = yaml.safe_load(open(args.config))['env']
+        kw.pop('kind', None)
+        kw['start_mode'] = 'wp0'
+    kw.update(n_envs=args.n, n_bank=args.n, seed=args.tasks_seed)
     if args.mass is not None:
         kw.update(mass_lo=args.mass, mass_hi=args.mass)
     if args.drop is not None:

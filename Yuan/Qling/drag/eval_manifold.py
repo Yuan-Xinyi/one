@@ -19,7 +19,7 @@ import argparse
 import numpy as np
 import torch
 
-from .slab_manifold_env import SlabManifoldEnv, SlabManifoldConfig, N_G
+from .slab_manifold_env import SlabManifoldEnv, SlabManifoldConfig
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
@@ -132,12 +132,12 @@ def main():
     if not args.no_oracle:
         K = env.cfg.k_branch
         any_s = torch.zeros(args.n, dtype=torch.bool, device=env.device)
-        for c in range(N_G * K):
+        for c in range(env.n_g * K):
             forced = torch.full((args.n,), c, dtype=torch.long,
                                 device=env.device)
             s_f, _, _, _, _ = rollout(env, ag, 'random', forced=forced)
             any_s |= s_f
-        print(f'oracle (all {N_G * K}) : {float(any_s.float().mean()):.3f}')
+        print(f'oracle (all {env.n_g * K}) : {float(any_s.float().mean()):.3f}')
         print(f'critic missed but oracle solved: '
               f'{int((any_s & ~s_c).sum())} tasks')
 

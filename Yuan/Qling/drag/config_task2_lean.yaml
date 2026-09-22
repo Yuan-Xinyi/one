@@ -1,0 +1,62 @@
+# Nakatsuru et al. 2023, Fig. 8 task 2: unload the plate from the
+# table, ending leaning on the table edge with its lower end on the
+# lower level, scaled to a fixed-base xArm7.
+env:
+  device: cuda
+  kind: slab_manifold
+  n_envs: 2048
+  seed: 0
+  n_bank: 4096
+  k_branch: 2
+  scenario: unload
+  goal: lean
+  progress: y
+  grasp: edge
+  y_edge: 0.55
+  table_z: 0.15
+  table_len: 0.25
+  near_h: 0.5
+  overhang: 0.06
+  drop_lo: 0.15
+  drop_hi: 0.22
+  bar_hz: 0.015
+  hl_lo: 0.15
+  hl_hi: 0.15
+  plate_w: 0.62
+  side_overhang: 0.05
+  x0_lo: 0.30
+  x0_hi: 0.30
+  mass_lo: 2.5
+  mass_hi: 6.0
+  phi_lo_deg: -85.0
+  phi_hi_deg: 20.0
+  start_mode: mixed
+  p_mid: 0.5
+  mid_phi_lo_deg: -70.0
+  mid_phi_hi_deg: 10.0
+ppo:
+  anneal_lr: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.02
+  gae_lambda: 0.95
+  gamma: 0.99
+  hidden_dim: 512
+  init_log_std: -0.5
+  learning_rate: 0.0003
+  max_grad_norm: 0.5
+  n_minibatches: 32
+  n_steps: 32
+  norm_adv: true
+  normalize_returns: true
+  squashed_entropy: true
+  target_kl: 0.02
+  torch_seed: 0
+  total_timesteps: 150000000
+  update_epochs: 10
+  vf_coef: 0.5
+train:
+  ckpt_every_n_updates: 10
+  eval_every: 2000000
+  eval_n_envs: 128
+  eval_seed: 42

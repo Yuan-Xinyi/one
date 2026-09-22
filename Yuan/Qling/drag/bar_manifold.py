@@ -60,20 +60,65 @@ def _edge_samples(device):
     return pts, nrm, corner
 
 
-def terrain_h(y, drop):
-    """Terrain height at y (any shape), drop broadcastable to y."""
-    slope = -drop * (y - Y_EDGE) / RUN
-    return torch.where(y < Y_EDGE, torch.zeros_like(y),
-                       torch.where(y < Y_EDGE + RUN, slope, -drop))
+N_TERR = 7
 
 
-def terrain_normal(y, drop):
+def _unpack(terr):
+    """Terrain parameters. Either a plain `drop` tensor (the original
+    table-edge descent) or a structured tensor with last dim N_TERR =
+    (drop, z0, run, y_n, H_n, run_n, y_e):
+
+        level z0 - H_n          for y < y_n           (near floor)
+        rise to z0 over run_n   for y_n <= y < y_n + run_n
+        level z0                                       (table top)
+        descend by drop over run from y_e              (far edge)
+        level z0 - drop         beyond                 (negative drop
+                                                        = step up)
+    H_n = 0 removes the near edge; y_e defaults to Y_EDGE."""
+    if terr.dim() >= 2 and terr.shape[-1] == N_TERR:
+        return tuple(terr[..., i] for i in range(N_TERR))
+    z = torch.zeros_like(terr)
+    return (terr, z, torch.full_like(terr, RUN), z - 10.0, z,
+            torch.full_like(terr, 0.01), torch.full_like(terr, Y_EDGE))
+
+
+def terrain_h(y, terr):
+    """Terrain height at y (any shape), terr broadcastable to y."""
+    drop, z0, run, y_n, H_n, run_n, y_e = _unpack(terr)
+    top = z0 + 0 * y
+    near = torch.where(y < y_n, top - H_n,
+                       torch.where(y < y_n + run_n,
+                                   top - H_n + H_n * (y - y_n) / run_n,
+                                   top))
+    far = torch.where(y < y_e + run, z0 - drop * (y - y_e) / run,
+                      top - drop)
+    return torch.where(y < y_e, near, far)
+
+
+def terrain_normal(y, terr):
     """Unit outward (upward) normal (.., 2) as (n_y, n_z)."""
-    on_slope = (y >= Y_EDGE) & (y < Y_EDGE + RUN)
-    ny = torch.where(on_slope, drop / RUN, torch.zeros_like(y))
+    drop, z0, run, y_n, H_n, run_n, y_e = _unpack(terr)
+    on_far = (y >= y_e) & (y < y_e + run)
+    on_near = (y >= y_n) & (y < y_n + run_n)
+    ny = torch.where(on_far, drop / run + 0 * y,
+                     torch.where(on_near, -H_n / run_n + 0 * y,
+                                 torch.zeros_like(y)))
     nz = torch.ones_like(y)
     n = torch.stack([ny, nz], dim=-1)
     return n / n.norm(dim=-1, keepdim=True)
+
+
+def convex_vertices(terr):
+    """World (y, z) of the convex corners, (B, 2, 2): the far edge
+    (top of the descent, or top of the step for negative drop) and
+    the near edge (top of the near rise; pushed far away if absent)."""
+    drop, z0, run, y_n, H_n, run_n, y_e = _unpack(terr)
+    yf = torch.where(drop > 0, y_e, y_e + run)
+    zf = torch.where(drop > 0, z0, z0 - drop)
+    yn = torch.where(H_n > 0, y_n + run_n, torch.full_like(y_n, -100.0))
+    zn = z0 + 0 * yn
+    return torch.stack([torch.stack([yf, zf], -1),
+                        torch.stack([yn, zn], -1)], dim=-2)
 
 
 class BarManifold:
@@ -93,19 +138,22 @@ class BarManifold:
         dz = Y * s.unsqueeze(1) + Z * c.unsqueeze(1)
         return y_w, dz
 
-    def support(self, y, phi, HL, drop):
+    def support(self, y, phi, HL, terr):
         """Support height Z(y, phi) (B,) and per-sample slack (B,S)."""
         y_w, dz = self._samples(y, phi, HL)
-        cand = terrain_h(y_w, drop.unsqueeze(1)) - dz
+        cand = terrain_h(y_w, terr.unsqueeze(1)) - dz
         Zs = cand.amax(dim=1)
         return Zs, Zs.unsqueeze(1) - cand, y_w, dz
 
-    def contacts(self, y, phi, HL, drop):
+    def contacts(self, y, phi, HL, terr):
         """Up to two contact points with normals.
 
         Returns c (B,2,2) world (y,z), n (B,2,2) unit normals into
-        the object, nc (B,) in {1,2}, and Z (B,)."""
-        Zs, slack, y_w, dz = self.support(y, phi, HL, drop)
+        the object, nc (B,) in {1,2}, and Z (B,). Contact with the
+        convex corner is detected analytically (the corner lying on
+        the bar's bottom face), so it does not depend on the boundary
+        sampling."""
+        Zs, slack, y_w, dz = self.support(y, phi, HL, terr)
         touch = slack < CONTACT_TOL
         big = 1e6
         y_lo = torch.where(touch, y_w, torch.full_like(y_w, big))
@@ -120,38 +168,57 @@ class BarManifold:
             yw = y_w[ar, idx]
             zw = Zs + dz[ar, idx]
             cs.append(torch.stack([yw, zw], dim=1))
-            # object outward normal of that sample, rotated to world
-            no = self.nrm[idx]                             # (B,2)
-            no_w = torch.stack([no[:, 0] * c - no[:, 1] * s,
-                                no[:, 0] * s + no[:, 1] * c], dim=1)
-            at_vertex = ((yw - Y_EDGE).abs() < VERTEX_TOL) \
-                & ~self.corner[idx]
-            n_terr = terrain_normal(
-                torch.where(at_vertex, yw - 2 * VERTEX_TOL, yw), drop)
-            n = torch.where(at_vertex.unsqueeze(1), -no_w, n_terr)
-            ns.append(n / n.norm(dim=1, keepdim=True))
-        cpts = torch.stack(cs, dim=1)
+            n_terr = terrain_normal(yw, terr)
+            ns.append(n_terr / n_terr.norm(dim=1, keepdim=True))
+        cpts = torch.stack(cs, dim=1)                     # (B,2,2)
         nrms = torch.stack(ns, dim=1)
+        # analytic convex-corner contacts: a corner lying on either
+        # face of the bar (bottom face for the usual pivot, top face
+        # when the bar has been flipped over)
+        vs = convex_vertices(terr)                        # (B,2,2)
+        for k in range(2):
+            v = vs[:, k]
+            ry = v[:, 0] - y
+            rz = v[:, 1] - Zs
+            vY = ry * c + rz * s
+            vZ = -ry * s + rz * c
+            bottom = (vZ + self.HZ).abs() < 4e-3
+            top = (vZ - self.HZ).abs() < 4e-3
+            on_face = (bottom | top) & (vY.abs() < HL)
+            sgn = torch.where(bottom, torch.ones_like(s), -torch.ones_like(s))
+            n_face = torch.stack([-s * sgn, c * sgn], dim=1)   # into bar
+            d0 = (cpts[:, 0, 0] - v[:, 0]).abs()
+            d1 = (cpts[:, 1, 0] - v[:, 0]).abs()
+            rep1 = on_face & (d1 <= d0)
+            rep0 = on_face & ~rep1
+            cpts = torch.where(rep0.view(B, 1, 1),
+                               torch.stack([v, cpts[:, 1]], 1), cpts)
+            nrms = torch.where(rep0.view(B, 1, 1),
+                               torch.stack([n_face, nrms[:, 1]], 1), nrms)
+            cpts = torch.where(rep1.view(B, 1, 1),
+                               torch.stack([cpts[:, 0], v], 1), cpts)
+            nrms = torch.where(rep1.view(B, 1, 1),
+                               torch.stack([nrms[:, 0], n_face], 1), nrms)
         nc = torch.where((cpts[:, 1, 0] - cpts[:, 0, 0]).abs()
                          < SPLIT_TOL, 1, 2)
         return cpts, nrms, nc, Zs
 
-    def grasp_world(self, y, phi, HL, drop, sg, zg):
+    def grasp_world(self, y, phi, HL, terr, sg, zg):
         """World (y, z) of the grasp point at object coords (sg, zg)."""
-        Zs = self.support(y, phi, HL, drop)[0]
+        Zs = self.support(y, phi, HL, terr)[0]
         c, s = torch.cos(phi), torch.sin(phi)
         return torch.stack([y + sg * c - zg * s,
                             Zs + sg * s + zg * c], dim=1), Zs
 
-    def tangents(self, y, phi, HL, drop, sg, zg, dy=1e-3, dphi=1e-3):
+    def tangents(self, y, phi, HL, terr, sg, zg, dy=1e-3, dphi=1e-3):
         """Hand-twist basis of the manifold: V_y, V_phi (B,6) each
         (linear xyz, angular xyz); the hand frame is rigidly attached
         to the bar, rotation is about world x."""
-        Zp = self.support(y + dy, phi, HL, drop)[0]
-        Zm = self.support(y - dy, phi, HL, drop)[0]
+        Zp = self.support(y + dy, phi, HL, terr)[0]
+        Zm = self.support(y - dy, phi, HL, terr)[0]
         dZdy = (Zp - Zm) / (2 * dy)
-        Zp = self.support(y, phi + dphi, HL, drop)[0]
-        Zm = self.support(y, phi - dphi, HL, drop)[0]
+        Zp = self.support(y, phi + dphi, HL, terr)[0]
+        Zm = self.support(y, phi - dphi, HL, terr)[0]
         dZdphi = (Zp - Zm) / (2 * dphi)
         c, s = torch.cos(phi), torch.sin(phi)
         z0 = torch.zeros_like(y)

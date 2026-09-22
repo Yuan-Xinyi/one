@@ -866,11 +866,14 @@ class SlabManifoldEnv:
         self.done_persistent |= (term | trunc)
         self.a_prev = actions
 
+        # frozen (already successful) episodes cannot die; without the
+        # mask the proposed-motion torque check of a frozen episode was
+        # reported as a torque death in the eval tallies
         info = dict(success=success,
-                    died_jl=died_jl & active,
-                    died_coll=died_coll & active,
-                    died_ws=died_tau & active,
-                    died_drift=died_drift & active)
+                    died_jl=died_jl & active & ~frozen,
+                    died_coll=died_coll & active & ~frozen,
+                    died_ws=died_tau & active & ~frozen,
+                    died_drift=died_drift & active & ~frozen)
         obs_pre = self._obs()
         info['terminal_obs'] = obs_pre
         if auto_reset:

@@ -85,9 +85,14 @@ class SlabManifoldConfig:
     # reward
     success_reward: float = 5.0
     settle_deg: float = 3.0
-    # eval-loop compatibility
-    goal_eps: float = 0.02
+    # exploring starts: 'wp0' = task start only; 'mixed' = a fraction
+    # p_mid of resets begins at a random holdable manifold state
+    # (any tilt, anywhere between start and goal). Reward untouched.
     start_mode: str = 'wp0'
+    p_mid: float = 0.5
+    n_mid: int = 8
+    mid_force_cap: float = 1.0       # x mg, rest force admissible at a start
+    goal_eps: float = 0.02
 
 
 GRASP_FRAC = (-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3)
@@ -217,6 +222,62 @@ class SlabManifoldEnv:
                 break
         self.b_q0 = sols.view(NB, Gn, K, self.n)
         self.b_q0_ok = (cnt > 0).view(NB, Gn)
+        if cfg.start_mode == 'mixed':
+            self._seed_mid_states()
+
+    def _seed_mid_states(self, restarts=20):
+        """Random holdable manifold states per task (exploring starts):
+        (y, phi, grasp) with rest force <= mid_force_cap x mg and an
+        IK solution clearing the terrain."""
+        cfg = self.cfg
+        NB, M = cfg.n_bank, cfg.n_mid
+        dev = self.device
+        gen = torch.Generator(device='cpu').manual_seed(cfg.seed + 4242)
+        task = torch.arange(NB, device=dev).repeat_interleave(M)
+        B = NB * M
+        y0, y1 = self.b_meta[task, 4], self.b_meta[task, 5]
+        u = torch.rand((B, 3), generator=gen).to(dev)
+        y = y0 + u[:, 0] * (y1 - y0)
+        phi = -self.phi_max * 0.9 * u[:, 1] + math.radians(10) * (1 - u[:, 1])
+        grasp = (u[:, 2] * N_G).long().clamp(0, N_G - 1)
+        m = self.b_meta[task, 2]
+        F, feas, _, _, _, _, _ = self._statics(
+            task, grasp, y, phi, torch.zeros((B, 2), device=dev))
+        ok_stat = feas & (F.norm(dim=1) <= cfg.mid_force_cap * m * G)
+        p_d, R_d, _ = self._ee_pose(task, grasp, y, phi)
+        sols = torch.full((B, self.n), float('nan'), device=dev)
+        found = torch.zeros(B, dtype=torch.bool, device=dev)
+        for r in range(restarts):
+            q = self.lo + (self.hi - self.lo) * torch.rand(
+                (B, self.n), device=dev)
+            for _ in range(100):
+                p, R, J, _ = self.kin.tcp_fk_jac(q)
+                e = pose_error(p, R, p_d, R_d)
+                q = (q + (torch.linalg.pinv(J) @ e.unsqueeze(-1)
+                          ).squeeze(-1).clamp(-0.2, 0.2)
+                     ).clamp(self.lo, self.hi)
+            p, R, J, _ = self.kin.tcp_fk_jac(q)
+            ok = (pose_error(p, R, p_d, R_d).norm(dim=1) < 1e-3) \
+                & self._clearance_ok(q, self.b_meta[task, 1]) & ok_stat
+            # torque at rest within budget
+            W6 = self._arm_wrench(F)
+            tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+            ok &= (tau.abs() <= self._tau_max(task)).all(dim=1)
+            new = ok & ~found
+            sols[new] = q[new]
+            found |= new
+            if bool(found.all()):
+                break
+        self.b_mid_q = sols.view(NB, M, self.n)
+        self.b_mid_y = y.view(NB, M)
+        self.b_mid_phi = phi.view(NB, M)
+        self.b_mid_g = grasp.view(NB, M)
+        self.b_mid_ok = found.view(NB, M)
+        frac = float(found.float().mean())
+        print(f'[manifold] exploring starts: {frac:.2f} of {B} sampled '
+              f'states holdable+reachable; tilt range '
+              f'{math.degrees(float(phi[found].min())):.0f}..'
+              f'{math.degrees(float(phi[found].max())):.0f} deg')
 
     # ------------------------------------------------------- mechanics
     def set_value_fn(self, fn):
@@ -400,6 +461,24 @@ class SlabManifoldEnv:
         q0 = torch.nan_to_num(cand_q[ar, g_pick, k_pick], nan=0.0)
         self.q[rows] = q0
         self.grasp[rows] = g_pick
+        if self.cfg.start_mode == 'mixed':
+            # exploring starts: overwrite a fraction of the resets with
+            # a random holdable mid-manifold state of the same task
+            use = (torch.rand((n,), generator=self.gen)
+                   < self.cfg.p_mid).to(dev)
+            j = (torch.rand((n,), generator=self.gen).to(dev)
+                 * self.cfg.n_mid).long().clamp(0, self.cfg.n_mid - 1)
+            ok = self.b_mid_ok[task, j] & use
+            if bool(ok.any()):
+                r_ok = rows[ok]
+                t_ok, j_ok = task[ok], j[ok]
+                self.q[r_ok] = self.b_mid_q[t_ok, j_ok]
+                self.y[r_ok] = self.b_mid_y[t_ok, j_ok]
+                self.phi[r_ok] = self.b_mid_phi[t_ok, j_ok]
+                self.grasp[r_ok] = self.b_mid_g[t_ok, j_ok]
+                self.z[r_ok] = self._ee_pose(t_ok, self.grasp[r_ok],
+                                             self.y[r_ok],
+                                             self.phi[r_ok])[2]
 
     # ----------------------------------------------------------- step
     def step(self, actions, auto_reset=True):

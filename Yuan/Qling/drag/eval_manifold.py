@@ -114,6 +114,7 @@ def main():
             T = traj[:, i]
             done_t = int(t_c[i] / env.cfg.dt) + 10
             T = T[:min(done_t, T.shape[0])]
+            gp = env.b_gp[tid, int(env.grasp[i])].cpu().numpy()
             np.savez(f'{args.record}.npz',
                      q=T[:, :7].cpu().numpy(), y=T[:, 7].cpu().numpy(),
                      z=T[:, 8].cpu().numpy(), phi=T[:, 9].cpu().numpy(),
@@ -122,8 +123,17 @@ def main():
                      mass=float(env.b_meta[tid, 2]),
                      tau=float(env.b_meta[tid, 3]),
                      HL=float(env.b_meta[tid, 6]),
-                     sg=float(env.b_sg[tid, int(env.grasp[i])]),
-                     zg=float(env.zg), peak=float(peak[i]))
+                     terr=env._terr(torch.tensor([tid], device=env.device)
+                                    )[0].cpu().numpy(),
+                     xr=env._xr(torch.tensor([tid], device=env.device)
+                                )[0].cpu().numpy(),
+                     hz=float(env.cfg.bar_hz),
+                     width=float(env.cfg.plate_w if env.cfg.grasp == 'edge'
+                                 else env.cfg.bar_w),
+                     grasp_kind=env.cfg.grasp, gp=gp,
+                     jaw=float(2 * env.cfg.bar_hz if env.cfg.grasp == 'edge'
+                               else env.cfg.bar_w),
+                     peak=float(peak[i]))
             print(f'recorded env {i}: mass {float(env.b_meta[tid, 2]):.1f} '
                   f'kg, peak torque ratio {float(peak[i]):.2f}, '
                   f'{T.shape[0]} frames -> {args.record}.npz')

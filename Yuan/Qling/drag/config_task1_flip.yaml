@@ -24,6 +24,7 @@ env:
   x0_hi: 0.30
   mass_lo: 2.5
   mass_hi: 6.0
+  clearance: 0.06
   phi_lo_deg: -190.0
   phi_hi_deg: 10.0
   start_mode: mixed

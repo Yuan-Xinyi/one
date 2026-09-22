@@ -1,6 +1,8 @@
-"""Render a contact-manifold episode: table, descent, lower deck, the
-bar posed from its recorded (y, z, phi), the xArm7 and the Robotiq
-2F-85 pinching the bar across its width.
+"""Render a contact-manifold episode: the terrain (floor, table with
+near/far edges of finite width, descent, lower level), the object
+posed from its recorded (y, z, phi), the xArm7 and the Robotiq 2F-85
+holding it (bar pinched across its width from above, or a plate
+pinched at its trailing corner from the side).
 
     python drag/render_manifold.py <episode.npz> <out.mp4> \
         [cam "x,y,z"] [lookat "x,y,z"]
@@ -31,8 +33,34 @@ XARM_MESHES = os.path.join(
     IJRR_ROOT, 'one/robots/manipulators/xarm/xarm7/meshes')
 LINKS = ['link_base.stl'] + [f'link{i}.stl' for i in range(1, 8)]
 FPS_OUT = 15
-BAR_W = 0.07
-BAR_HZ = 0.05
+TABLE_RGB = (0.80, 0.78, 0.74)
+FACE_RGB = (0.72, 0.70, 0.66)
+DECK_RGB = (0.78, 0.80, 0.84)
+
+
+def _slab(scene, y0, y1, z_top, x_lo, x_hi, thick, rgb):
+    """Horizontal slab from y0..y1, top at z_top, x extent given."""
+    if y1 <= y0:
+        return
+    ossop.box(pos=((x_lo + x_hi) / 2, (y0 + y1) / 2, z_top - thick / 2),
+              half_extents=((x_hi - x_lo) / 2, (y1 - y0) / 2, thick / 2),
+              rgb=rgb).attach_to(scene)
+
+
+def _ramp(scene, y_a, z_a, y_b, z_b, x_lo, x_hi, rgb):
+    ln = float(np.hypot(y_b - y_a, z_b - z_a))
+    if ln < 1e-4:
+        return
+    ang = float(np.arctan2(z_b - z_a, y_b - y_a))
+    c, s = np.cos(ang), np.sin(ang)
+    face = ossop.box(pos=(0, 0, 0),
+                     half_extents=((x_hi - x_lo) / 2, ln / 2, 0.01),
+                     rgb=rgb)
+    face.set_rotmat_pos(
+        rotmat=np.array([[1, 0, 0], [0, c, -s], [0, s, c]]),
+        pos=np.array([(x_lo + x_hi) / 2, (y_a + y_b) / 2,
+                      (z_a + z_b) / 2 - 0.01]))
+    face.attach_to(scene)
 
 
 def main():
@@ -44,42 +72,53 @@ def main():
     d = np.load(npz)
     qs = torch.tensor(d['q'], dtype=torch.float32)
     y, z, ph = d['y'], d['z'], d['phi']
-    x0, drop, HL = float(d['x0']), float(d['drop']), float(d['HL'])
+    x0, HL = float(d['x0']), float(d['HL'])
+    if 'terr' in d:
+        drop, z0, run, y_n, H_n, run_n, y_e = [float(v) for v in d['terr']]
+        x_lo, x_hi = [float(v) for v in d['xr']]
+        HZ = float(d['hz'])
+        width = float(d['width'])
+        grasp_kind = str(d['grasp_kind'])
+        gp = d['gp']
+        jaw = float(d['jaw'])
+    else:                          # early bar episodes
+        drop, z0, run, y_n, H_n, run_n, y_e = (
+            float(d['drop']), 0.0, bm.RUN, -10.0, 0.0, 0.01, bm.Y_EDGE)
+        x_lo, x_hi, HZ, width, grasp_kind, jaw = -10, 10, 0.05, 0.07, 'side', 0.07
+        gp = np.array([0.0, float(d['sg']), float(d['zg'])])
+    x_lo, x_hi = max(x_lo, -0.6), min(x_hi, 0.9)
+    floor_z = z0 - (H_n if H_n > 0 else 0.5)
 
     kin = BatchedChainKinematics('xarm7', dtype=torch.float32,
                                  tcp_offset=0.0)
     base = ovw.World(cam_pos=cam, cam_lookat_pos=look,
                      win_size=(1280, 720))
     builtins.base = base
-    YE, RUN = bm.Y_EDGE, bm.RUN
-    ossop.box(pos=(0, (YE - 0.9) / 2, -0.06),
-              half_extents=(0.5, (YE + 0.9) / 2, 0.06),
-              rgb=(0.80, 0.78, 0.74)).attach_to(base.scene)
-    ln = float(np.hypot(RUN, drop))
-    ang = float(np.arctan2(-drop, RUN))
-    c, s = np.cos(ang), np.sin(ang)
-    face = ossop.box(pos=(0, 0, 0), half_extents=(0.5, ln / 2, 0.01),
-                     rgb=(0.72, 0.70, 0.66))
-    face.set_rotmat_pos(
-        rotmat=np.array([[1, 0, 0], [0, c, -s], [0, s, c]]),
-        pos=np.array([0.0, YE + RUN / 2, -drop / 2]))
-    face.attach_to(base.scene)
-    ossop.box(pos=(0, YE + RUN + 0.45, -drop - 0.06),
-              half_extents=(0.5, 0.45, 0.06),
-              rgb=(0.78, 0.80, 0.84)).attach_to(base.scene)
+    scene = base.scene
+    # near floor / table / far level, ramps between
+    if H_n > 0:
+        _slab(scene, -1.0, y_n, z0 - H_n, -0.8, 1.2, 0.04, DECK_RGB)
+        _ramp(scene, y_n, z0 - H_n, y_n + run_n, z0, x_lo, x_hi, FACE_RGB)
+        _slab(scene, y_n + run_n, y_e, z0, x_lo, x_hi, 0.06, TABLE_RGB)
+    else:
+        _slab(scene, -1.0, y_e, z0, x_lo, x_hi, 0.06, TABLE_RGB)
+    _ramp(scene, y_e, z0, y_e + run, z0 - drop, x_lo, x_hi, FACE_RGB)
+    far_lo = x_lo if drop < 0.45 else -0.8
+    far_hi = x_hi if drop < 0.45 else 1.2
+    _slab(scene, y_e + run, 1.6, z0 - drop, far_lo, far_hi, 0.06, DECK_RGB)
 
-    bar = ossop.box(pos=(0, 0, 0), half_extents=(BAR_W / 2, HL, BAR_HZ),
+    obj = ossop.box(pos=(0, 0, 0), half_extents=(width / 2, HL, HZ),
                     rgb=(0.20, 0.50, 0.25))
-    bar.attach_to(base.scene)
+    obj.attach_to(scene)
     links = []
     for fname in LINKS:
         o = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname),
                                        rgb=(0.72, 0.72, 0.74))
-        o.attach_to(base.scene)
+        o.attach_to(scene)
         links.append(o)
     gripper = Rtq2F85()
-    gripper.set_jaw_width(BAR_W)
-    gripper.attach_to(base.scene)
+    gripper.set_jaw_width(min(0.085, jaw + 0.005))
+    gripper.attach_to(scene)
 
     tfs = kin.link_transforms(qs)
     frames_dir = tempfile.mkdtemp(prefix='mf_frames_')
@@ -92,7 +131,7 @@ def main():
             o.set_rotmat_pos(rotmat=Tl[i, :3, :3], pos=Tl[i, :3, 3])
         gripper.set_rotmat_pos(rotmat=Tl[7, :3, :3], pos=Tl[7, :3, 3])
         cp, sp = float(np.cos(ph[t])), float(np.sin(ph[t]))
-        bar.set_rotmat_pos(
+        obj.set_rotmat_pos(
             rotmat=np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]]),
             pos=np.array([x0, float(y[t]), float(z[t])]))
         base.switch_to()

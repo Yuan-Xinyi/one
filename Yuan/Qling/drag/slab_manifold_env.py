@@ -99,6 +99,8 @@ class SlabManifoldConfig:
     edge_pad: float = 0.015          # edge grasp: pinch depth
     plate_w: float = 0.20            # edge grasp: plate width (x)
     side_overhang: float = 0.0       # >0: table narrower than the plate
+    table_x_lo: float = float('nan')  # explicit lateral table extent
+    table_x_hi: float = float('nan')  # (env x, overrides side_overhang)
     x0_lo: float = -0.15             # object centre-line x range
     x0_hi: float = 0.15
     edge_tilts_deg: tuple = (-75.0, -60.0, -45.0, -30.0, -15.0)
@@ -245,7 +247,9 @@ class SlabManifoldEnv:
             tau = rng.uniform(cfg.tau_lo, cfg.tau_hi)
             x0 = rng.uniform(cfg.x0_lo, cfg.x0_hi)
             # table extent across x (finite only with a side overhang)
-            if cfg.side_overhang > 0:
+            if math.isfinite(cfg.table_x_lo):
+                x_lo, x_hi = cfg.table_x_lo, cfg.table_x_hi
+            elif cfg.side_overhang > 0:
                 x_lo = x0 - cfg.plate_w / 2 + cfg.side_overhang
                 x_hi = x0 + cfg.plate_w / 2 - cfg.side_overhang
             else:

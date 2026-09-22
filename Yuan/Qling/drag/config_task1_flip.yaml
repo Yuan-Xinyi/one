@@ -32,7 +32,8 @@ env:
   hl_lo: 0.41
   hl_hi: 0.41
   plate_w: 1.64           # lateral (world x, along the table)
-  side_overhang: 0.05     # table end 5 cm short of the tatami end
+  table_x_lo: 0.30        # table x in [-0.90, 0.90] world, base at x=-1.20
+  table_x_hi: 2.10
   x0_lo: 1.07             # tatami centre-line, lateral from the base
   x0_hi: 1.07
   edge_pad: 0.015

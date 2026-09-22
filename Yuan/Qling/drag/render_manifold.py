@@ -102,21 +102,46 @@ def main():
         ped = ossop.box(pos=(0.0, 0.0, floor_z / 2), half_extents=(0.16, 0.16, -floor_z / 2),
                         rgb=(0.35, 0.36, 0.34))
         ped.attach_to(scene)
+    # optional user meshes (OBJ, metres): MESH_TABLE replaces the drawn
+    # table, MESH_OBJ replaces the box (its local frame: x along the
+    # width, y along the motion axis, z up from the bottom face)
+    mesh_table = os.environ.get('MESH_TABLE')
+    mesh_obj = os.environ.get('MESH_OBJ')
     # near floor / table / far level, ramps between
-    if H_n > 0:
-        _slab(scene, -1.0, y_n, z0 - H_n, -0.8, 1.2, 0.04, DECK_RGB)
-        _ramp(scene, y_n, z0 - H_n, y_n + run_n, z0, x_lo, x_hi, FACE_RGB)
-        _slab(scene, y_n + run_n, y_e, z0, x_lo, x_hi, 0.06, TABLE_RGB)
-    else:
-        _slab(scene, -1.0, y_e, z0, x_lo, x_hi, 0.06, TABLE_RGB)
-    _ramp(scene, y_e, z0, y_e + run, z0 - drop, x_lo, x_hi, FACE_RGB)
-    far_lo = x_lo if drop < 0.45 else -0.8
-    far_hi = x_hi if drop < 0.45 else 1.2
-    _slab(scene, y_e + run, 1.6, z0 - drop, far_lo, far_hi, 0.06, DECK_RGB)
+    if not mesh_table:
+        if H_n > 0:
+            _slab(scene, -1.0, y_n, z0 - H_n, -0.8, 1.2, 0.04, DECK_RGB)
+            _ramp(scene, y_n, z0 - H_n, y_n + run_n, z0, x_lo, x_hi, FACE_RGB)
+            _slab(scene, y_n + run_n, y_e, z0, x_lo, x_hi, 0.06, TABLE_RGB)
+        else:
+            _slab(scene, -1.0, y_e, z0, x_lo, x_hi, 0.06, TABLE_RGB)
+        _ramp(scene, y_e, z0, y_e + run, z0 - drop, x_lo, x_hi, FACE_RGB)
+        far_lo = x_lo if drop < 0.45 else -0.8
+        far_hi = x_hi if drop < 0.45 else 1.2
+        _slab(scene, y_e + run, 1.6, z0 - drop, far_lo, far_hi, 0.06, DECK_RGB)
 
-    obj = ossop.box(pos=(0, 0, 0), half_extents=(width / 2, HL, HZ),
-                    rgb=(0.20, 0.50, 0.25))
+    obj_off = 0.0
+    if mesh_obj:
+        obj = osso.SceneObject.from_file(mesh_obj, rgb=(0.20, 0.50, 0.25))
+        obj_off = HZ                    # mesh bottom face is at z=0
+    else:
+        obj = ossop.box(pos=(0, 0, 0), half_extents=(width / 2, HL, HZ),
+                        rgb=(0.20, 0.50, 0.25))
     obj.attach_to(scene)
+    if mesh_table:
+        # a JSON list of axis-aligned boxes {lo, hi} in the table's own
+        # z-up frame (its floor at z = 0, centred in x and y); placed
+        # so it spans x_lo..x_hi laterally and y_n..y_e in the plane
+        import json
+        parts = json.load(open(mesh_table))
+        zmin = min(p['lo'][2] for p in parts)
+        cx, cy = (x_lo + x_hi) / 2, (y_n + run_n + y_e) / 2
+        for p in parts:
+            lo, hi = np.array(p['lo']), np.array(p['hi'])
+            c = (lo + hi) / 2
+            he = (hi - lo) / 2
+            ossop.box(pos=(cx + c[0], cy + c[1], floor_z - zmin + c[2]),
+                      half_extents=tuple(he), rgb=TABLE_RGB).attach_to(scene)
     links = []
     for fname in LINKS:
         o = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname),
@@ -140,9 +165,11 @@ def main():
             o.set_rotmat_pos(rotmat=Tl[i, :3, :3], pos=Tl[i, :3, 3])
         gripper.set_rotmat_pos(rotmat=Tl[7, :3, :3], pos=Tl[7, :3, 3])
         cp, sp = float(np.cos(ph[t])), float(np.sin(ph[t]))
+        R_o = np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]])
         obj.set_rotmat_pos(
-            rotmat=np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]]),
-            pos=np.array([x0, float(y[t]), float(z[t])]))
+            rotmat=R_o,
+            pos=np.array([x0, float(y[t]), float(z[t])])
+            - R_o @ np.array([0.0, 0.0, obj_off]))
         base.switch_to()
         base.dispatch_events()
         base.on_draw()

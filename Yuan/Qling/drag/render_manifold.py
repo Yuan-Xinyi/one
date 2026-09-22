@@ -95,6 +95,13 @@ def main():
                      win_size=(1280, 720))
     builtins.base = base
     scene = base.scene
+    # floor under everything and the pedestal the arm stands on
+    if H_n > 0:
+        ossop.box(pos=(0.3, 0.3, floor_z - 0.02), half_extents=(2.5, 2.5, 0.02),
+                  rgb=(0.86, 0.85, 0.82)).attach_to(scene)
+        ped = ossop.box(pos=(0.0, 0.0, floor_z / 2), half_extents=(0.16, 0.16, -floor_z / 2),
+                        rgb=(0.35, 0.36, 0.34))
+        ped.attach_to(scene)
     # near floor / table / far level, ramps between
     if H_n > 0:
         _slab(scene, -1.0, y_n, z0 - H_n, -0.8, 1.2, 0.04, DECK_RGB)

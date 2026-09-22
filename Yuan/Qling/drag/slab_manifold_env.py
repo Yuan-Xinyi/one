@@ -111,6 +111,8 @@ class SlabManifoldConfig:
     # moment-free statics. The gripper's pitch about that line is then
     # a free DOF: 3 constraint rows instead of 4.
     hinge: bool = False
+    stick_weight: float = 1.0        # hinge: slip penalty (scaled by ill-conditioning)
+    stick_kappa: float = 0.2         # penalty active below this condition ratio
     # optional base translation along the plane's y axis (Nakatsuru
     # eq. 3e): an 8th prismatic joint, enabled when base_hi > base_lo
     base_lo: float = 0.0
@@ -542,15 +544,51 @@ class SlabManifoldEnv:
             Nc = Vh[:, 2:, :]
         return Nc @ J, Nc, Vy, Vphi
 
-    def _twist_to_rates(self, d6, phi, sg, zg, Vy=None, Vphi=None):
+    def _slip_op(self, task, y, phi, cpts, Zs):
+        """Linear map S (B,2,2) from object rates (dy, dphi) to the
+        tangential slip of the two contacts."""
+        HL = self.b_meta[task, HL_]
+        terr = self._terr(task)
+        eps = 1e-3
+        dZdy = (self.mf.support(y + eps, phi, HL, terr)[0]
+                - self.mf.support(y - eps, phi, HL, terr)[0]) / (2 * eps)
+        dZdp = (self.mf.support(y, phi + eps, HL, terr)[0]
+                - self.mf.support(y, phi - eps, HL, terr)[0]) / (2 * eps)
+        rel = cpts - torch.stack([y, Zs], 1).unsqueeze(1)        # (B,2,2)
+        cp_, nrm = self.mf.contacts(y, phi, HL, terr)[:2]
+        t = torch.stack([nrm[..., 1], -nrm[..., 0]], -1)          # (B,2,2)
+        # v_c = (dy - dphi*rel_z, dZdy*dy + dZdp*dphi + dphi*rel_y)
+        s_dy = t[..., 0] * 1.0 + t[..., 1] * dZdy.unsqueeze(1)
+        s_dp = t[..., 0] * (-rel[..., 1]) + t[..., 1] * (dZdp.unsqueeze(1) + rel[..., 0])
+        return torch.stack([s_dy, s_dp], dim=-1)                  # (B,2,2)
+
+    def _twist_to_rates(self, d6, phi, sg, zg, Vy=None, Vphi=None,
+                        S=None):
         """Hand twist -> object rates (dy, dphi). Rigid grasp: the
-        object rotates with the hand. Hinge: solve the 2x2 map from
-        (dy, dphi) to the grasp point's in-plane displacement."""
+        object rotates with the hand. Hinge: the hand's in-plane
+        displacement d = M (dy, dphi) has two unknowns; near a
+        standing pose the two columns of M are almost parallel (a
+        horizontal hand motion can be a slide of the base or a
+        rotation about it), so the solve is regularized toward the
+        rates with the LEAST contact slip -- the contacts stick when
+        they can, as friction makes them."""
         if self.cfg.hinge:
             M = torch.stack([Vy[:, 1:3], Vphi[:, 1:3]], dim=2)   # (B,2,2)
-            rates = torch.linalg.solve(
-                M + 1e-6 * torch.eye(2, device=self.device),
-                d6[:, 1:3].unsqueeze(-1)).squeeze(-1)
+            Mt = M.transpose(-1, -2)
+            H = Mt @ M
+            if S is not None:
+                # penalty weight grows with the ill-conditioning of M:
+                # zero for a well-posed map (a flat slide stays a
+                # slide), full when its columns are parallel
+                sv = torch.linalg.svdvals(M)                      # (B,2)
+                kappa = (sv[:, 1] / sv[:, 0].clamp_min(1e-9)).clamp(0, 1)
+                ill = (1.0 - kappa / self.cfg.stick_kappa).clamp_min(0.0)
+                lam = (self.cfg.stick_weight * sv[:, 0] ** 2
+                       * ill ** 2).view(-1, 1, 1)
+                H = H + lam * (S.transpose(-1, -2) @ S)
+            H = H + 1e-8 * torch.eye(2, device=self.device)
+            rates = torch.linalg.solve(H, Mt @ d6[:, 1:3].unsqueeze(-1)
+                                       ).squeeze(-1)
             return rates[:, 0], rates[:, 1]
         dphi = d6[:, 3]
         c, s = torch.cos(phi), torch.sin(phi)
@@ -732,8 +770,9 @@ class SlabManifoldEnv:
                                                       ).clamp_min(0.0)
 
         d6 = (J @ xi.unsqueeze(-1)).squeeze(-1)
-        dy_p, dphi_p = self._twist_to_rates(d6, phi, sg, zg, Vy, Vphi)
         cpts, nrms, nc, Zs = self.mf.contacts(y, phi, HL, terr)
+        S = self._slip_op(task, y, phi, cpts, Zs) if cfg.hinge else None
+        dy_p, dphi_p = self._twist_to_rates(d6, phi, sg, zg, Vy, Vphi, S)
         vc = self._contact_vel(task, y, phi, cpts, Zs, dy_p, dphi_p)
         t_dir = torch.stack([nrms[..., 1], -nrms[..., 0]], -1)
         # contact slip relative to the hand speed (scale-free); a
@@ -752,7 +791,7 @@ class SlabManifoldEnv:
 
         p2, R2, J2, _ = self._fk(q_new)
         d6r = torch.cat([p2 - p, pose_error(p, R, p2, R2)[:, 3:]], 1)
-        dy, dphi = self._twist_to_rates(d6r, phi, sg, zg, Vy, Vphi)
+        dy, dphi = self._twist_to_rates(d6r, phi, sg, zg, Vy, Vphi, S)
         y_new = y + dy
         phi_raw = phi + dphi
         phi_new = phi_raw.clamp(self.phi_lo, self.phi_hi)

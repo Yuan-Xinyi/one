@@ -376,20 +376,24 @@ def static_force_one(ctr, g, cpts, nrms, W, mu):
     return F, N, ok
 
 
-SLIDE_RATIO = 0.25
+SLIDE_RATIO = 0.25            # below: resting (static cone)
+SLIDE_FULL = 1.0              # above: fully sliding (kinetic mu)
 
 
 def hand_force(ctr, g, cpts, nrms, nc, W, mu, v_t):
     """Required hand force with friction state from the contact
-    tangential velocities v_t (B,2), given RELATIVE to the hand speed:
-    a contact slides (kinetic friction opposing motion) when it moves
-    faster than SLIDE_RATIO of the hand; otherwise it is at rest
-    (static friction, free inside the cone). A pure pivot about a
-    corner therefore counts as resting, as it should -- an absolute
-    threshold turned every pivot into a locked-direction slide.
-    Returns F (B,2), feasible (B,), N (B,2)."""
+    tangential velocities v_t (B,2), given RELATIVE to the hand speed.
+    Below SLIDE_RATIO a contact is at rest (static friction, free
+    inside the cone); above SLIDE_FULL it slides with the full
+    kinetic ratio opposing motion; in between the tangential ratio
+    ramps linearly, so a slowly creeping pivot does not jump from the
+    static optimum to a locked-direction slide (that cliff killed
+    episodes just past vertical). A pure pivot about a corner counts
+    as resting, as it should. Returns F (B,2), feasible (B,), N (B,2)."""
     moving = v_t.abs() > SLIDE_RATIO
-    r_kin = -mu * torch.sign(v_t)
+    frac = ((v_t.abs() - SLIDE_RATIO) / (SLIDE_FULL - SLIDE_RATIO)
+            ).clamp(0.0, 1.0)
+    r_kin = -mu * frac * torch.sign(v_t)
     best_F = torch.zeros_like(W)
     best_n = torch.full((W.shape[0],), float('inf'), device=W.device)
     best_N = torch.zeros_like(W)

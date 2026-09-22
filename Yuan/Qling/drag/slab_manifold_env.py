@@ -798,7 +798,7 @@ class SlabManifoldEnv:
         out_of_range = (phi_raw < self.phi_lo) | (phi_raw > self.phi_hi)
 
         p_d2, R_d2, Zs2 = self._ee_pose(task, grasp, y_new, phi_new)
-        for _ in range(2):
+        for _ in range(4):
             pr, Rr, Jr, _ = self._fk(q_new)
             er = self._err(pr, Rr, p_d2, R_d2)
             q_new = (q_new + (torch.linalg.pinv(Jr)
@@ -828,6 +828,10 @@ class SlabManifoldEnv:
             & active & ~died
         newly = success & ~self.succ_latch
         self.succ_latch |= success
+        # the reported flag is latched: once the goal state has been
+        # reached the task counts as done even if the policy keeps
+        # moving afterwards (the flip's goal is a single angle)
+        success = self.succ_latch & active & ~died
         if cfg.progress == 'phi':
             prog_r = (phi_new.abs() - phi.abs()) / math.pi
         else:

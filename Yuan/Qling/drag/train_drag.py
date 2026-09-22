@@ -184,7 +184,10 @@ def main():
 
     device = torch.device(cfg['env'].get('device', 'cpu'))
     kind = cfg['env'].pop('kind', 'drag')
-    sc_kwargs = cfg['env'].pop('scenario', None)
+    # 'scenario' is the container line's ContainerScenario kwargs; for
+    # the manifold env it is a plain string field and must stay
+    sc_kwargs = (None if kind in ('slab_path', 'slab_manifold')
+                 else cfg['env'].pop('scenario', None))
     cfg_cls = _cfg_cls(kind)
     env = build_env(kind, cfg_cls(**cfg['env']), sc_kwargs)
     ppo_cfg = PPOConfig(**cfg['ppo'])

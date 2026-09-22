@@ -1,0 +1,533 @@
+"""Constrained-action-space RL on the CONTACT MANIFOLD: the only
+physical prior is that the bar keeps contact with the environment.
+
+Compared with slab_path_env (prescribed contact path), the constraint
+rows come from the manifold instead of a curve:
+
+  MANIFOLD   the bar pose (y, z, phi) lives on z = Z(y, phi), the
+             support height (bar_manifold.py). Its tangent space is
+             spanned by two hand twists V_y, V_phi; the constraint
+             rows are A = N^T J with N the 4-D complement. Null space
+             3-D: two object degrees of freedom on the manifold plus
+             the arm's self-motion. When to pivot, how steep, whether
+             to slide down the descent -- nothing is prescribed.
+  STATICS    the hand applies a pure force (no moment). The minimum
+             hand force that balances weight and contact forces is
+             closed form (bar_manifold.hand_force); it depends on the
+             motion direction (kinetic friction) and turns into joint
+             torques through J^T. Torque over budget, or no admissible
+             force at all, ends the episode. A gripper (Robotiq 2F-85,
+             0.9 kg, TCP 0.15 m from the flange) is part of the chain
+             and its weight part of the load.
+  BAR        7 cm wide, 10 cm tall steel bar; the length follows from
+             the mass (density 7800), pinched across its width by the
+             gripper near the trailing end (grasp candidates are
+             fractions of the half-length).
+  SELECTION  critic-in-the-loop over (grasp x IK branch), as before.
+
+Success: the bar rests flat on the lower deck beyond the goal line.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+from .ijrr_root import add_ijrr_path
+add_ijrr_path()
+from Yuan.IJRR.kinematics.batched_chain_kin import (  # noqa: E402
+    BatchedChainKinematics)
+
+from . import bar_manifold as bm                      # noqa: E402
+from .force_model import G                            # noqa: E402
+from .torque_corridor import TAU_RATED, pose_error    # noqa: E402
+from .slab_path_env import damped_pinv_rows           # noqa: E402
+
+
+@dataclass
+class SlabManifoldConfig:
+    n_envs: int = 512
+    device: str = 'cuda'
+    seed: int = 0
+    dt: float = 0.05
+    max_steps: int = 400
+    n_bank: int = 2048
+    # task randomization
+    drop_lo: float = 0.08
+    drop_hi: float = 0.20
+    mass_lo: float = 6.0
+    mass_hi: float = 16.0
+    tau_lo: float = 0.6
+    tau_hi: float = 0.9
+    # bar / gripper
+    bar_w: float = 0.07
+    bar_hz: float = 0.05
+    density: float = 7800.0
+    hl_lo: float = 0.08
+    hl_hi: float = 0.25
+    grip_depth: float = 0.03         # fingertips this far below the top
+    tcp_offset: float = 0.15
+    grip_mass: float = 0.9
+    mu: float = 0.3
+    phi_max_deg: float = 85.0
+    clearance: float = 0.02
+    # candidates
+    k_branch: int = 2
+    eps_cand: float = 0.0
+    # control
+    lambda_0: float = 0.05
+    sigma_thr: float = 0.05
+    k_hold: float = 8.0
+    drift_eps: float = 0.02
+    torque_governor: float = 0.15
+    # reward
+    success_reward: float = 5.0
+    settle_deg: float = 3.0
+    # eval-loop compatibility
+    goal_eps: float = 0.02
+    start_mode: str = 'wp0'
+
+
+GRASP_FRAC = (-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3)
+N_G = len(GRASP_FRAC)
+ACT_DIM = 8
+N_ROWS = 4
+SCAN_OFFS = (-0.10, 0.0, 0.05, 0.10, 0.15, 0.20, 0.30)
+
+
+class SlabManifoldEnv:
+    OBS_DIM = 47
+
+    def __init__(self, cfg: SlabManifoldConfig):
+        self.cfg = cfg
+        self.device = torch.device(cfg.device)
+        dev = self.device
+        self.kin = BatchedChainKinematics('xarm7', device=cfg.device,
+                                          dtype=torch.float32,
+                                          tcp_offset=cfg.tcp_offset)
+        self.mf = bm.BarManifold(cfg.bar_hz, dev)
+        self.n = 7
+        self.n_envs = cfg.n_envs
+        self.obs_dim = self.OBS_DIM
+        self.act_dim = ACT_DIM
+        self.gen = torch.Generator(device='cpu').manual_seed(cfg.seed)
+        self.lo = self.kin.lmt_lo.to(dev)
+        self.hi = self.kin.lmt_up.to(dev)
+        self.qd_limit = torch.full((self.n,), 3.14, device=dev) * 0.5
+        self.value_fn = None
+        self.zg = cfg.bar_hz - cfg.grip_depth      # grasp z in bar frame
+        self.phi_max = math.radians(cfg.phi_max_deg)
+        # gripper frame: z into the bar (down), x across the width
+        self.g_R = torch.tensor([[1.0, 0.0, 0.0],
+                                 [0.0, -1.0, 0.0],
+                                 [0.0, 0.0, -1.0]], device=dev)
+        self._build_bank()
+        B = cfg.n_envs
+        self.q = torch.zeros((B, self.n), device=dev)
+        self.y = torch.zeros(B, device=dev)
+        self.phi = torch.zeros(B, device=dev)
+        self.z = torch.zeros(B, device=dev)
+        self.task = torch.zeros(B, dtype=torch.long, device=dev)
+        self.grasp = torch.zeros(B, dtype=torch.long, device=dev)
+        self.a_prev = torch.zeros((B, ACT_DIM), device=dev)
+        self.steps = torch.zeros(B, device=dev)
+        self.done_persistent = torch.zeros(B, dtype=torch.bool,
+                                           device=dev)
+        self.succ_latch = torch.zeros(B, dtype=torch.bool, device=dev)
+        self.L0 = torch.ones(B, device=dev)
+        self.goal_xy = torch.zeros((B, 2), device=dev)
+
+    # ------------------------------------------------------------ bank
+    def _build_bank(self):
+        cfg = self.cfg
+        rng = np.random.default_rng(cfg.seed + 977)
+        NB = cfg.n_bank
+        meta = np.zeros((NB, 8))     # x0 drop mass tau y0 y_goal HL -
+        for i in range(NB):
+            drop = rng.uniform(cfg.drop_lo, cfg.drop_hi)
+            mass = rng.uniform(cfg.mass_lo, cfg.mass_hi)
+            tau = rng.uniform(cfg.tau_lo, cfg.tau_hi)
+            x0 = rng.uniform(-0.15, 0.15)
+            HL = float(np.clip(mass / (cfg.density * cfg.bar_w
+                                       * 2 * cfg.bar_hz) / 2,
+                               cfg.hl_lo, cfg.hl_hi))
+            y0 = bm.Y_EDGE - HL - rng.uniform(0.10, 0.20)
+            y1 = bm.Y_EDGE + bm.RUN + HL + rng.uniform(0.03, 0.08)
+            meta[i] = (x0, drop, mass, tau, y0, y1, HL, 0.0)
+        dev = self.device
+        self.b_meta = torch.tensor(meta, dtype=torch.float32,
+                                   device=dev)
+        fr = torch.tensor(GRASP_FRAC, device=dev)
+        self.b_sg = self.b_meta[:, 6:7] * fr.unsqueeze(0)    # (NB, G)
+        self._seed_branches()
+
+    def _ee_pose(self, task, grasp, y, phi):
+        """Hand pose for bank task / grasp at bar pose (y, phi)."""
+        HL = self.b_meta[task, 6]
+        drop = self.b_meta[task, 1]
+        sg = self.b_sg[task, grasp]
+        zg = torch.full_like(y, self.zg)
+        g2, Zs = self.mf.grasp_world(y, phi, HL, drop, sg, zg)
+        p = torch.stack([self.b_meta[task, 0], g2[:, 0], g2[:, 1]], 1)
+        c, s = torch.cos(phi), torch.sin(phi)
+        B = y.shape[0]
+        R_o = torch.zeros((B, 3, 3), device=self.device)
+        R_o[:, 0, 0] = 1.0
+        R_o[:, 1, 1], R_o[:, 1, 2] = c, -s
+        R_o[:, 2, 1], R_o[:, 2, 2] = s, c
+        return p, R_o @ self.g_R, Zs
+
+    def _seed_branches(self, restarts=40):
+        cfg = self.cfg
+        NB, Gn, K = cfg.n_bank, N_G, cfg.k_branch
+        dev = self.device
+        task = torch.arange(NB, device=dev).repeat_interleave(Gn)
+        grasp = torch.arange(Gn, device=dev).repeat(NB)
+        y0 = self.b_meta[task, 4]
+        phi0 = torch.zeros_like(y0)
+        p_d, R_d, _ = self._ee_pose(task, grasp, y0, phi0)
+        B = NB * Gn
+        sols = torch.full((B, K, self.n), float('nan'), device=dev)
+        cnt = torch.zeros(B, dtype=torch.long, device=dev)
+        for r in range(restarts):
+            q = self.lo + (self.hi - self.lo) * torch.rand(
+                (B, self.n), device=dev)
+            for _ in range(100):
+                p, R, J, _ = self.kin.tcp_fk_jac(q)
+                e = pose_error(p, R, p_d, R_d)
+                q = (q + (torch.linalg.pinv(J) @ e.unsqueeze(-1)
+                          ).squeeze(-1).clamp(-0.2, 0.2)
+                     ).clamp(self.lo, self.hi)
+            p, R, J, _ = self.kin.tcp_fk_jac(q)
+            ok = pose_error(p, R, p_d, R_d).norm(dim=1) < 1e-3
+            # the seed must also clear the terrain
+            ok &= self._clearance_ok(q, self.b_meta[task, 1])
+            for i in ok.nonzero().squeeze(1).tolist():
+                k = int(cnt[i])
+                if k >= K:
+                    continue
+                if k and (sols[i, :k] - q[i]).abs().amax(
+                        dim=1).min() < 0.15:
+                    continue
+                sols[i, k] = q[i]
+                cnt[i] += 1
+            if bool((cnt >= K).all()):
+                break
+        self.b_q0 = sols.view(NB, Gn, K, self.n)
+        self.b_q0_ok = (cnt > 0).view(NB, Gn)
+
+    # ------------------------------------------------------- mechanics
+    def set_value_fn(self, fn):
+        self.value_fn = fn
+
+    def _clearance_ok(self, q, drop):
+        """Link origins 2..7 stay above the terrain by cfg.clearance."""
+        T = self.kin.link_transforms(q)[:, 2:, :3, 3]        # (B,6,3)
+        h = bm.terrain_h(T[..., 1], drop.unsqueeze(1))
+        return ((T[..., 2] - h) > self.cfg.clearance).all(dim=1)
+
+    def _tau_max(self, task):
+        return (TAU_RATED.to(self.device).unsqueeze(0)
+                * self.b_meta[task, 3].unsqueeze(1))
+
+    def _statics(self, task, grasp, y, phi, v_t):
+        """Hand force (B,2) on the bar, feasibility, contacts."""
+        HL = self.b_meta[task, 6]
+        drop = self.b_meta[task, 1]
+        m = self.b_meta[task, 2]
+        cpts, nrms, nc, Zs = self.mf.contacts(y, phi, HL, drop)
+        ctr = torch.stack([y, Zs], 1)
+        g2, _ = self.mf.grasp_world(y, phi, HL, drop,
+                                    self.b_sg[task, grasp],
+                                    torch.full_like(y, self.zg))
+        W = torch.stack([torch.zeros_like(m), -m * G], 1)
+        F, feas, N = bm.hand_force(ctr, g2, cpts, nrms, nc, W,
+                                   self.cfg.mu, v_t)
+        return F, feas, cpts, nrms, nc, Zs, ctr
+
+    def _arm_wrench(self, F):
+        """6-D wrench the arm must supply at the TCP: the hand force
+        on the bar plus the gripper's weight."""
+        B = F.shape[0]
+        W6 = torch.zeros((B, 6), device=self.device)
+        W6[:, 1] = F[:, 0]
+        W6[:, 2] = F[:, 1] + self.cfg.grip_mass * G
+        return W6
+
+    def _contact_vel(self, task, y, phi, cpts, Zs, dy, dphi):
+        """Tangential velocity of each contact for bar rate (dy,
+        dphi) on the manifold; tangent t = (n_z, -n_y) handled by
+        the caller through nrms."""
+        HL = self.b_meta[task, 6]
+        drop = self.b_meta[task, 1]
+        eps = 1e-3
+        Zp = self.mf.support(y + eps, phi, HL, drop)[0]
+        Zm = self.mf.support(y - eps, phi, HL, drop)[0]
+        Zpp = self.mf.support(y, phi + eps, HL, drop)[0]
+        Zpm = self.mf.support(y, phi - eps, HL, drop)[0]
+        vz = ((Zp - Zm) / (2 * eps)) * dy + ((Zpp - Zpm) / (2 * eps)) * dphi
+        rel = cpts - torch.stack([y, Zs], 1).unsqueeze(1)     # (B,2,2)
+        vy_c = dy.unsqueeze(1) - dphi.unsqueeze(1) * rel[..., 1]
+        vz_c = vz.unsqueeze(1) + dphi.unsqueeze(1) * rel[..., 0]
+        return torch.stack([vy_c, vz_c], dim=-1)               # (B,2,2)
+
+    def _rows(self, J, task, grasp, y, phi):
+        HL = self.b_meta[task, 6]
+        drop = self.b_meta[task, 1]
+        sg = self.b_sg[task, grasp]
+        Vy, Vphi = self.mf.tangents(y, phi, HL, drop, sg,
+                                    torch.full_like(y, self.zg))
+        T2 = torch.stack([Vy, Vphi], dim=1)                  # (B,2,6)
+        _, _, Vh = torch.linalg.svd(T2, full_matrices=True)
+        Nc = Vh[:, 2:, :]                                    # (B,4,6)
+        return Nc @ J, Nc, Vy, Vphi
+
+    def _twist_to_rates(self, d6, phi, sg):
+        """Hand twist -> bar rates (dy, dphi)."""
+        dphi = d6[:, 3]
+        c, s = torch.cos(phi), torch.sin(phi)
+        dy = d6[:, 1] + (sg * s + self.zg * c) * dphi
+        return dy, dphi
+
+    def _obs(self, idx=None):
+        if idx is None:
+            q, y, phi, task, grasp, a_prev = (
+                self.q, self.y, self.phi, self.task, self.grasp,
+                self.a_prev)
+        else:
+            q, y, phi, task, grasp, a_prev = (
+                self.q[idx], self.y[idx], self.phi[idx], self.task[idx],
+                self.grasp[idx], self.a_prev[idx])
+        B = q.shape[0]
+        q_bar = (2 * (q - self.lo) / (self.hi - self.lo) - 1)
+        p, R, J, _ = self.kin.tcp_fk_jac(q)
+        v0 = torch.zeros((B, 2), device=self.device)
+        F, feas, cpts, nrms, nc, Zs, ctr = self._statics(
+            task, grasp, y, phi, v0)               # resting statics
+        W6 = self._arm_wrench(F)
+        tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+        ratio = (tau.abs() / self._tau_max(task)).clamp(max=2.0)
+        ratio = torch.where(feas.unsqueeze(1), ratio,
+                            torch.full_like(ratio, 2.0))
+        meta = self.b_meta[task]
+        m, drop, HL = meta[:, 2], meta[:, 1], meta[:, 6]
+        mg = (m * G).unsqueeze(1)
+        # terrain scan ahead, relative to the bar centre height
+        ys = y.unsqueeze(1) + torch.tensor(SCAN_OFFS, device=self.device
+                                           ).unsqueeze(0)
+        scan = (bm.terrain_h(ys, drop.unsqueeze(1)) - Zs.unsqueeze(1)
+                ) / 0.2
+        rel_c = (cpts[..., 0] - y.unsqueeze(1)) / HL.unsqueeze(1)
+        y_goal = meta[:, 5]
+        L0 = (y_goal - meta[:, 4]).clamp_min(0.05)
+        return torch.cat([
+            q_bar, q_bar * q_bar,                            # 14
+            ratio,                                           # 7
+            ((y - bm.Y_EDGE) / 0.3).unsqueeze(1),            # 4
+            torch.sin(phi).unsqueeze(1), torch.cos(phi).unsqueeze(1),
+            ((Zs + drop) / 0.2).unsqueeze(1),
+            (nc == 2).float().unsqueeze(1), rel_c, nrms[..., 0],  # 5
+            F / mg,                                          # 2
+            scan,                                            # 7
+            ((m - 12.0) / 6.0).unsqueeze(1), meta[:, 3:4],   # 4
+            (drop / 0.2).unsqueeze(1), (HL / 0.25).unsqueeze(1),
+            (self.b_sg[task, grasp] / HL).unsqueeze(1),      # 1
+            ((y_goal - y) / L0).unsqueeze(1),                # 1
+            (1 - q_bar.abs()).amin(dim=1, keepdim=True),     # 2
+            a_prev[:, :7].mean(dim=1, keepdim=True),
+        ], dim=1)
+
+    # ---------------------------------------------------------- reset
+    def reset(self):
+        self._reset_envs(torch.ones(self.cfg.n_envs, dtype=torch.bool,
+                                    device=self.device))
+        return self._obs()
+
+    def _reset_envs(self, mask):
+        n = int(mask.sum())
+        if n == 0:
+            return
+        dev = self.device
+        rows = mask.nonzero().squeeze(1)
+        task = torch.randint(0, self.cfg.n_bank, (n,),
+                             generator=self.gen).to(dev)
+        self.task[rows] = task
+        self.y[rows] = self.b_meta[task, 4]
+        self.phi[rows] = 0.0
+        self.z[rows] = self.cfg.bar_hz
+        self.steps[rows] = 0
+        self.a_prev[rows] = 0.0
+        self.done_persistent[rows] = False
+        self.succ_latch[rows] = False
+        self.L0[rows] = (self.b_meta[task, 5]
+                         - self.b_meta[task, 4]).clamp_min(0.05)
+        self.goal_xy[rows] = torch.stack(
+            [self.b_meta[task, 0], self.b_meta[task, 5]], dim=1)
+        Gn, K = N_G, self.cfg.k_branch
+        cand_q = self.b_q0[task]
+        valid = ~torch.isnan(cand_q[..., 0])
+        if self.value_fn is not None:
+            save_q = self.q.clone()
+            save_g = self.grasp.clone()
+            vals = torch.full((n, Gn, K), -1e9, device=dev)
+            for g in range(Gn):
+                for k in range(K):
+                    v_ok = valid[:, g, k]
+                    if not bool(v_ok.any()):
+                        continue
+                    r_sel = rows[v_ok]
+                    self.q[r_sel] = cand_q[v_ok, g, k]
+                    self.grasp[r_sel] = g
+                    vals[v_ok, g, k] = self.value_fn(self._obs(r_sel))
+            self.q = save_q
+            self.grasp = save_g
+            flat = vals.view(n, Gn * K)
+            if self.cfg.eps_cand > 0.0:
+                explore = (torch.rand((n,), generator=self.gen)
+                           < self.cfg.eps_cand).to(dev)
+                rnd = torch.rand((n, Gn * K), generator=self.gen).to(dev)
+                rnd[~valid.view(n, Gn * K)] = -1e9
+                flat = torch.where(explore.unsqueeze(1), rnd, flat)
+        else:
+            flat = torch.rand((n, Gn * K), generator=self.gen).to(dev)
+            flat[~valid.view(n, Gn * K)] = -1e9
+        pick = flat.argmax(dim=1)
+        g_pick = pick // K
+        k_pick = pick % K
+        ar = torch.arange(n, device=dev)
+        q0 = torch.nan_to_num(cand_q[ar, g_pick, k_pick], nan=0.0)
+        self.q[rows] = q0
+        self.grasp[rows] = g_pick
+
+    # ----------------------------------------------------------- step
+    def step(self, actions, auto_reset=True):
+        cfg = self.cfg
+        actions = actions.clamp(-1, 1).to(self.device)
+        u = actions[:, :7]
+        rho = 0.5 * (actions[:, 7] + 1.0)
+        active = ~self.done_persistent
+        task, grasp = self.task, self.grasp
+        sg = self.b_sg[task, grasp]
+        y, phi = self.y, self.phi
+
+        p, R, J, _ = self.kin.tcp_fk_jac(self.q)
+        A, Nc, Vy, Vphi = self._rows(J, task, grasp, y, phi)
+        A_pinv = damped_pinv_rows(A, cfg.lambda_0, cfg.sigma_thr)
+
+        # hold feedback onto the current manifold pose
+        p_d, R_d, _ = self._ee_pose(task, grasp, y, phi)
+        e6 = pose_error(p, R, p_d, R_d)
+        e_c = (Nc @ e6.unsqueeze(-1)).squeeze(-1)
+        qdot_hold = (A_pinv @ (cfg.k_hold * e_c).unsqueeze(-1)
+                     ).squeeze(-1)
+
+        # exact null projection (3-D)
+        _, _, Vh = torch.linalg.svd(A.double(), full_matrices=True)
+        Nn = Vh.transpose(-1, -2)[..., N_ROWS:]              # (B,7,3)
+        xi = (Nn @ (Nn.transpose(-1, -2)
+                    @ u.double().unsqueeze(-1))).squeeze(-1)
+        xi = (xi / xi.norm(dim=1, keepdim=True).clamp_min(1e-6)
+              ).to(torch.float32)
+
+        head = (self.qd_limit - qdot_hold) / xi.clamp_min(1e-9)
+        room = (self.qd_limit + qdot_hold) / (-xi).clamp_min(1e-9)
+        alpha = torch.where(xi >= 0, head, room).amin(dim=1
+                                                      ).clamp_min(0.0)
+
+        # direction-dependent statics for the proposed motion
+        d6 = (J @ xi.unsqueeze(-1)).squeeze(-1)
+        dy_p, dphi_p = self._twist_to_rates(d6, phi, sg)
+        HL = self.b_meta[task, 6]
+        drop = self.b_meta[task, 1]
+        cpts, nrms, nc, Zs = self.mf.contacts(y, phi, HL, drop)
+        vc = self._contact_vel(task, y, phi, cpts, Zs, dy_p, dphi_p)
+        t_dir = torch.stack([nrms[..., 1], -nrms[..., 0]], -1)
+        v_t = (vc * t_dir).sum(-1) * rho.unsqueeze(1)
+        F, feas, _, _, _, _, _ = self._statics(task, grasp, y, phi, v_t)
+        W6 = self._arm_wrench(F)
+        tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)
+        margin = (1.0 - (tau.abs() / self._tau_max(task)).amax(dim=1)
+                  ).clamp(0.0, 1.0)
+        alpha = alpha * (margin / cfg.torque_governor).clamp(0.1, 1.0)
+
+        qdot = qdot_hold + (rho * alpha).unsqueeze(1) * xi
+        q_new = (self.q + cfg.dt * qdot).clamp(self.lo, self.hi)
+
+        # realized hand twist -> bar rates -> new manifold pose
+        p2, R2, J2, _ = self.kin.tcp_fk_jac(q_new)
+        d6r = torch.cat([p2 - p, pose_error(p, R, p2, R2)[:, 3:]], 1)
+        dy, dphi = self._twist_to_rates(d6r, phi, sg)
+        y_new = y + dy
+        phi_new = (phi + dphi).clamp(-self.phi_max, self.phi_max)
+        out_of_range = (phi + dphi).abs() > self.phi_max
+
+        # Newton reprojection onto the hand pose at the new bar pose
+        p_d2, R_d2, Zs2 = self._ee_pose(task, grasp, y_new, phi_new)
+        for _ in range(2):
+            pr, Rr, Jr, _ = self.kin.tcp_fk_jac(q_new)
+            er = pose_error(pr, Rr, p_d2, R_d2)
+            q_new = (q_new + (torch.linalg.pinv(Jr)
+                              @ er.unsqueeze(-1)).squeeze(-1)
+                     .clamp(-0.03, 0.03)).clamp(self.lo, self.hi)
+        p2, R2, J2, _ = self.kin.tcp_fk_jac(q_new)
+
+        # deaths at the new pose with the realized motion direction
+        drift = pose_error(p2, R2, p_d2, R_d2).norm(dim=1)
+        cpts2, nrms2, nc2, _ = self.mf.contacts(y_new, phi_new, HL, drop)
+        vc2 = self._contact_vel(task, y_new, phi_new, cpts2, Zs2,
+                                dy / cfg.dt, dphi / cfg.dt)
+        t2 = torch.stack([nrms2[..., 1], -nrms2[..., 0]], -1)
+        F2, feas2, _, _, _, _, _ = self._statics(
+            task, grasp, y_new, phi_new, (vc2 * t2).sum(-1))
+        tau2 = (J2.transpose(-1, -2) @ self._arm_wrench(F2).unsqueeze(-1)
+                ).squeeze(-1)
+        died_tau = (tau2.abs() > self._tau_max(task)).any(dim=1) | ~feas2
+        died_drift = drift > cfg.drift_eps
+        q_bar = (2 * (q_new - self.lo) / (self.hi - self.lo) - 1)
+        died_jl = q_bar.abs().amax(dim=1) > 0.999
+        died_coll = ~self._clearance_ok(q_new, drop) | out_of_range
+        died = (died_tau | died_drift | died_jl | died_coll) & active
+
+        y_goal = self.b_meta[task, 5]
+        settled = (phi_new.abs() < math.radians(cfg.settle_deg)) \
+            & (y_new >= y_goal)
+        success = settled & active & ~died
+        newly = success & ~self.succ_latch
+        self.succ_latch |= success
+        prog_r = dy / self.L0
+        reward = prog_r * 20.0 + newly.float() * cfg.success_reward
+        reward = torch.where(died, torch.zeros_like(reward), reward)
+
+        self.q = torch.where(active.unsqueeze(1), q_new, self.q)
+        self.y = torch.where(active, y_new, self.y)
+        self.phi = torch.where(active, phi_new, self.phi)
+        self.z = torch.where(active, Zs2, self.z)
+        self.steps += 1
+        trunc = (self.steps >= cfg.max_steps) & active
+        term = died
+        self.done_persistent |= (term | trunc)
+        self.a_prev = actions
+
+        info = dict(success=success,
+                    died_jl=died_jl & active,
+                    died_coll=died_coll & active,
+                    died_ws=died_tau & active,
+                    died_drift=died_drift & active)
+        obs_pre = self._obs()
+        info['terminal_obs'] = obs_pre
+        if auto_reset:
+            self._reset_envs(self.done_persistent.clone())
+            self.done_persistent[:] = False
+            obs = self._obs()
+        else:
+            obs = obs_pre
+        return obs, reward / cfg.success_reward, term, trunc, info
+
+    def _object_xy(self, p=None, R=None):
+        return torch.stack([self.b_meta[self.task, 0], self.y], dim=1)
+
+    def _frames(self, q):
+        p, R, J, _ = self.kin.tcp_fk_jac(q)
+        return p, R, J, R[:, :, 2]

@@ -47,9 +47,15 @@ def rollout(env, ag, select, forced=None, record=False, script=None):
             if record:
                 traj.append(snap())
             peak = torch.maximum(peak, env.ratio.amax(dim=1))
-            if script == 'lift':
+            if script in ('lift', 'arc'):
                 p, R, J, _ = env._fk(env.q)
-                d = torch.zeros((B, 6), device=env.device); d[:, 2] = 1.0; d[:, 0] = 0.6
+                d = torch.zeros((B, 6), device=env.device)
+                if script == 'lift':
+                    d[:, 2] = 1.0; d[:, 0] = 0.6
+                else:   # hand on the planar pivot arc about the line x = pivot_x, z = table_z
+                    d[:, 0] = p[:, 2] - env.cfg.table_z
+                    d[:, 2] = -(p[:, 0] - env.cfg.pivot_x)
+                    d[:, :3] = d[:, :3] / d[:, :3].norm(dim=1, keepdim=True).clamp_min(1e-6)
                 u = (torch.linalg.pinv(J) @ d.unsqueeze(-1)).squeeze(-1)
                 a = torch.cat([u / u.abs().amax(dim=1, keepdim=True).clamp_min(1e-6),
                                torch.full((B, 1), -0.4, device=env.device)], 1)
@@ -90,6 +96,7 @@ def main():
     ap.add_argument('--mass', type=float, default=None)
     ap.add_argument('--no-oracle', action='store_true')
     ap.add_argument('--script', default=None, help='lift: scripted straight lift instead of a policy')
+    ap.add_argument('--record-any', action='store_true', help='record the episode with the largest flip progress even if none succeeds')
     args = ap.parse_args()
     kw = yaml.safe_load(open(args.config))['env']
     kw.pop('kind', None)
@@ -116,12 +123,19 @@ def main():
     print(f'critic-in-loop : {float(s_c.float().mean()):.3f}   median time '
           f'{float(t_c[s_c].median()) if s_c.any() else float("nan"):.1f}s')
     if args.record is not None:
-        if not s_c.any():
-            print('no successful episode to record')
-        else:
+        if s_c.any():
             idx = s_c.nonzero().squeeze(1)
             i = int(idx[int(peak[idx].argmax())])
             save_episode(env, traj, i, int(t_c[i] / env.cfg.dt) + 10, args.record)
+        elif args.record_any:
+            theta = torch.acos(traj[:, :, 18].clamp(-1, 1))          # R[2,2] over time
+            prog = theta.amax(0)
+            i = int(prog.argmax())
+            n_end = int(env.steps[i]) + 1
+            print(f'no success; recording env {i}: max tilt {math.degrees(float(prog[i])):.0f} deg over {n_end} steps')
+            save_episode(env, traj, i, n_end + 5, args.record)
+        else:
+            print('no successful episode to record')
     s_r, _, _, _ = rollout(env, ag, 'random')
     print(f'random cand    : {float(s_r.float().mean()):.3f}')
     if not args.no_oracle:

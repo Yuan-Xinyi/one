@@ -1,0 +1,174 @@
+\section{Problem Formulation}
+\label{sec:problem}
+
+A fixed-base manipulator holds a rigid object that is too heavy, or too
+awkward, to carry freely, and has to bring it from one resting pose to
+another while the object keeps leaning on, sliding over, or pivoting about
+the environment. We formulate this as a reinforcement-learning problem
+whose action space is restricted, at every instant, to the motions that
+are physically admissible for such environment-supported manipulation.
+The restriction has three parts: the object must keep at least one point
+of contact with the environment (\S\ref{sec:manifold}); the hand transmits a
+force but no moment, and the contact forces that balance the object must
+exist and be affordable by the joints (\S\ref{sec:statics}); the joint
+velocity commanded by the policy is projected onto the resulting
+constraint set (\S\ref{sec:action}). Everything else---which contacts are
+active, whether they stick or slip, when the object pivots and how fast it
+moves---is left to the policy (\S\ref{sec:task}).
+
+\subsection{Setting}
+\label{sec:setting}
+
+The arm has $n$ revolute joints with configuration $q\in\mathbb{R}^n$,
+joint limits, a per-joint velocity bound $\dot q_{\max}$, and a torque
+budget $\bar\tau = \beta\,\tau_{\mathrm{rated}}$ with $\beta\in(0,1]$ the
+fraction of the rated torque the task is allowed to use. The hand pose is
+$T_h(q)\in SE(3)$ with Jacobian $J(q)\in\mathbb{R}^{6\times n}$. The
+object is a rigid body of mass $m$ whose motion is confined to a vertical
+plane; its pose is $x_o=(y,z,\phi)$, with $y$ the position along the
+plane, $z$ the height and $\phi$ the tilt. The environment is a rigid
+terrain profile $z=h(y)$ (a table top, its edges, a lower level). The
+object is held by a fixed grasp: the hand pose is rigidly attached to the
+object frame, $T_h = T_o(x_o)\,T_g$, except for the rotation about the
+pinch line when the object is pinched on a thin edge (a hinge grasp); we
+write $T_g$ for the grasp offset and $\mathcal{G}$ for the discrete set of
+grasp candidates (positions along the edge).
+
+\subsection{Contact manifold}
+\label{sec:manifold}
+
+Let $b_k(x_o)$, $k=1,\dots,K$, be points on the object boundary expressed
+in the world frame, and $\delta_k(\phi)$ the height of point $k$ above
+the object origin. Non-penetration requires $z_k \ge h(y_k)$ for every
+$k$; the object rests on the terrain when the inequality is tight for at
+least one point. The lowest admissible height is the support function
+\begin{equation}
+  Z(y,\phi) = \max_k \big[\, h(y_k(y,\phi)) - \delta_k(\phi) \,\big],
+  \label{eq:support}
+\end{equation}
+evaluated over the object boundary and, symmetrically, over the convex
+vertices of the terrain against the object faces. The set of resting
+poses
+\begin{equation}
+  \mathcal{M} = \{\, (y, Z(y,\phi), \phi) \,\}
+  \label{eq:manifold}
+\end{equation}
+is a two-dimensional manifold parameterised by $(y,\phi)$. Lying flat on
+the table, balancing on an edge, leaning on a corner, standing upright
+and lying flipped over are all points of $\mathcal{M}$; a slide, a pivot
+and a tumble over an edge are curves on it. The contact set
+$\mathcal{C}(y,\phi)$ collects the points at which \eqref{eq:support} is
+attained (one or two, a face corner or a terrain vertex), each with its
+terrain normal $n_i$ and tangent $t_i$.
+
+Because the hand is attached to the object, any admissible object motion
+$(\dot y,\dot\phi)$ prescribes a hand twist. Let $V_y,V_\phi\in\mathbb{R}^6$
+be the hand twists induced by unit motions along $y$ and $\phi$ on
+$\mathcal{M}$ (obtained by finite differences of $T_h$ through
+\eqref{eq:support}), and let $N\in\mathbb{R}^{6\times r}$ span the
+orthogonal complement of $\operatorname{span}\{V_y,V_\phi\}$ together
+with the hinge axis when present ($r=4$ for a rigid grasp, $r=3$ for a
+hinge). The joint velocity must satisfy
+\begin{equation}
+  A(q,x_o)\,\dot q = 0,\qquad A = N^{\top} J(q),
+  \label{eq:rows}
+\end{equation}
+which leaves a null space of dimension $n-r$: the two degrees of freedom
+of the object on $\mathcal{M}$ plus the self-motion of a redundant arm.
+Rows \eqref{eq:rows} replace the task-space constraint of our earlier
+constrained-action-space formulation~\cite{XXX}; nothing in them encodes
+a contact mode.
+
+\subsection{Moment-free hand statics}
+\label{sec:statics}
+
+The object moves quasi-statically. Its weight $W=(0,-mg)$ acts at the
+centre $p$; contact $i\in\mathcal{C}$ applies
+$c_i=\lambda_i\,(n_i + r_i t_i)$ with $\lambda_i\ge 0$; the hand applies a
+pure force $f_h\in\mathbb{R}^2$ at the grasp point $g$ and no moment,
+which is what a parallel pinch on a thin edge, or a light grip on a heavy
+body, can transmit. Equilibrium reads
+\begin{align}
+  f_h + \textstyle\sum_i c_i + W &= 0, \label{eq:force}\\
+  (g-p)\times f_h + \textstyle\sum_i (b_i - p)\times c_i &= 0, \label{eq:moment}\\
+  |r_i| \le \mu \ \text{(sticking)},\qquad r_i = -\mu\,\operatorname{sgn}(v_{t,i}) \ \text{(sliding)}, \label{eq:cone}
+\end{align}
+with $\mu$ the friction coefficient and $v_{t,i}$ the tangential velocity
+of contact $i$ under the commanded motion. A contact is treated as
+sticking when $|v_{t,i}|$ is small relative to the hand speed and as
+sliding when it is comparable, with a linear blend in between; the
+relative criterion is what makes a pure pivot, whose contact point hardly
+moves, a sticking contact. The hand force is the minimum-norm solution
+\begin{equation}
+  f_h^{*}(x_o,\dot x_o) = \arg\min \|f_h\|
+  \quad\text{s.t.\ \eqref{eq:force}--\eqref{eq:cone}},
+  \label{eq:minforce}
+\end{equation}
+which is closed form for the tangential ratios of \eqref{eq:cone} and, for
+a single sticking contact, has an exact optimum on the friction cone. If
+\eqref{eq:minforce} has no solution the pose cannot be held with the
+available contacts and the motion is inadmissible. The hand force loads
+the arm through the Jacobian; with the gripper weight $\tau_{\mathrm{grip}}(q)$,
+\begin{equation}
+  \tau(q, f_h^{*}) = J(q)^{\top}\!\begin{bmatrix} f_h^{*} \\ 0\end{bmatrix}
+  + \tau_{\mathrm{grip}}(q), \qquad |\tau_j| \le \bar\tau_j .
+  \label{eq:torque}
+\end{equation}
+Equations \eqref{eq:force}--\eqref{eq:torque} are the planar form of the
+static conditions of Nakatsuru et al.~\cite{nakatsuru2023}; the difference
+is that we evaluate them on every candidate motion instead of along a
+planned path.
+
+\subsection{Constrained action space}
+\label{sec:action}
+
+The policy outputs a direction $u\in\mathbb{R}^n$ and a throttle
+$\rho\in[0,1]$. The executed joint velocity is the projection of $u$ onto
+the null space of \eqref{eq:rows}, normalised, throttled, and scaled by a
+per-joint budget $\alpha(q)$ that enforces $\dot q_{\max}$ and shrinks as
+the torque margin in \eqref{eq:torque} closes:
+\begin{equation}
+  \dot q = \rho\,\alpha(q)\,\frac{P_A(q)\,u}{\|P_A(q)\,u\|},\qquad
+  P_A = I - A^{+}A .
+  \label{eq:project}
+\end{equation}
+After integration the object pose is re-projected onto $\mathcal{M}$ by a
+few Newton steps on \eqref{eq:support}, so that drift never accumulates.
+A step is rejected, and the episode ends, when the proposed motion has no
+admissible hand force, exceeds the torque budget, reaches a joint limit,
+brings a link below the clearance to the terrain, or leaves
+$\mathcal{M}$ by more than a tolerance. The policy therefore never
+chooses a contact mode: it chooses where on $\mathcal{M}$ to go and how
+fast, and the statics decide what that motion costs and whether it is
+possible.
+
+\subsection{Task, task family and objective}
+\label{sec:task}
+
+A task specifies the terrain $h$, the object ($m$, its dimensions), the
+budget $\beta$, the initial resting pose $x_o^0\in\mathcal{M}$, and a goal
+set $\mathcal{G}\subset\mathcal{M}$ (for the flip of this paper,
+$|\phi|=\pi$ with the object at rest). The observation contains the joint
+state, the object pose on $\mathcal{M}$, the active contacts and their
+normals, the resting hand force normalised by the weight, the joint
+torque ratios of \eqref{eq:torque}, a short scan of the terrain ahead of
+the object, and the task parameters. The reward is the progress of the
+task coordinate ($|\phi|$ for the flip) plus a terminal bonus on reaching
+$\mathcal{G}$; there is no term that rewards or penalises any particular
+contact behaviour.
+
+Each task starts from a discrete set of candidate configurations
+$\{(g,k)\}$, a grasp $g\in\mathcal{G}$ and an inverse-kinematics branch
+$k$ of the corresponding hand pose; at the start of an episode the value
+head of the policy scores every candidate and the best one is executed
+(critic-in-the-loop selection). Tasks are drawn from a family $\nu$ over
+mass, torque budget and geometry. The objective is
+\begin{equation}
+  \max_\pi\ \mathbb{E}_{\text{task}\sim\nu}\big[\,\mathbb{1}[\,x_o(T)\in\mathcal{G}\,]\,\big],
+  \label{eq:objective}
+\end{equation}
+the probability of completing the task in a single attempt. What the
+policy learns under \eqref{eq:objective}---whether it lets the object
+slide before pivoting, where along the edge it grasps, how it paces the
+lift-off and the lowering as the load grows---is the subject of
+Sections~\ref{sec:experiments} and~\ref{sec:behaviour}.

@@ -131,6 +131,8 @@ class SlabManifoldConfig:
     clearance: float = 0.02
     # candidates
     k_branch: int = 2
+    ik_restarts: int = 40            # IK restarts when seeding the start candidates
+    branch_sep: float = 0.15         # branches must differ by this (rad, any joint)
     eps_cand: float = 0.0
     # control
     lambda_0: float = 0.05
@@ -389,8 +391,9 @@ class SlabManifoldEnv:
         ok = self._err(p, R, p_d, R_d).norm(dim=1) < 1e-3
         return q, ok, J
 
-    def _seed_branches(self, restarts=40):
+    def _seed_branches(self, restarts=None):
         cfg = self.cfg
+        restarts = cfg.ik_restarts if restarts is None else restarts
         NB, Gn, K = cfg.n_bank, self.n_g, cfg.k_branch
         dev = self.device
         task = torch.arange(NB, device=dev).repeat_interleave(Gn)
@@ -408,7 +411,7 @@ class SlabManifoldEnv:
                 if k >= K:
                     continue
                 if k and (sols[i, :k] - q[i]).abs().amax(
-                        dim=1).min() < 0.15:
+                        dim=1).min() < cfg.branch_sep:
                     continue
                 sols[i, k] = q[i]
                 cnt[i] += 1

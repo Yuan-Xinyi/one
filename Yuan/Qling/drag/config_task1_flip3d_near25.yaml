@@ -1,0 +1,56 @@
+# Task 1 (tatami flip) in 3-D, ARM BASE 0.25 m CLOSER to the table (table and tatami shifted towards the base): rigid plate in SE(3), pinched on the near
+# short edge (hinge free), resting on the finite table; hand = force +
+# moment capped at M_max with no component about the pinch line.
+# Same layout as config_task1_flip.yaml (fixed base on the pedestal,
+# table 180x74x75.5 at (0, 1.07), tatami 164x82x3 across the table,
+# pivot long edge at x = 0). Mass 2.2-2.8 kg, torque budget 0.6-0.9.
+env:
+  device: cuda
+  kind: plate3d
+  n_envs: 8192
+  seed: 0
+  n_bank: 8192
+  k_branch: 2
+  ik_restarts: 40
+  plate_y0: 0.82
+  ty_lo: 0.45
+  ty_hi: 1.19
+  mass_lo: 2.2
+  mass_hi: 2.8
+  tau_lo: 0.6
+  tau_hi: 0.9
+  M_max: 2.0
+  hinge_free: true
+  mu: 0.3
+  clearance: 0.06
+  start_mode: mixed
+  p_mid: 0.6
+  n_mid: 8
+  mid_theta_lo_deg: 3.0
+  mid_theta_hi_deg: 178.0
+ppo:
+  anneal_lr: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.02
+  gae_lambda: 0.95
+  gamma: 0.99
+  hidden_dim: 512
+  init_log_std: -0.5
+  learning_rate: 0.0003
+  max_grad_norm: 0.5
+  n_minibatches: 32
+  n_steps: 32
+  norm_adv: true
+  normalize_returns: true
+  squashed_entropy: true
+  target_kl: 0.02
+  torch_seed: 0
+  total_timesteps: 60000000
+  update_epochs: 10
+  vf_coef: 0.5
+train:
+  ckpt_every_n_updates: 10
+  eval_every: 2000000
+  eval_n_envs: 128
+  eval_seed: 42

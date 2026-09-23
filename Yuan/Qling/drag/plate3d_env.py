@@ -628,12 +628,13 @@ class Plate3DEnv:
             Nf = ((self.ccf * self.cnrm).sum(-1) / mg).clamp_min(0) * self.cact.float()
             fric = (pb, Nf, self.cpts, self.cnrm, cfg.mu)
         st = self._settle_chunked(q_new, self.psi, task, grasp, R_prev=self.pR, fric=fric, Q_prev=self.pQ)
-        # envs the short warm-started search left statically unbalanced: retry with the long search
-        retry = (~st['feas']) & st['ok'] & active
+        # envs the short warm-started search left statically unbalanced or short of
+        # contact (the search is randomised; a rare miss is not a death): retry with the long search
+        retry = (~st['feas'] | ~st['ok']) & active
         if cfg.passive in ('ball', 'slip') and bool(retry.any()):
             idx = retry.nonzero().squeeze(1)
             st2 = self._settle_chunked(q_new[idx], self.psi[idx], task[idx], grasp[idx], R_prev=self.pR[idx], seed=True,
-                                       Q_prev=self.pQ[idx])
+                                       Q_prev=self.pQ[idx], fric=None if fric is None else tuple(x[idx] if torch.is_tensor(x) else x for x in fric))
             for k, v in st2.items():
                 if torch.is_tensor(v) and v.shape[0] == idx.shape[0]:
                     st[k][idx] = v

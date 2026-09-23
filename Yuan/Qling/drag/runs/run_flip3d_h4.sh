@@ -4,7 +4,7 @@ cd /home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan
 PY=/home/lqin/miniconda3/envs/one/bin/python
 TAG=${1:-h4}
 OUT=drag/runs/task1_flip3d_$TAG
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True nohup $PY -u -m drag.train_drag --config drag/config_task1_flip3d_$TAG.yaml --out $OUT > $OUT.log 2>&1 &
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True nohup $PY -u -m drag.train_drag --config drag/config_task1_flip3d_$TAG.yaml --out $OUT "${@:2}" > $OUT.log 2>&1 &
 PID=$!; echo "$TAG trainer pid $PID $(date)"
 MB=-1; sleep 300
 while kill -0 $PID 2>/dev/null; do

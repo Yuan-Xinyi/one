@@ -1,0 +1,6 @@
+8 kg  K=2 sep=0.15 (14 candidates): critic 0.510  oracle 0.527  best single candidate 0.229  (393s)
+8 kg  K=16 sep=0.3 (112 candidates): critic 0.703  oracle 0.742  best single candidate 0.260  (3628s)
+10 kg  K=2 sep=0.15 (14 candidates): critic 0.043  oracle 0.059  best single candidate 0.033  (325s)
+10 kg  K=16 sep=0.3 (112 candidates): critic 0.205  oracle 0.230  best single candidate 0.039  (2488s)
+8 kg  K=2 (14 candidates): critic 0.508  oracle 0.531  best single candidate 0.244  (515s)
+8 kg  K=16 (112 candidates): critic 0.719  oracle 0.734  best single candidate 0.250  (3398s)

@@ -1,0 +1,8 @@
+axis tau: static arc bound (tasks with an all-arc feasible grasp), pair fraction, and the weakest tilt
+tau  0.400  bound 1.000  (task,grasp) pairs 0.444  weakest tilt 0 deg (1.00);  per-tilt: 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00
+tau  0.500  bound 1.000  (task,grasp) pairs 0.445  weakest tilt 0 deg (1.00);  per-tilt: 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00
+axis table_z: static arc bound (tasks with an all-arc feasible grasp), pair fraction, and the weakest tilt
+table_z -0.150  bound 1.000  (task,grasp) pairs 0.574  weakest tilt 0 deg (1.00);  per-tilt: 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00
+table_z  0.150  bound 1.000  (task,grasp) pairs 0.286  weakest tilt 0 deg (1.00);  per-tilt: 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00
+axis hz: static arc bound (tasks with an all-arc feasible grasp), pair fraction, and the weakest tilt
+hz  0.030  bound 1.000  (task,grasp) pairs 0.441  weakest tilt 0 deg (1.00);  per-tilt: 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00 1.00

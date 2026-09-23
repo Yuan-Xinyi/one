@@ -1,0 +1,318 @@
+"""3-D contact geometry and quasi-statics of a rigid box (the plate)
+resting on a finite table above a floor, held by a pinch on one edge.
+
+Geometry (all batched over B environments, torch):
+  * the box has half-extents (a, b, c) along its body axes and pose
+    (centre `c`, rotation `R`, columns = body axes in the world);
+  * the terrain is a table top z = z_t over the rectangle
+    [x_lo, x_hi] x [y_lo, y_hi] and a floor z = z_f elsewhere;
+  * the vertical gap between the box and the terrain is exact: the
+    box's lower envelope z_low(x, y) is the max of three linear
+    bounds (one per body axis), so its minimum over the terrain is
+    attained at a box corner, at a crossing of a projected box edge
+    with a table edge line, or at a table corner ("features");
+  * the hand pinches one short edge; the box can rotate about the
+    pinch line (hinge angle psi) and gravity turns it until it rests on
+    the terrain: `rest_hinge` finds that angle by a ladder + bisection.
+
+Statics (`hand_wrench`): the hand applies a force f and a small moment
+m with no component about the pinch axis and |m| <= M_max (0 = pure
+force); contacts push inside friction cones (or along the kinetic ray
+when sliding); weight at the centre. Force and moment balance about the
+grasp point are solved for the minimum-norm hand wrench by a batched
+ADMM with closed-form projections. Infeasible -> the pose cannot be
+held with the available contacts.
+"""
+from __future__ import annotations
+
+import math
+
+import torch
+
+G = 9.81
+N_FEAT = 8 + 48 + 4          # corners, edge x table-edge crossings, table corners
+EDGES = [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3), (2, 6),
+         (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)]
+
+
+def rot_y(psi):
+    c, s = torch.cos(psi), torch.sin(psi)
+    z, o = torch.zeros_like(c), torch.ones_like(c)
+    return torch.stack([torch.stack([c, z, s], -1),
+                        torch.stack([z, o, z], -1),
+                        torch.stack([-s, z, c], -1)], -2)
+
+
+def skew(v):
+    z = torch.zeros_like(v[..., 0])
+    return torch.stack([torch.stack([z, -v[..., 2], v[..., 1]], -1),
+                        torch.stack([v[..., 2], z, -v[..., 0]], -1),
+                        torch.stack([-v[..., 1], v[..., 0], z], -1)], -2)
+
+
+def box_corners(c, R, h):
+    """(B,8,3): corner index bits = (sx, sy, sz) in {-,+}."""
+    sgn = torch.tensor([[(-1.0) ** (1 - ((i >> 2) & 1)),
+                         (-1.0) ** (1 - ((i >> 1) & 1)),
+                         (-1.0) ** (1 - (i & 1))] for i in range(8)],
+                       device=c.device)                    # (8,3)
+    body = sgn * h                                          # (8,3)
+    return c.unsqueeze(1) + torch.einsum('bij,kj->bki', R, body)
+
+
+def lower_envelope(c, R, h, xy, return_bounds=False):
+    """Lowest box point above (x, y): z_low (B,P) and validity (B,P).
+    With return_bounds the per-axis lower bounds (B,P,3) are returned
+    too (which slab of the box is lowest there)."""
+    B, P, _ = xy.shape
+    d = xy - c[:, None, :2]                                 # (B,P,2)
+    z_lo = torch.full((B, P), -1e9, device=c.device)
+    z_hi = torch.full((B, P), 1e9, device=c.device)
+    ok = torch.ones((B, P), dtype=torch.bool, device=c.device)
+    los = []
+    for i in range(3):
+        a = R[:, :, i]                                      # (B,3) body axis i
+        s = d[..., 0] * a[:, None, 0] + d[..., 1] * a[:, None, 1]
+        az = a[:, None, 2].expand(B, P)
+        hi = h[i]
+        flat = az.abs() < 1e-4
+        az_s = torch.where(flat, torch.ones_like(az), az)
+        lo_i = c[:, None, 2] + torch.where(az > 0, (-hi - s) / az_s, (hi - s) / az_s)
+        hi_i = c[:, None, 2] + torch.where(az > 0, (hi - s) / az_s, (-hi - s) / az_s)
+        lo_i = torch.where(flat, torch.full_like(lo_i, -1e9), lo_i)
+        hi_i = torch.where(flat, torch.full_like(hi_i, 1e9), hi_i)
+        ok &= ~flat | (s.abs() <= hi + 1e-6)
+        z_lo = torch.maximum(z_lo, lo_i)
+        z_hi = torch.minimum(z_hi, hi_i)
+        los.append(lo_i)
+    ok &= z_lo <= z_hi + 1e-6
+    if return_bounds:
+        return z_lo, ok, torch.stack(los, -1)
+    return z_lo, ok
+
+
+def terrain_h(xy, terr):
+    """terr (B,7) = (x_lo, x_hi, y_lo, y_hi, z_t, z_f, _)."""
+    x, y = xy[..., 0], xy[..., 1]
+    on = ((x >= terr[:, None, 0]) & (x <= terr[:, None, 1])
+          & (y >= terr[:, None, 2]) & (y <= terr[:, None, 3]))
+    return torch.where(on, terr[:, None, 4], terr[:, None, 5])
+
+
+def gap_features(c, R, h, terr):
+    """Vertical gaps of the box over the terrain at every feature.
+
+    Returns gap (B,F) (+inf for absent features), points (B,F,3) on the
+    box's lower envelope, normals (B,F,3) of the terrain contact, and a
+    flag (B,F) marking table-edge crossings."""
+    B = c.shape[0]
+    dev = c.device
+    P = box_corners(c, R, h)                                # (B,8,3)
+    pts = [P[..., :2]]
+    kinds = [torch.zeros((B, 8), dtype=torch.long, device=dev)]
+    valid = [torch.ones((B, 8), dtype=torch.bool, device=dev)]
+    x_lo, x_hi, y_lo, y_hi = terr[:, 0], terr[:, 1], terr[:, 2], terr[:, 3]
+    lines = [(0, x_lo, y_lo, y_hi), (0, x_hi, y_lo, y_hi),
+             (1, y_lo, x_lo, x_hi), (1, y_hi, x_lo, x_hi)]
+    for (i, j) in EDGES:
+        p0, p1 = P[:, i, :2], P[:, j, :2]
+        d = p1 - p0
+        for axis, val, lo, hi in lines:
+            den = d[:, axis]
+            t = (val - p0[:, axis]) / torch.where(den.abs() < 1e-9,
+                                                  torch.full_like(den, 1e-9), den)
+            pt = p0 + t.unsqueeze(1) * d
+            other = pt[:, 1 - axis]
+            ok = ((den.abs() >= 1e-9) & (t >= -1e-6) & (t <= 1 + 1e-6)
+                  & (other >= lo - 1e-6) & (other <= hi + 1e-6))
+            pts.append(pt.unsqueeze(1))
+            kinds.append(torch.ones((B, 1), dtype=torch.long, device=dev))
+            valid.append(ok.unsqueeze(1))
+    tc = torch.stack([torch.stack([x_lo, y_lo], 1), torch.stack([x_lo, y_hi], 1),
+                      torch.stack([x_hi, y_lo], 1), torch.stack([x_hi, y_hi], 1)], 1)
+    pts.append(tc)
+    kinds.append(torch.full((B, 4), 2, dtype=torch.long, device=dev))
+    valid.append(torch.ones((B, 4), dtype=torch.bool, device=dev))
+    xy = torch.cat(pts, 1)                                  # (B,F,2)
+    kind = torch.cat(kinds, 1)
+    valid = torch.cat(valid, 1)
+    z_low, ok, los = lower_envelope(c, R, h, xy, return_bounds=True)
+    valid &= ok
+    hgt = torch.where(kind == 0, terrain_h(xy, terr), terr[:, None, 4].expand_as(z_low))
+    gap = torch.where(valid, z_low - hgt, torch.full_like(z_low, float('inf')))
+    # contact normals: the terrain's +z when the box touches with a
+    # corner or an edge (two or more slabs lowest there, or a box
+    # corner feature); the plate's face normal when a table edge or
+    # corner presses on the interior of a box face (one slab lowest)
+    up = torch.zeros((B, 3), device=dev); up[:, 2] = 1.0
+    nz = R[:, :, 2]
+    nplate = nz * torch.sign(nz[:, 2:3] + 1e-9)
+    n_active = ((z_low.unsqueeze(-1) - los).abs() < 1e-4).sum(-1)
+    face = (kind != 0) & (n_active == 1) & ((z_low - los[..., 2]).abs() < 1e-4)
+    nrm = torch.where(face.unsqueeze(-1), nplate[:, None, :].expand(B, xy.shape[1], 3),
+                      up[:, None, :].expand(B, xy.shape[1], 3))
+    p3 = torch.cat([xy, z_low.unsqueeze(-1)], -1)
+    return gap, p3, nrm, kind == 1
+
+
+def plate_pose(p_h, R_h, psi, R_gb, g_b):
+    """Plate pose from the hand pose and the hinge angle (about the
+    hand's y axis = the pinch line)."""
+    Rp = R_h @ rot_y(psi) @ R_gb.transpose(-1, -2)
+    c = p_h - (Rp @ g_b.unsqueeze(-1)).squeeze(-1)
+    return c, Rp
+
+
+def rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg=2.0,
+               n_up=30, n_down=30, bisect=10, tol=1e-4):
+    """Hinge angle at which the plate, turning about the pinch line in
+    the direction gravity pulls it, first rests on the terrain.
+
+    Returns psi (B,), ok (B,) [a resting angle exists within the sweep
+    and the current pose is not deeply penetrating], gap (B,)."""
+    B = p_h.shape[0]
+    dev = p_h.device
+    # gravity direction of the hinge: sign of the weight's moment about the axis
+    c0, R0 = plate_pose(p_h, R_h, psi0, R_gb, g_b)
+    ahat = R_h[:, :, 1]
+    W = torch.zeros((B, 3), device=dev); W[:, 2] = -mass * G
+    M = torch.cross(c0 - p_h, W, dim=1)
+    s = torch.sign((M * ahat).sum(1))
+    s = torch.where(s == 0, torch.ones_like(s), s)
+    ks = torch.arange(-n_up, n_down + 1, device=dev, dtype=torch.float32)
+    psis = psi0.unsqueeze(1) + s.unsqueeze(1) * ks.unsqueeze(0) * math.radians(step_deg)  # (B,L)
+    L = psis.shape[1]
+    ph = p_h.unsqueeze(1).expand(B, L, 3).reshape(-1, 3)
+    Rh = R_h.unsqueeze(1).expand(B, L, 3, 3).reshape(-1, 3, 3)
+    cL, RL = plate_pose(ph, Rh, psis.reshape(-1), R_gb, g_b)
+    gap, _, _, _ = gap_features(cL, RL, h, terr.repeat_interleave(L, 0))
+    Gm = gap.amin(1).view(B, L)                             # (B,L)
+    pos = Gm >= -tol
+    # first index k (in sweep order) with G < 0 preceded by G >= 0
+    neg = ~pos
+    prev_pos = torch.cat([torch.zeros((B, 1), dtype=torch.bool, device=dev), pos[:, :-1]], 1)
+    cross = neg & prev_pos
+    has = cross.any(1)
+    k = torch.where(has, cross.float().argmax(1), torch.zeros_like(has, dtype=torch.long))
+    lo = psis.gather(1, (k - 1).clamp_min(0).unsqueeze(1)).squeeze(1)
+    hi = psis.gather(1, k.unsqueeze(1)).squeeze(1)
+    for _ in range(bisect):
+        mid = 0.5 * (lo + hi)
+        cm, Rm = plate_pose(p_h, R_h, mid, R_gb, g_b)
+        gm, _, _, _ = gap_features(cm, Rm, h, terr)
+        gmin = gm.amin(1)
+        good = gmin >= -tol
+        lo = torch.where(good, mid, lo)
+        hi = torch.where(good, hi, mid)
+    psi = lo
+    cf, Rf = plate_pose(p_h, R_h, psi, R_gb, g_b)
+    gf, _, _, _ = gap_features(cf, Rf, h, terr)
+    return psi, has, gf.amin(1)
+
+
+def contacts_at(c, R, h, terr, tol=2e-3, k_max=4):
+    """Up to k_max contact points (lowest gaps within tol): points
+    (B,K,3), normals (B,K,3), active (B,K), count (B,)."""
+    gap, pts, nrm, edge = gap_features(c, R, h, terr)
+    # drop duplicate features (same xy): keep the first occurrence
+    xy = pts[..., :2]
+    same = ((xy.unsqueeze(2) - xy.unsqueeze(1)).abs().amax(-1) < 1e-5)   # (B,F,F)
+    F = xy.shape[1]
+    earlier = torch.tril(torch.ones((F, F), dtype=torch.bool, device=c.device), diagonal=-1)
+    fin = torch.isfinite(gap)
+    dup = (same & earlier.unsqueeze(0) & fin.unsqueeze(1)).any(-1)   # only valid twins count
+    gap = torch.where(dup, torch.full_like(gap, float('inf')), gap)
+    order = gap.argsort(1)[:, :k_max]
+    g_k = gap.gather(1, order)
+    active = g_k <= tol
+    idx = order.unsqueeze(-1).expand(-1, -1, 3)
+    return pts.gather(1, idx), nrm.gather(1, idx), active, active.sum(1), g_k
+
+
+def _proj_cone(v, n, mu):
+    """Projection onto the second-order cone {|v_t| <= mu v_n} with axis n."""
+    vn = (v * n).sum(-1, keepdim=True)
+    vt = v - vn * n
+    t = vt.norm(dim=-1, keepdim=True)
+    inside = t <= mu * vn
+    polar = mu * t + vn <= 0
+    alpha = (vn + mu * t) / (1 + mu * mu)
+    proj = alpha * n + alpha * mu * vt / t.clamp_min(1e-12)
+    out = torch.where(inside, v, proj)
+    out = torch.where(polar, torch.zeros_like(v), out)
+    return out
+
+
+def _proj_ray(v, d):
+    lam = (v * d).sum(-1, keepdim=True).clamp_min(0.0)
+    return lam * d
+
+
+def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
+                iters=40, rho=1.0, w_m=1.0, eps_c=1e-3):
+    """Minimum-norm hand wrench (force f, moment m with m.ahat = 0 and
+    |m| <= M_max) balancing the plate's weight with the contacts.
+
+    slide_dir (B,K,3) or None: for sliding contacts the force is
+    lam * (n - mu t_hat) with t_hat the slip direction; pass the unit
+    slip direction there and zeros (not sliding) elsewhere.
+
+    Returns f (B,3), m (B,3), contact forces (B,K,3), feasible (B,),
+    residual (B,) relative to the weight."""
+    B, K, _ = pts.shape
+    dev = g.device
+    mg = mass * G
+    W = torch.zeros((B, 3), device=dev); W[:, 2] = -mg
+    nx = 6 + 3 * K
+    # equality rows E x = b, x = [f, m, c_1..c_K]
+    E = torch.zeros((B, 6, nx), device=dev)
+    E[:, :3, :3] = torch.eye(3, device=dev)
+    E[:, 3:, 3:6] = torch.eye(3, device=dev)
+    lever = pts - g.unsqueeze(1)                            # (B,K,3)
+    for k in range(K):
+        E[:, :3, 6 + 3 * k:9 + 3 * k] = torch.eye(3, device=dev)
+        E[:, 3:, 6 + 3 * k:9 + 3 * k] = skew(lever[:, k])
+    b = torch.cat([-W, -torch.cross(c - g, W, dim=1)], 1)   # (B,6)
+    # objective weights
+    qdiag = torch.cat([torch.ones(3, device=dev), w_m * torch.ones(3, device=dev),
+                       eps_c * torch.ones(3 * K, device=dev)])
+    Qr = torch.diag(qdiag + rho).unsqueeze(0).expand(B, nx, nx)
+    KKT = torch.zeros((B, nx + 6, nx + 6), device=dev)
+    KKT[:, :nx, :nx] = Qr
+    KKT[:, :nx, nx:] = E.transpose(-1, -2)
+    KKT[:, nx:, :nx] = E
+    KKT_inv = torch.linalg.pinv(KKT)
+    act3 = active.unsqueeze(-1).float()
+    sliding = None
+    if slide_dir is not None:
+        sliding = slide_dir.norm(dim=-1) > 0.5
+        d_ray = nrms - mu * slide_dir
+        d_ray = d_ray / d_ray.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+    z = torch.zeros((B, nx), device=dev)
+    u = torch.zeros((B, nx), device=dev)
+    for _ in range(iters):
+        v = z - u
+        rhs = torch.cat([rho * v, b], 1)
+        sol = (KKT_inv @ rhs.unsqueeze(-1)).squeeze(-1)
+        x = sol[:, :nx]
+        w = x + u
+        # projections
+        zf = w[:, :3]
+        zm = w[:, 3:6]
+        zm = zm - (zm * ahat).sum(1, keepdim=True) * ahat
+        nm = zm.norm(dim=1, keepdim=True)
+        zm = torch.where(nm > M_max, zm * (M_max / nm.clamp_min(1e-12)), zm)
+        zc = w[:, 6:].view(B, K, 3)
+        pc = _proj_cone(zc, nrms, mu)
+        if sliding is not None:
+            pr = _proj_ray(zc, d_ray)
+            pc = torch.where(sliding.unsqueeze(-1), pr, pc)
+        pc = pc * act3
+        z = torch.cat([zf, zm, pc.reshape(B, -1)], 1)
+        u = u + x - z
+    f = z[:, :3]
+    m = z[:, 3:6]
+    cf = z[:, 6:].view(B, K, 3)
+    resid = (torch.einsum('bij,bj->bi', E, z) - b)
+    r = torch.cat([resid[:, :3] / mg, resid[:, 3:] / (mg * 0.5)], 1).norm(dim=1)
+    return f, m, cf, r < 0.03, r

@@ -366,6 +366,16 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
 # descent direction (rotate the centre of mass downwards about g) is
 # projected off the active contacts' constraint normals, then a
 # backtracking line search keeps the gap non-negative.
+def _log_so3(R):
+    """Rotation vector (B,3) of R (B,3,3)."""
+    cos = ((R[:, 0, 0] + R[:, 1, 1] + R[:, 2, 2] - 1) * 0.5).clamp(-1, 1)
+    th = torch.acos(cos)
+    w = torch.stack([R[:, 2, 1] - R[:, 1, 2], R[:, 0, 2] - R[:, 2, 0], R[:, 1, 0] - R[:, 0, 1]], 1)
+    s = torch.sin(th)
+    fac = torch.where(s.abs() > 1e-6, th / (2 * s.clamp_min(1e-12)), torch.full_like(th, 0.5))
+    return w * fac.unsqueeze(1)
+
+
 def _exp_so3(d):
     th = d.norm(dim=-1, keepdim=True).clamp_min(1e-12)
     k = d / th
@@ -424,7 +434,7 @@ def _dirs(dev):
 
 
 def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_step_deg=0.05, n_rand=38,
-                     step_max_deg=None, fric=None, **_):
+                     step_max_deg=None, fric=None, rot=None, **_):
     step_max_deg = step_deg if step_max_deg is None else step_max_deg
     """Rotation R (B,3,3) of the plate hanging from g (B,3) with body
     grasp point g_b (B,3), settled on the terrain from R0: derivative-
@@ -445,7 +455,7 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
     B = g.shape[0]
     dev = g.device
     D0 = _dirs(dev)                                          # (26,3) fixed lattice
-    nD = D0.shape[0] + n_rand + 6
+    nD = D0.shape[0] + n_rand + 12
     R = R0.clone()
     step = torch.full((B,), math.radians(step_deg), device=dev)
     gL = g.repeat_interleave(nD, 0)
@@ -455,6 +465,23 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
     if fric is not None:
         pb, Nf, p_prev, n_prev, mu = fric
         wf = (Nf * mu).clamp_min(0.0)                          # (B,K) friction weight per contact
+    if rot is not None:
+        # slip-limited grasp: rotating the plate relative to the wrist frame R_H
+        # (from its previous relative pose Q_prev) costs caps_i * |dtheta_i| per
+        # body axis (caps in metres of centre height per radian = M_i / mg;
+        # 0 about the free hinge axis) -- rotational Coulomb friction, so the
+        # plate follows the wrist until the holding moment exceeds the cap
+        R_H, Q_prev, caps = rot
+        A_prev = R_H @ Q_prev                                  # (B,3,3): plate pose that costs nothing
+        caps = caps.expand(B, 3) if caps.dim() == 2 else caps.view(1, 3).expand(B, 3)
+
+    def rot_cost(Rc, rep):
+        if rot is None:
+            return torch.zeros(Rc.shape[0], device=dev)
+        Ap = A_prev.repeat_interleave(rep, 0) if rep > 1 else A_prev
+        cp = caps.repeat_interleave(rep, 0) if rep > 1 else caps
+        th = _log_so3(Ap.transpose(-1, -2) @ Rc)               # relative rotation, in the plate frame
+        return (cp * th.abs()).sum(1)
 
     def fric_cost(c, Rc, rep):
         if fric is None:
@@ -473,7 +500,7 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
         gp, pts, _, _ = gap_features(c, Rc, h, terr)
         gmin, order = gp.topk(2, dim=1, largest=False)
         p2 = pts.gather(1, order.unsqueeze(-1).expand(-1, -1, 3))            # (B,2,3) two lowest features
-        return c[:, 2] + fric_cost(c, Rc, 1), gmin[:, 0], p2
+        return c[:, 2] + fric_cost(c, Rc, 1) + rot_cost(Rc, 1), gmin[:, 0], p2
 
     def contact_dirs(p2):
         """Rotations that keep a resting feature fixed (about the axis g->p_i)
@@ -521,13 +548,14 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
     for it in range(iters):
         Dr = torch.randn((B, n_rand, 3), device=dev)
         Dr = Dr / Dr.norm(dim=-1, keepdim=True).clamp_min(1e-9)
-        D = torch.cat([D0.unsqueeze(0).expand(B, -1, -1), Dr, contact_dirs(p2)], 1)   # (B,nD,3)
+        Db = torch.cat([R.transpose(-1, -2), -R.transpose(-1, -2)], 1)             # (B,6,3) +- body axes (hinge etc.)
+        D = torch.cat([D0.unsqueeze(0).expand(B, -1, -1), Dr, contact_dirs(p2), Db], 1)   # (B,nD,3)
         delta = D * step.view(B, 1, 1)
         Rc = _exp_so3(delta.reshape(-1, 3)) @ R.repeat_interleave(nD, 0)     # (B*26,3,3)
         cc = gL - (Rc @ gbL.unsqueeze(-1)).squeeze(-1)
         gp, _, _, _ = gap_features(cc, Rc, h, terrL)
         gmin = gp.amin(1).view(B, nD)
-        zc = (cc[:, 2] + fric_cost(cc, Rc, nD)).view(B, nD)
+        zc = (cc[:, 2] + fric_cost(cc, Rc, nD) + rot_cost(Rc, nD)).view(B, nD)
         pen = g_cur < -tol                                                   # currently penetrating: climb out
         score = torch.where(pen.unsqueeze(1), -gmin, zc)
         feas = torch.where(pen.unsqueeze(1), gmin > g_cur.unsqueeze(1), gmin >= -tol)

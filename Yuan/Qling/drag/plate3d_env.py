@@ -149,6 +149,8 @@ class Plate3DEnv:
         self.a_prev = torch.zeros((B, self.act_dim), device=dev)
         self.f_h = torch.zeros((B, 3), device=dev)
         self.m_h = torch.zeros((B, 3), device=dev)
+        self.ccf = torch.zeros((B, 4, 3), device=dev)          # contact forces (world)
+        self.pQ = torch.eye(3, device=dev).expand(B, 3, 3).clone()   # plate pose relative to the wrist frame (slip mode)
         self.ratio = torch.zeros((B, 7), device=dev)
         self.cpts = torch.zeros((B, 4, 3), device=dev)
         self.cnrm = torch.zeros((B, 4, 3), device=dev)
@@ -368,12 +370,14 @@ class Plate3DEnv:
         return TAU_RATED.to(self.device).unsqueeze(0) * self.b_meta[task, TAU].unsqueeze(1)
 
     def _settle_chunked(self, q, psi0, task, grasp, chunk=2048, slide_mu=None, slide_dir=None,
-                        R_prev=None, seed=False):
+                        R_prev=None, seed=False, fric=None, Q_prev=None):
         """_settle in chunks (bank building handles tens of thousands of rows)."""
+        def sl(x, i):
+            return None if x is None else x[i:i + chunk]
         outs = [self._settle(q[i:i + chunk], psi0[i:i + chunk], task[i:i + chunk], grasp[i:i + chunk],
-                             slide_mu=None if slide_mu is None else slide_mu[i:i + chunk],
-                             slide_dir=None if slide_dir is None else slide_dir[i:i + chunk],
-                             R_prev=None if R_prev is None else R_prev[i:i + chunk], seed=seed)
+                             slide_mu=sl(slide_mu, i), slide_dir=sl(slide_dir, i),
+                             R_prev=sl(R_prev, i), seed=seed, Q_prev=sl(Q_prev, i),
+                             fric=None if fric is None else tuple(sl(x, i) if torch.is_tensor(x) else x for x in fric))
                 for i in range(0, q.shape[0], chunk)]
         return {k: torch.cat([o[k] for o in outs], 0) for k in outs[0]}
 
@@ -389,7 +393,8 @@ class Plate3DEnv:
         err = pose_error(p, R, p_d, R_d).norm(dim=1)
         return q, err < 3e-3, J
 
-    def _settle(self, q, psi0, task, grasp, slide_mu=None, slide_dir=None, R_prev=None, seed=False):
+    def _settle(self, q, psi0, task, grasp, slide_mu=None, slide_dir=None, R_prev=None, seed=False,
+                fric=None, Q_prev=None):
         """Plate rest (hinge or fully passive), contacts, statics, torques.
         ball mode: psi0 is ignored, R_prev (B,3,3) is the warm start (flat if None);
         the joint configuration is adjusted so the wrist follows the plate (st['q'])."""
@@ -399,7 +404,28 @@ class Plate3DEnv:
         gb = self.g_b[grasp]
         mass = self.b_meta[task, MASS]
         terr = self.terr.expand(B, -1)
-        if cfg.passive == 'ball':
+        Q = None
+        if cfg.passive == 'slip':
+            # slip-limited grasp: the plate follows the wrist (R_H = wrist frame with the
+            # hinge at zero) until the moment needed exceeds the cap, then it slips;
+            # the hinge axis (plate x) is free. Solved as an incremental potential with
+            # rotational + contact Coulomb dissipation (rest_orientation).
+            R_H = R_h @ self.R_gb.transpose(-1, -2)
+            R0 = R_H if R_prev is None else R_prev
+            Qp = R_H.transpose(-1, -2) @ R0 if Q_prev is None else Q_prev
+            mg = (mass * G).unsqueeze(1)
+            caps = torch.stack([torch.zeros_like(mg[:, 0]), cfg.M_max / mg[:, 0],
+                                (cfg.M_yaw if cfg.M_yaw >= 0 else cfg.M_max) / mg[:, 0]], 1)
+            R, ok, gap = P3.rest_orientation(p_h, R0, gb, self.h, terr,
+                                             iters=cfg.rest_iters_seed if seed else cfg.rest_iters,
+                                             step_deg=cfg.rest_step_seed_deg if seed else cfg.rest_step_deg,
+                                             step_max_deg=cfg.rest_step_seed_deg if seed else cfg.rest_step_max_deg,
+                                             n_rand=38 if seed else cfg.rest_nrand,
+                                             fric=None if seed else fric, rot=(R_H, Qp, caps))
+            c = p_h - (R @ gb.unsqueeze(-1)).squeeze(-1)
+            Q = R_H.transpose(-1, -2) @ R
+            psi = torch.atan2(Q[:, 2, 1], Q[:, 1, 1])
+        elif cfg.passive == 'ball':
             R0 = self.R0.expand(B, 3, 3) if R_prev is None else R_prev
             R, ok, gap = P3.rest_orientation(p_h, R0, gb, self.h, terr,
                                              iters=cfg.rest_iters_seed if seed else cfg.rest_iters,
@@ -426,9 +452,12 @@ class Plate3DEnv:
         ratio = (tau.abs() / self._tau_max(task)).clamp(max=2.0)
         ratio = torch.where(feas.unsqueeze(1), ratio, torch.full_like(ratio, 2.0))
         tau_ok = (ratio <= 1.0).all(dim=1) & feas
-        return dict(p_h=p_h, R_h=R_h, J=J, psi=psi, ok=ok & (nc > 0), gap=gap, c=c, R=R,
-                    pts=pts, nrm=nrm, act=act, nc=nc, f=f, m=m, feas=feas, ratio=ratio,
-                    tau_ok=tau_ok, q=q)
+        out = dict(p_h=p_h, R_h=R_h, J=J, psi=psi, ok=ok & (nc > 0), gap=gap, c=c, R=R,
+                   pts=pts, nrm=nrm, act=act, nc=nc, f=f, m=m, cf=cf, feas=feas, ratio=ratio,
+                   tau_ok=tau_ok, q=q)
+        if Q is not None:
+            out['Q'] = Q
+        return out
 
     # ------------------------------------------------------------- obs
     def _obs(self, idx=None, explicit=None):
@@ -542,6 +571,9 @@ class Plate3DEnv:
         self.cpts[rows] = st['pts']
         self.cnrm[rows] = st['nrm']
         self.cact[rows] = st['act']
+        self.ccf[rows] = st['cf']
+        if 'Q' in st:
+            self.pQ[rows] = st['Q']
 
     def force_candidate(self, forced):
         """Restart every env from candidate index forced (grasp*K + branch)
@@ -589,12 +621,19 @@ class Plate3DEnv:
         qdot = (rho * alpha).unsqueeze(1) * xi
         q_new = (self.q + cfg.dt * qdot).clamp(self.lo, self.hi)
         # settle the plate at the new hand pose (sticking statics first)
-        st = self._settle_chunked(q_new, self.psi, task, grasp, R_prev=self.pR)
+        fric = None
+        if cfg.passive == 'slip':
+            mg = (self.b_meta[task, MASS] * G).unsqueeze(1)
+            pb = torch.einsum('bji,bkj->bki', self.pR, self.cpts - self.pc.unsqueeze(1))
+            Nf = ((self.ccf * self.cnrm).sum(-1) / mg).clamp_min(0) * self.cact.float()
+            fric = (pb, Nf, self.cpts, self.cnrm, cfg.mu)
+        st = self._settle_chunked(q_new, self.psi, task, grasp, R_prev=self.pR, fric=fric, Q_prev=self.pQ)
         # envs the short warm-started search left statically unbalanced: retry with the long search
         retry = (~st['feas']) & st['ok'] & active
-        if cfg.passive == 'ball' and bool(retry.any()):
+        if cfg.passive in ('ball', 'slip') and bool(retry.any()):
             idx = retry.nonzero().squeeze(1)
-            st2 = self._settle_chunked(q_new[idx], self.psi[idx], task[idx], grasp[idx], R_prev=self.pR[idx], seed=True)
+            st2 = self._settle_chunked(q_new[idx], self.psi[idx], task[idx], grasp[idx], R_prev=self.pR[idx], seed=True,
+                                       Q_prev=self.pQ[idx])
             for k, v in st2.items():
                 if torch.is_tensor(v) and v.shape[0] == idx.shape[0]:
                     st[k][idx] = v
@@ -612,7 +651,7 @@ class Plate3DEnv:
         ratio_v = v_t.norm(dim=-1) / v_hand.clamp_min(1e-6) * (rho > 0.05).float().unsqueeze(1)
         frac = ((ratio_v - cfg.slide_ratio) / (cfg.slide_full - cfg.slide_ratio)).clamp(0, 1)
         sliding = (frac > 0) & st['act']
-        if cfg.passive == 'ball' and cfg.slide_model != 'rays':
+        if cfg.passive in ('ball', 'slip') and cfg.slide_model != 'rays':
             sliding = torch.zeros_like(sliding)
         env_sl = sliding.any(1)
         if bool(env_sl.any()):

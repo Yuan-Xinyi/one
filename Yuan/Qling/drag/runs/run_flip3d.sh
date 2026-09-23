@@ -2,7 +2,7 @@
 cd /home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling
 PY=/home/lqin/miniconda3/envs/one/bin/python
 OUT=drag/runs/task1_flip3d
-nohup $PY -m drag.train_drag --config drag/config_task1_flip3d.yaml --out $OUT > $OUT.log 2>&1 &
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True nohup $PY -m drag.train_drag --config drag/config_task1_flip3d.yaml --out $OUT > $OUT.log 2>&1 &
 PID=$!; echo "trainer pid $PID $(date)"
 MB=-1; sleep 300
 while kill -0 $PID 2>/dev/null; do

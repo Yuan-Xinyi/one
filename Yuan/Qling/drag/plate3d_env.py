@@ -311,9 +311,11 @@ class Plate3DEnv:
     def _tau_max(self, task):
         return TAU_RATED.to(self.device).unsqueeze(0) * self.b_meta[task, TAU].unsqueeze(1)
 
-    def _settle_chunked(self, q, psi0, task, grasp, chunk=2048):
+    def _settle_chunked(self, q, psi0, task, grasp, chunk=2048, slide_mu=None, slide_dir=None):
         """_settle in chunks (bank building handles tens of thousands of rows)."""
-        outs = [self._settle(q[i:i + chunk], psi0[i:i + chunk], task[i:i + chunk], grasp[i:i + chunk])
+        outs = [self._settle(q[i:i + chunk], psi0[i:i + chunk], task[i:i + chunk], grasp[i:i + chunk],
+                             slide_mu=None if slide_mu is None else slide_mu[i:i + chunk],
+                             slide_dir=None if slide_dir is None else slide_dir[i:i + chunk])
                 for i in range(0, q.shape[0], chunk)]
         return {k: torch.cat([o[k] for o in outs], 0) for k in outs[0]}
 
@@ -347,7 +349,7 @@ class Plate3DEnv:
         cfg = self.cfg
         if explicit is not None:
             q, psi, task, grasp, a_prev = explicit
-            st = self._settle(q, psi, task, grasp)
+            st = self._settle_chunked(q, psi, task, grasp)
             pc, pR, f, m, ratio = st['c'], st['R'], st['f'], st['m'], st['ratio']
             pts, nrm, act = st['pts'], st['nrm'], st['act']
         else:
@@ -438,7 +440,7 @@ class Plate3DEnv:
             grasp = torch.where(ok, self.b_mid_g[task, j], grasp)
         self.q[rows] = q
         self.grasp[rows] = grasp
-        st = self._settle(q, psi, task, grasp)
+        st = self._settle_chunked(q, psi, task, grasp)
         self._store(rows, st)
         self.theta0[rows] = torch.acos(st['R'][:, 2, 2].clamp(-1, 1))
 
@@ -495,7 +497,7 @@ class Plate3DEnv:
         qdot = (rho * alpha).unsqueeze(1) * xi
         q_new = (self.q + cfg.dt * qdot).clamp(self.lo, self.hi)
         # settle the plate at the new hand pose (sticking statics first)
-        st = self._settle(q_new, self.psi, task, grasp)
+        st = self._settle_chunked(q_new, self.psi, task, grasp)
         # slip test: material velocity of the plate at the contact points
         v_c = (st['c'] - self.pc) / cfg.dt
         dR = st['R'] @ self.pR.transpose(-1, -2)
@@ -512,7 +514,7 @@ class Plate3DEnv:
         if bool(sliding.any()):
             sdir = v_t / v_t.norm(dim=-1, keepdim=True).clamp_min(1e-9)
             sdir = sdir * sliding.unsqueeze(-1).float()
-            st = self._settle(q_new, self.psi, task, grasp, slide_mu=cfg.mu * frac, slide_dir=sdir)
+            st = self._settle_chunked(q_new, self.psi, task, grasp, slide_mu=cfg.mu * frac, slide_dir=sdir)
         # deaths
         died_contact = ~st['ok']
         died_tau = ~st['tau_ok']

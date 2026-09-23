@@ -112,22 +112,27 @@ def gap_features(c, R, h, terr):
     kinds = [torch.zeros((B, 8), dtype=torch.long, device=dev)]
     valid = [torch.ones((B, 8), dtype=torch.bool, device=dev)]
     x_lo, x_hi, y_lo, y_hi = terr[:, 0], terr[:, 1], terr[:, 2], terr[:, 3]
-    lines = [(0, x_lo, y_lo, y_hi), (0, x_hi, y_lo, y_hi),
-             (1, y_lo, x_lo, x_hi), (1, y_hi, x_lo, x_hi)]
-    for (i, j) in EDGES:
-        p0, p1 = P[:, i, :2], P[:, j, :2]
-        d = p1 - p0
-        for axis, val, lo, hi in lines:
-            den = d[:, axis]
-            t = (val - p0[:, axis]) / torch.where(den.abs() < 1e-9,
-                                                  torch.full_like(den, 1e-9), den)
-            pt = p0 + t.unsqueeze(1) * d
-            other = pt[:, 1 - axis]
-            ok = ((den.abs() >= 1e-9) & (t >= -1e-6) & (t <= 1 + 1e-6)
-                  & (other >= lo - 1e-6) & (other <= hi + 1e-6))
-            pts.append(pt.unsqueeze(1))
-            kinds.append(torch.ones((B, 1), dtype=torch.long, device=dev))
-            valid.append(ok.unsqueeze(1))
+    # crossings of the 12 projected box edges with the 4 table edge lines, all at once
+    e_idx = torch.tensor(EDGES, device=dev)                                   # (12,2)
+    p0 = P[:, e_idx[:, 0], :2]                                                # (B,12,2)
+    p1 = P[:, e_idx[:, 1], :2]
+    dlt = p1 - p0
+    axis = torch.tensor([0, 0, 1, 1], device=dev)                             # x=x_lo, x=x_hi, y=y_lo, y=y_hi
+    val = torch.stack([x_lo, x_hi, y_lo, y_hi], 1)                            # (B,4)
+    lo = torch.stack([y_lo, y_lo, x_lo, x_lo], 1)
+    hi = torch.stack([y_hi, y_hi, x_hi, x_hi], 1)
+    den = dlt[:, :, axis]                                                     # (B,12,4)
+    p0a = p0[:, :, axis]
+    den_s = torch.where(den.abs() < 1e-9, torch.full_like(den, 1e-9), den)
+    t = (val.unsqueeze(1) - p0a) / den_s                                      # (B,12,4)
+    pt = p0.unsqueeze(2) + t.unsqueeze(-1) * dlt.unsqueeze(2)                 # (B,12,4,2)
+    other = pt[..., 1 - axis]
+    other = torch.where(axis.view(1, 1, 4) == 0, pt[..., 1], pt[..., 0])
+    okc = ((den.abs() >= 1e-9) & (t >= -1e-6) & (t <= 1 + 1e-6)
+           & (other >= lo.unsqueeze(1) - 1e-6) & (other <= hi.unsqueeze(1) + 1e-6))
+    pts.append(pt.reshape(B, 48, 2))
+    kinds.append(torch.ones((B, 48), dtype=torch.long, device=dev))
+    valid.append(okc.reshape(B, 48))
     tc = torch.stack([torch.stack([x_lo, y_lo], 1), torch.stack([x_lo, y_hi], 1),
                       torch.stack([x_hi, y_lo], 1), torch.stack([x_hi, y_hi], 1)], 1)
     pts.append(tc)
@@ -164,7 +169,22 @@ def plate_pose(p_h, R_h, psi, R_gb, g_b):
 
 
 def rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg=2.0,
-               n_up=30, n_down=30, bisect=10, tol=1e-4):
+               n_up=30, n_down=30, bisect=10, tol=1e-4, narrow=True):
+    """Narrow sweep (+-20 deg) first; the wide sweep only where it found no rest."""
+    if narrow and n_up > 10:
+        psi, has, gap = _rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg, 10, 10, bisect, tol)
+        miss = ~has
+        if bool(miss.any()):
+            idx = miss.nonzero().squeeze(1)
+            gb = g_b[idx] if g_b.dim() == 2 else g_b
+            p2, h2, g2 = _rest_hinge(p_h[idx], R_h[idx], psi0[idx], R_gb, gb, h, terr[idx], mass,
+                                     step_deg, n_up, n_down, bisect, tol)
+            psi[idx], has[idx], gap[idx] = p2, h2, g2
+        return psi, has, gap
+    return _rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg, n_up, n_down, bisect, tol)
+
+
+def _rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg, n_up, n_down, bisect, tol):
     """Hinge angle at which the plate, turning about the pinch line in
     the direction gravity pulls it, first rests on the terrain.
 
@@ -250,7 +270,7 @@ def _proj_ray(v, d):
 
 
 def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
-                slide_mu=None, iters=60, rho=1.0, w_m=1.0, eps_c=1e-3, hinge_free=True):
+                slide_mu=None, iters=40, rho=1.0, w_m=1.0, eps_c=1e-3, hinge_free=True):
     """Minimum-norm hand wrench (force f, moment m with m.ahat = 0 and
     |m| <= M_max) balancing the plate's weight with the contacts.
 

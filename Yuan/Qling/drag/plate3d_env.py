@@ -214,6 +214,16 @@ class Plate3DEnv:
                 break
         self.b_q0 = sols.view(NB, Gn, K, self.n)
         self.b_psi0 = psi_b.view(NB, Gn, K)
+        # start observations of every valid candidate (task-fixed): the
+        # critic scores them by lookup at reset
+        valid = ~torch.isnan(self.b_q0[..., 0])
+        self.b_obs0 = torch.zeros((NB, Gn, K, self.obs_dim), device=dev)
+        sel = valid.nonzero()
+        for i in range(0, sel.shape[0], 4096):
+            t_i, g_i, k_i = sel[i:i + 4096, 0], sel[i:i + 4096, 1], sel[i:i + 4096, 2]
+            ex = (self.b_q0[t_i, g_i, k_i], self.b_psi0[t_i, g_i, k_i], t_i, g_i,
+                  torch.zeros((t_i.shape[0], self.act_dim), device=dev))
+            self.b_obs0[t_i, g_i, k_i] = self._obs(explicit=ex)
         self.b_q0_ok = (cnt > 0).view(NB, Gn)
         print(f'[plate3d] start candidates: {float(self.b_q0_ok.float().mean()):.2f} of (task, grasp) '
               f'pairs reachable; tasks with any: {float(self.b_q0_ok.any(1).float().mean()):.2f}')
@@ -418,9 +428,7 @@ class Plate3DEnv:
             sel = valid.nonzero()
             if sel.shape[0] > 0:
                 e, g_i, k_i = sel[:, 0], sel[:, 1], sel[:, 2]
-                ex = (cand_q[e, g_i, k_i], self.b_psi0[task][e, g_i, k_i], task[e], g_i,
-                      torch.zeros((len(e), self.act_dim), device=dev))
-                vals[e, g_i, k_i] = self.value_fn(self._obs(explicit=ex))
+                vals[e, g_i, k_i] = self.value_fn(self.b_obs0[task[e], g_i, k_i])
             flat = vals.view(n, Gn * K)
         else:
             flat = torch.rand((n, Gn * K), generator=self.gen).to(dev)
@@ -511,10 +519,16 @@ class Plate3DEnv:
         ratio_v = v_t.norm(dim=-1) / v_hand.clamp_min(1e-6) * (rho > 0.05).float().unsqueeze(1)
         frac = ((ratio_v - cfg.slide_ratio) / (cfg.slide_full - cfg.slide_ratio)).clamp(0, 1)
         sliding = (frac > 0) & st['act']
-        if bool(sliding.any()):
+        env_sl = sliding.any(1)
+        if bool(env_sl.any()):
+            idx = env_sl.nonzero().squeeze(1)
             sdir = v_t / v_t.norm(dim=-1, keepdim=True).clamp_min(1e-9)
             sdir = sdir * sliding.unsqueeze(-1).float()
-            st = self._settle_chunked(q_new, self.psi, task, grasp, slide_mu=cfg.mu * frac, slide_dir=sdir)
+            st2 = self._settle_chunked(q_new[idx], self.psi[idx], task[idx], grasp[idx],
+                                       slide_mu=(cfg.mu * frac)[idx], slide_dir=sdir[idx])
+            for k, v in st2.items():
+                if torch.is_tensor(v) and v.shape[0] == idx.shape[0]:
+                    st[k][idx] = v
         # deaths
         died_contact = ~st['ok']
         died_tau = ~st['tau_ok']

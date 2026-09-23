@@ -231,23 +231,28 @@ def _rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg, n_up, n_down
     return psi, has, gf.amin(1)
 
 
-def contacts_at(c, R, h, terr, tol=2e-3, k_max=4):
-    """Up to k_max contact points (lowest gaps within tol): points
-    (B,K,3), normals (B,K,3), active (B,K), count (B,)."""
-    gap, pts, nrm, edge = gap_features(c, R, h, terr)
-    # drop duplicate features (same xy): keep the first occurrence
+def lowest_unique(gap, pts, nrm, k_max=4, tol=2e-3):
+    """The k_max lowest DISTINCT features (duplicates in xy dropped)."""
     xy = pts[..., :2]
     same = ((xy.unsqueeze(2) - xy.unsqueeze(1)).abs().amax(-1) < 1e-5)   # (B,F,F)
     F = xy.shape[1]
-    earlier = torch.tril(torch.ones((F, F), dtype=torch.bool, device=c.device), diagonal=-1)
+    earlier = torch.tril(torch.ones((F, F), dtype=torch.bool, device=gap.device), diagonal=-1)
     fin = torch.isfinite(gap)
-    dup = (same & earlier.unsqueeze(0) & fin.unsqueeze(1)).any(-1)   # only valid twins count
+    dup = (same & earlier.unsqueeze(0) & fin.unsqueeze(1)).any(-1)
     gap = torch.where(dup, torch.full_like(gap, float('inf')), gap)
     order = gap.argsort(1)[:, :k_max]
     g_k = gap.gather(1, order)
-    active = g_k <= tol
     idx = order.unsqueeze(-1).expand(-1, -1, 3)
-    return pts.gather(1, idx), nrm.gather(1, idx), active, active.sum(1), g_k
+    active = g_k <= tol
+    return pts.gather(1, idx), nrm.gather(1, idx), active, g_k
+
+
+def contacts_at(c, R, h, terr, tol=2e-3, k_max=4):
+    """Up to k_max contact points (lowest distinct gaps within tol): points
+    (B,K,3), normals (B,K,3), active (B,K), count (B,), gaps (B,K)."""
+    gap, pts, nrm, edge = gap_features(c, R, h, terr)
+    pk, nk, active, g_k = lowest_unique(gap, pts, nrm, k_max, tol)
+    return pk, nk, active, active.sum(1), g_k
 
 
 def _proj_cone(v, n, mu):
@@ -341,3 +346,119 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
     resid = (torch.einsum('bij,bj->bi', E, z) - b)
     r = torch.cat([resid[:, :3] / mg, resid[:, 3:] / (mg * 0.5)], 1).norm(dim=1)   # mg (B,1) or float
     return f, m, cf, r < 0.03, r
+
+
+# ---------------------------------------------------------------------
+# Passive orientation (ball joint at the grasp point): the plate hangs
+# from g and settles to a local minimum of its potential energy under
+# the non-penetration constraint. Projected descent on SO(3): the
+# descent direction (rotate the centre of mass downwards about g) is
+# projected off the active contacts' constraint normals, then a
+# backtracking line search keeps the gap non-negative.
+def _exp_so3(d):
+    th = d.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+    k = d / th
+    K = skew(k)
+    th = th.unsqueeze(-1)
+    I = torch.eye(3, device=d.device).expand_as(K)
+    return I + torch.sin(th) * K + (1 - torch.cos(th)) * (K @ K)
+
+
+def _project_cone(d0, A, act):
+    """Exact projection of d0 (B,3) onto {d : a_i . d >= 0 for active i}
+    with A (B,K,3), act (B,K): enumerate single constraints and pairs
+    (3 variables, so at most 2 independent active constraints matter)."""
+    B, K, _ = A.shape
+    dev = d0.device
+    best = d0.clone()
+    viol0 = ((A * d0.unsqueeze(1)).sum(-1) < -1e-9) & act
+    need = viol0.any(1)
+    best_dist = torch.full((B,), float('inf'), device=dev)
+    best = torch.where(need.unsqueeze(1), torch.zeros_like(d0), d0)
+    best_dist = torch.where(need, d0.norm(dim=1) ** 2, torch.zeros_like(best_dist))
+    An = A / A.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+    cands = []
+    for i in range(K):                          # single constraint i active
+        ai = An[:, i]
+        di = d0 - ((ai * d0).sum(1).clamp(max=0.0)).unsqueeze(1) * ai
+        cands.append((di, act[:, i]))
+    for i in range(K):
+        for j in range(i + 1, K):               # pair (i, j): project onto their intersection line
+            ai, aj = An[:, i], An[:, j]
+            line = torch.cross(ai, aj, dim=1)
+            ln = line.norm(dim=1, keepdim=True)
+            line = line / ln.clamp_min(1e-9)
+            dij = (line * d0).sum(1, keepdim=True) * line
+            cands.append((dij, act[:, i] & act[:, j] & (ln.squeeze(1) > 1e-6)))
+    for dc, ok in cands:
+        feas = ((A * dc.unsqueeze(1)).sum(-1) >= -1e-9) | ~act
+        feas = feas.all(1) & ok
+        dist = (dc - d0).norm(dim=1) ** 2
+        better = need & feas & (dist < best_dist)
+        best = torch.where(better.unsqueeze(1), dc, best)
+        best_dist = torch.where(better, dist, best_dist)
+    return best
+
+
+_DIRS = None
+
+
+def _dirs(dev):
+    global _DIRS
+    if _DIRS is None or _DIRS.device != dev:
+        d = torch.tensor([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)
+                          if (i, j, k) != (0, 0, 0)], dtype=torch.float32, device=dev)
+        _DIRS = d / d.norm(dim=1, keepdim=True)
+    return _DIRS
+
+
+def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_step_deg=0.05, n_rand=38,
+                     step_max_deg=None, **_):
+    step_max_deg = step_deg if step_max_deg is None else step_max_deg
+    """Rotation R (B,3,3) of the plate hanging from g (B,3) with body
+    grasp point g_b (B,3), settled on the terrain from R0: derivative-
+    free pattern search on the rotation vector (26 directions, step
+    halved when no feasible improvement), minimising the centre height
+    under gap >= -tol. Returns R, ok (B,) [contact reached], gap (B,)."""
+    B = g.shape[0]
+    dev = g.device
+    D0 = _dirs(dev)                                          # (26,3) fixed lattice
+    nD = D0.shape[0] + n_rand
+    R = R0.clone()
+    step = torch.full((B,), math.radians(step_deg), device=dev)
+    gL = g.repeat_interleave(nD, 0)
+    gbL = g_b.repeat_interleave(nD, 0) if g_b.dim() == 2 else g_b
+    terrL = terr.repeat_interleave(nD, 0)
+
+    def eval_R(Rc):
+        c = g - (Rc @ (g_b if g_b.dim() == 2 else g_b.expand(B, 3)).unsqueeze(-1)).squeeze(-1)
+        gp, _, _, _ = gap_features(c, Rc, h, terr)
+        return c[:, 2], gp.amin(1)
+
+    z_cur, g_cur = eval_R(R)
+    for it in range(iters):
+        Dr = torch.randn((B, n_rand, 3), device=dev)
+        Dr = Dr / Dr.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+        D = torch.cat([D0.unsqueeze(0).expand(B, -1, -1), Dr], 1)            # (B,nD,3)
+        delta = D * step.view(B, 1, 1)
+        Rc = _exp_so3(delta.reshape(-1, 3)) @ R.repeat_interleave(nD, 0)     # (B*26,3,3)
+        cc = gL - (Rc @ gbL.unsqueeze(-1)).squeeze(-1)
+        gp, _, _, _ = gap_features(cc, Rc, h, terrL)
+        gmin = gp.amin(1).view(B, nD)
+        zc = cc[:, 2].view(B, nD)
+        pen = g_cur < -tol                                                   # currently penetrating: climb out
+        score = torch.where(pen.unsqueeze(1), -gmin, zc)
+        feas = torch.where(pen.unsqueeze(1), gmin > g_cur.unsqueeze(1), gmin >= -tol)
+        score = torch.where(feas, score, torch.full_like(score, float('inf')))
+        best = score.argmin(1)
+        best_score = score.gather(1, best.unsqueeze(1)).squeeze(1)
+        cur_score = torch.where(pen, -g_cur, z_cur)
+        improve = best_score < cur_score - 1e-7
+        Rb = Rc.view(B, nD, 3, 3)[torch.arange(B, device=dev), best]
+        R = torch.where(improve.view(B, 1, 1), Rb, R)
+        z_cur = torch.where(improve, zc.gather(1, best.unsqueeze(1)).squeeze(1), z_cur)
+        g_cur = torch.where(improve, gmin.gather(1, best.unsqueeze(1)).squeeze(1), g_cur)
+        step = torch.where(improve, torch.minimum(step * 1.5, torch.full_like(step, math.radians(step_max_deg))),
+                           step * 0.5).clamp_min(math.radians(min_step_deg))
+    z_cur, g_cur = eval_R(R)
+    return R, g_cur <= 2e-3, g_cur

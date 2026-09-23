@@ -447,6 +447,23 @@ class Plate3DEnv:
         self.cnrm[rows] = st['nrm']
         self.cact[rows] = st['act']
 
+    def force_candidate(self, forced):
+        """Restart every env from candidate index forced (grasp*K + branch)
+        of its task, where that candidate exists."""
+        K = self.cfg.k_branch
+        g, k = forced // K, forced % K
+        q0 = self.b_q0[self.task, g, k]
+        ok = ~torch.isnan(q0[:, 0])
+        rows = ok.nonzero().squeeze(1)
+        if rows.numel() == 0:
+            return ok
+        self.q[rows] = q0[rows]
+        self.grasp[rows] = g[rows]
+        st = self._settle(self.q[rows], self.b_psi0[self.task[rows], g[rows], k[rows]],
+                          self.task[rows], self.grasp[rows])
+        self._store(rows, st)
+        return ok
+
     # ------------------------------------------------------------ step
     def _success(self, R, nc, c):
         cfg = self.cfg

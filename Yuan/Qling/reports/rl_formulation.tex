@@ -1,0 +1,128 @@
+\section{Learning on the Contact Manifold}
+\label{sec:rl}
+
+Section~\ref{sec:problem} fixes what a motion may be; this section fixes
+what the policy sees, what it outputs, and how it is trained and
+deployed. The design is deliberately plain: a feed-forward policy, an
+on-policy learner, and no reward term that names a behaviour. Every
+qualitative choice the object makes---sliding, pivoting, when to slow
+down---has to come from the constraint set and the return.
+
+\subsection{Observation}
+\label{sec:obs}
+
+The observation $o_t\in\mathbb{R}^{47}$ concatenates five groups, each
+normalised to order one.
+\begin{itemize}
+  \item \emph{Arm state}: the joint positions $\bar q\in[-1,1]^n$ scaled
+  by their limits, their squares $\bar q^{2}$ (which make the distance to
+  a limit linear in the input), and the smallest limit margin
+  $\min_j(1-|\bar q_j|)$.
+  \item \emph{Load}: the joint torque ratios $|\tau_j|/\bar\tau_j$ of
+  \eqref{eq:torque} at the current resting pose, clipped at $2$ and set to
+  $2$ when no admissible hand force exists, and the resting hand force
+  $f_h^{*}/mg$ in the plane. These two entries carry the physics of the
+  moment: they tell the policy how close the arm is to its budget and how
+  much of the weight the hand is holding, before it commits to a motion.
+  \item \emph{Object on the manifold}: the position $y$ relative to the far
+  edge, $(\sin\phi,\cos\phi)$, the height $Z$ relative to the lower level,
+  a flag for two-point support, the positions of the two contact points
+  relative to the object centre, and the horizontal components of their
+  normals.
+  \item \emph{Terrain ahead}: the terrain height $h(y+\Delta_k)-Z$ at seven
+  offsets $\Delta_k\in\{-0.10,0,0.05,0.10,0.15,0.20,0.30\}$\,m along the
+  plane, so that an edge or a drop is visible before the object reaches
+  it.
+  \item \emph{Task parameters and context}: mass $m$, budget $\beta$, the
+  drop beyond the far edge, the object half-length, the index of the
+  grasp in use, the normalised distance to the goal along the task
+  coordinate, and the mean of the previous action.
+\end{itemize}
+Nothing in $o_t$ is a contact mode label. Whether the object is pivoting
+or sliding is not told to the policy; it is implied by the contact points,
+the hand force and the torque ratios, all of which are functions of the
+state.
+
+\subsection{Action}
+\label{sec:act}
+
+The action $a_t=(u_t,\rho_t)\in[-1,1]^{n+1}$ is a joint-space direction
+$u_t$ and a throttle $\rho_t$ mapped to $[0,1]$. It is executed through
+\eqref{eq:project}: the direction is projected onto the null space of the
+constraint rows \eqref{eq:rows}, normalised, scaled by the throttle and by
+the per-joint velocity and torque-margin budget, integrated for
+$\Delta t=50$\,ms, and the object pose is re-projected onto
+$\mathcal{M}$. The proposed motion is first tested against the statics
+\eqref{eq:minforce}--\eqref{eq:torque} with the friction ratio of each
+contact fixed by the sticking/sliding rule of \eqref{eq:cone}; if the
+test fails the episode terminates. The policy thus commands velocities in
+the arm's own coordinates, and the two object degrees of freedom on
+$\mathcal{M}$ (advance along the plane, tilt) together with the arm's
+self-motion are what survive the projection. An episode lasts at most
+$400$ steps ($20$\,s).
+
+\subsection{Training and inference}
+\label{sec:train}
+
+\paragraph{Reward.}
+The per-step reward is the progress of the task coordinate,
+$r_t = w_p\,(\,|\phi_{t+1}|-|\phi_t|\,)/\pi$ for the flip, plus a terminal
+bonus $w_s$ when the object reaches $\mathcal{G}$ and comes to rest
+($w_p{:}w_s = 4{:}1$). Termination by an inadmissible motion carries no
+explicit penalty; its cost is the forfeited return. Once the goal is
+reached the episode is frozen---no motion, no reward, no termination---
+until truncation, so that the final state of every episode is
+well-defined and success is a single bit.
+
+\paragraph{Task bank and start candidates.}
+Before training, $16{,}384$ tasks are drawn from the family $\nu$ (mass,
+torque budget, and, for the wide family, table height, pivot-line and
+lateral offsets). For each task and each grasp $g\in\mathcal{G}$, a
+random-restart inverse-kinematics solver returns up to $k$ distinct joint
+configurations for the hand pose at the initial resting pose (distinct by
+at least $0.15$\,rad in some joint), filtered for clearance from the
+terrain; these form the candidate set $\{(g,k)\}$ of the task. The same
+solver seeds \emph{exploring starts}: for each task, eight random
+holdable states $(y,\phi,g)$ on $\mathcal{M}$ with $\phi$ in the second
+half of the flip, admissible under \eqref{eq:minforce}--\eqref{eq:torque}.
+At every reset the episode starts from such a mid-manifold state with
+probability $0.6$ and from the true initial pose otherwise. Exploring
+starts put terminal reward within reach from the first update; they do
+not change the objective, since evaluation always starts from the true
+initial pose.
+
+\paragraph{Learner.}
+The policy and value functions are multi-layer perceptrons with two
+hidden layers of $512$ units on the observation of \S\ref{sec:obs}; the
+policy is a tanh-squashed Gaussian with a state-independent log standard
+deviation. We train with PPO~\cite{schulman2017ppo} on $8{,}192$
+environments simulated in parallel on one GPU (the manifold, statics and
+projection of \S\ref{sec:problem} are all batched tensor operations):
+rollouts of $32$ steps, $32$ minibatches, $10$ epochs per update, clip
+$0.2$, $\gamma=0.99$, $\lambda=0.95$, entropy coefficient $0.02$, learning
+rate $3\times10^{-4}$ annealed to zero over $1.5\times10^{8}$ environment
+steps (about two hours). The candidate selector of the next paragraph is
+active during training as well, so the value head is trained on the
+candidates it will later rank.
+
+\paragraph{Candidate selection at reset (critic in the loop).}
+An episode does not start from an arbitrary candidate. All valid
+candidates $(g,k)$ of the task are placed in the initial pose, their
+observations are formed in one batch, and the value head $V(o)$ scores
+them; the episode starts from the arg-max. The selector is therefore
+free: it reuses the critic that PPO trains anyway, and it is exactly the
+mechanism deployed at inference. With $k=2$ branches and seven grasp
+positions a task has at most $14$ candidates; \S\ref{sec:candidates}
+studies denser sets.
+
+\paragraph{Inference.}
+At test time the policy is run with its mean action, the candidate is
+chosen by the value head as above, and the episode is executed once. We
+report the fraction of held-out tasks completed in this single attempt
+(one-shot success), together with two references on the same tasks: the
+success when the candidate is drawn at random (what the selector adds)
+and the success when every candidate is tried and any completion counts
+(the ceiling of the candidate set under this policy). Held-out tasks are
+drawn with a seed never used in training; every number in the paper is
+the mean over $2{,}048$ such tasks and two repeats, the run-to-run spread
+of the evaluator being about two percentage points.

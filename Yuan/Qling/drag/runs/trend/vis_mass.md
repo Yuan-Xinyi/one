@@ -1,7 +1,7 @@
-| mass | success | median duration (s) | slowest phase at (deg, median) | rate there (deg/s) | median grasp distance from pivot (m) | median peak torque ratio | median max F/mg | median pivot slide (m) |
+| mass | success | median duration (s) | slowest phase at (deg, median) | rate there (deg/s) | median grasp distance from pivot (m) | median peak torque ratio | median max F/mg | median pivot excursion (m) |
 |---|---|---|---|---|---|---|---|---|
-| 2.5 | 1.000 | 1.45 | 54 | 94 | 0.53 | 0.47 | 0.76 | 0.210 |
-| 4 | 1.000 | 1.50 | 58 | 93 | 0.62 | 0.68 | 0.66 | 0.213 |
-| 6 | 0.926 | 1.60 | 59 | 69 | 0.62 | 0.81 | 0.66 | 0.224 |
-| 8 | 0.535 | 2.20 | 59 | 28 | 0.62 | 0.92 | 0.66 | 0.291 |
-| 10 | 0.043 | 2.65 | 79 | 22 | 0.53 | 0.94 | 0.76 | 0.750 |
+| 2.5 | 0.996 | 1.45 | 86 | 98 | 0.53 | 0.50 | 0.76 | 0.200 |
+| 4 | 0.992 | 1.45 | 58 | 95 | 0.62 | 0.66 | 0.66 | 0.199 |
+| 6 | 0.953 | 1.65 | 59 | 63 | 0.62 | 0.82 | 0.66 | 0.144 |
+| 8 | 0.445 | 2.05 | 80 | 33 | 0.53 | 0.90 | 0.76 | 0.125 |
+| 10 | 0.055 | 2.70 | 53 | 31 | 0.53 | 0.93 | 0.76 | 0.293 |

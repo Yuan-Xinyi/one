@@ -75,10 +75,12 @@ def profiles(env, traj, succ, t_succ):
         out['slow_at'].append(a[j]); out['slow_rate'].append(float(r[j]))
         # pivot edge is at +HL in the object frame: distance from it
         out['gdist'].append(float(HL[i] - sg[i]))
-        # travel of the pivot contact while the plate rests on one line
-        one = (N_all[:n, i] == 1) & (N_all[1:n + 1, i] == 1)
-        dc = np.abs(np.diff(C_all[:n + 1, i]))
-        out['slide'].append(float(dc[one].sum()) if one.any() else 0.0)
+        # excursion of the pivot corner (max - min of its position); a
+        # summed |increment| would accumulate contact-point jitter over
+        # long slow episodes
+        piv = traj[:n + 1, i, 7].cpu().numpy() + HL[i] * np.cos(np.radians(a)) \
+            - env.cfg.bar_hz * np.sin(np.radians(a))
+        out['slide'].append(float(piv.max() - piv.min()))
     return {k: np.array(v) for k, v in out.items()}
 
 
@@ -105,7 +107,7 @@ def main():
     unit = {'mass': 'kg', 'mu': '', 'tau': ''}.get(axis, '')
     fig, axs = plt.subplots(1, 4, figsize=(18, 4))
     x = 0.5 * (BINS[1:] + BINS[:-1])
-    lines = [f'| {axis} | success | median duration (s) | slowest phase at (deg, median) | rate there (deg/s) | median grasp distance from pivot (m) | median peak torque ratio | median max F/mg | median pivot slide (m) |',
+    lines = [f'| {axis} | success | median duration (s) | slowest phase at (deg, median) | rate there (deg/s) | median grasp distance from pivot (m) | median peak torque ratio | median max F/mg | median pivot excursion (m) |',
              '|---|---|---|---|---|---|---|---|---|']
     bars = []
     for m in values:
@@ -152,7 +154,7 @@ def main():
         med = np.array([b[1] for b in bars]); lo = np.array([b[2] for b in bars]); hi = np.array([b[3] for b in bars])
         axs[3].bar(xs, med, yerr=[med - lo, hi - med], capsize=4, color='tab:gray')
         axs[3].set_xticks(xs); axs[3].set_xticklabels([b[0] for b in bars])
-        axs[3].set_xlabel(f'{axis} {unit}'.strip()); axs[3].set_ylabel('pivot contact slide per episode (m), median + IQR')
+        axs[3].set_xlabel(f'{axis} {unit}'.strip()); axs[3].set_ylabel('pivot corner excursion per episode (m), median + IQR')
         axs[3].grid(alpha=0.3, axis='y')
     axs[0].legend(fontsize=8)
     fig.suptitle(f'Task 1 flip, successful held-out episodes: behaviour vs {axis}')

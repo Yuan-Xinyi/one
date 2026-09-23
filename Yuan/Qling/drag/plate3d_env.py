@@ -62,7 +62,8 @@ class Plate3DConfig:
     # hand / contact model
     edge_pad: float = 0.015          # pinch depth from the edge
     grasp_d: tuple = (0.29, 0.37, 0.45, 0.53, 0.61, 0.70, 0.78)  # grasp distance from the pivot edge
-    M_max: float = 2.0               # hand moment cap (N m), 0 = pure force
+    M_max: float = 2.0               # hand moment cap (N m), 0 = pure force; with M_yaw >= 0: roll cap (about the plate's long axis)
+    M_yaw: float = -1.0              # >= 0: separate cap about the plate normal (pad friction); the cap is then a box in the plate frame
     hinge_free: bool = True          # no hand moment about the pinch line
     passive: str = 'ball'            # ball: whole orientation passive (moment-free hand) | hinge: pinch-line only
     rest_iters: int = 8              # rest-search iterations per step (ball, warm start)
@@ -280,6 +281,10 @@ class Plate3DEnv:
                 q0 = torch.where(bad.unsqueeze(1), torch.nan_to_num(self.b_q0[task, :, 0][:, 0]), q0)
                 q = (q0 + 0.35 * torch.randn((B, self.n), generator=gen).to(dev)).clamp(self.lo, self.hi)
             psi0 = (u[:, self.n + 1] * 2 - 1) * math.pi
+            if Rr_init is not None and cfg.passive != 'ball':
+                # hinge mode: start the hinge sweep from the angle that reproduces the sampled plate pose
+                _, R_hq, _, _ = self._fk(q)
+                psi0 = self._psi_for(R_hq, Rr_init)
             ok = self._clearance_ok(q) & okik
             if Rr_init is None:
                 ax = torch.randn((B, 3), generator=gen).to(dev); ax = ax / ax.norm(dim=1, keepdim=True)
@@ -412,8 +417,9 @@ class Plate3DEnv:
             c, R = P3.plate_pose(p_h, R_h, psi, self.R_gb, gb)
         pts, nrm, act, nc, gk = P3.contacts_at(c, R, self.h, terr, tol=cfg.contact_tol)
         ahat = R_h[:, :, 1]
+        M_cap = (cfg.M_max, cfg.M_yaw) if cfg.M_yaw >= 0 else cfg.M_max
         f, m, cf, feas, resid = P3.hand_wrench(p_h, ahat, c, mass, pts, nrm, act, cfg.mu,
-                                               cfg.M_max, slide_dir=slide_dir,
+                                               M_cap, slide_dir=slide_dir, bhat=R[:, :, 1],
                                                slide_mu=slide_mu, hinge_free=cfg.hinge_free)
         W6 = torch.cat([f + torch.tensor([0, 0, cfg.grip_mass * G], device=self.device), m], 1)
         tau = (J.transpose(-1, -2) @ W6.unsqueeze(-1)).squeeze(-1)

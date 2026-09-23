@@ -1,0 +1,58 @@
+# Task 1 (tatami flip) in 3-D, hinge model with a physically justified
+# gripper moment: the plate follows the wrist except about the pinch line
+# (free hinge); the hand moment is capped as a box in the plate frame,
+# M_max = 4 N m about the plate's long axis (pad pressure shift F_g*w/2 plus
+# the friction couple mu*F_g*t through the 3 cm thickness, F_g ~ 150 N,
+# w ~ 3 cm) and M_yaw = 1.5 N m about the plate normal (pad friction only).
+# Layout identical to config_task1_flip3d.yaml (fixed base, table at
+# (0, 1.07), tatami across the table, pivot long edge at x = 0).
+# Existence of a quasi-static flip path at this cap: drag/runs/search3d.
+env:
+  device: cuda
+  kind: plate3d
+  n_envs: 8192
+  seed: 0
+  n_bank: 8192
+  k_branch: 2
+  ik_restarts: 40
+  mass_lo: 2.2
+  mass_hi: 2.8
+  tau_lo: 0.6
+  tau_hi: 0.9
+  passive: hinge
+  M_max: 4.0
+  M_yaw: 1.5
+  hinge_free: true
+  mu: 0.3
+  clearance: 0.06
+  start_mode: mixed
+  p_mid: 0.6
+  n_mid: 8
+  mid_theta_lo_deg: 3.0
+  mid_theta_hi_deg: 178.0
+ppo:
+  anneal_lr: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.02
+  gae_lambda: 0.95
+  gamma: 0.99
+  hidden_dim: 512
+  init_log_std: -0.5
+  learning_rate: 0.0003
+  max_grad_norm: 0.5
+  n_minibatches: 32
+  n_steps: 32
+  norm_adv: true
+  normalize_returns: true
+  squashed_entropy: true
+  target_kl: 0.02
+  torch_seed: 0
+  total_timesteps: 100000000
+  update_epochs: 10
+  vf_coef: 0.5
+train:
+  ckpt_every_n_updates: 10
+  eval_every: 2000000
+  eval_n_envs: 128
+  eval_seed: 42

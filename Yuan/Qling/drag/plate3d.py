@@ -275,7 +275,7 @@ def _proj_ray(v, d):
 
 
 def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
-                slide_mu=None, iters=40, rho=1.0, w_m=1.0, eps_c=1e-3, hinge_free=True):
+                slide_mu=None, iters=40, rho=1.0, w_m=1.0, eps_c=1e-3, hinge_free=True, bhat=None):
     """Minimum-norm hand wrench (force f, moment m with m.ahat = 0 and
     |m| <= M_max) balancing the plate's weight with the contacts.
 
@@ -328,10 +328,21 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
         # projections
         zf = w[:, :3]
         zm = w[:, 3:6]
-        if hinge_free:
-            zm = zm - (zm * ahat).sum(1, keepdim=True) * ahat
-        nm = zm.norm(dim=1, keepdim=True)
-        zm = torch.where(nm > M_max, zm * (M_max / nm.clamp_min(1e-12)), zm)
+        if bhat is not None and isinstance(M_max, (tuple, list)):
+            # anisotropic cap in the plate frame: |m.bhat| <= M_max[0] (roll about
+            # the plate's long axis: pad pressure shift + friction couple through
+            # the thickness), |m.nhat| <= M_max[1] (yaw about the plate normal:
+            # pad friction only); the hinge component (about ahat) is free/zero
+            nhat = torch.cross(ahat, bhat, dim=1)
+            mb = (zm * bhat).sum(1, keepdim=True).clamp(-M_max[0], M_max[0])
+            mn = (zm * nhat).sum(1, keepdim=True).clamp(-M_max[1], M_max[1])
+            ma = torch.zeros_like(mb) if hinge_free else (zm * ahat).sum(1, keepdim=True)
+            zm = mb * bhat + mn * nhat + ma * ahat
+        else:
+            if hinge_free:
+                zm = zm - (zm * ahat).sum(1, keepdim=True) * ahat
+            nm = zm.norm(dim=1, keepdim=True)
+            zm = torch.where(nm > M_max, zm * (M_max / nm.clamp_min(1e-12)), zm)
         zc = w[:, 6:].view(B, K, 3)
         pc = _proj_cone(zc, nrms, mu)
         if sliding is not None:
@@ -413,39 +424,110 @@ def _dirs(dev):
 
 
 def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_step_deg=0.05, n_rand=38,
-                     step_max_deg=None, **_):
+                     step_max_deg=None, fric=None, **_):
     step_max_deg = step_deg if step_max_deg is None else step_max_deg
     """Rotation R (B,3,3) of the plate hanging from g (B,3) with body
     grasp point g_b (B,3), settled on the terrain from R0: derivative-
     free pattern search on the rotation vector (26 directions, step
     halved when no feasible improvement), minimising the centre height
-    under gap >= -tol. Returns R, ok (B,) [contact reached], gap (B,)."""
+    under gap >= -tol. Returns R, ok (B,) [contact reached], gap (B,).
+
+    fric = (pb, Nf, p_prev, n_prev, mu) adds Coulomb dissipation to the
+    objective (incremental potential): pb (B,K,3) body coordinates of the
+    contact points of the previous step, Nf (B,K) their normal forces in
+    units of the weight (0 = absent), p_prev (B,K,3) their world position,
+    n_prev (B,K,3) their normals, mu the friction coefficient.  A candidate
+    pose pays mu*Nf*|tangential displacement of the material point| (in
+    metres of centre height), so a loaded contact sticks unless sliding
+    lowers the centre by more than the friction work -- the plate can then
+    roll about a sticking point instead of always sliding to the
+    frictionless minimum."""
     B = g.shape[0]
     dev = g.device
     D0 = _dirs(dev)                                          # (26,3) fixed lattice
-    nD = D0.shape[0] + n_rand
+    nD = D0.shape[0] + n_rand + 6
     R = R0.clone()
     step = torch.full((B,), math.radians(step_deg), device=dev)
     gL = g.repeat_interleave(nD, 0)
     gbL = g_b.repeat_interleave(nD, 0) if g_b.dim() == 2 else g_b
     terrL = terr.repeat_interleave(nD, 0)
+    ez = torch.zeros((B, 3), device=dev); ez[:, 2] = 1.0
+    if fric is not None:
+        pb, Nf, p_prev, n_prev, mu = fric
+        wf = (Nf * mu).clamp_min(0.0)                          # (B,K) friction weight per contact
+
+    def fric_cost(c, Rc, rep):
+        if fric is None:
+            return torch.zeros(c.shape[0], device=dev)
+        pbr = pb.repeat_interleave(rep, 0) if rep > 1 else pb
+        ppr = p_prev.repeat_interleave(rep, 0) if rep > 1 else p_prev
+        nnr = n_prev.repeat_interleave(rep, 0) if rep > 1 else n_prev
+        wfr = wf.repeat_interleave(rep, 0) if rep > 1 else wf
+        pn = c.unsqueeze(1) + torch.einsum('bij,bkj->bki', Rc, pbr)
+        d = pn - ppr
+        d = d - (d * nnr).sum(-1, keepdim=True) * nnr
+        return (wfr * d.norm(dim=-1)).sum(1)
 
     def eval_R(Rc):
         c = g - (Rc @ (g_b if g_b.dim() == 2 else g_b.expand(B, 3)).unsqueeze(-1)).squeeze(-1)
-        gp, _, _, _ = gap_features(c, Rc, h, terr)
-        return c[:, 2], gp.amin(1)
+        gp, pts, _, _ = gap_features(c, Rc, h, terr)
+        gmin, order = gp.topk(2, dim=1, largest=False)
+        p2 = pts.gather(1, order.unsqueeze(-1).expand(-1, -1, 3))            # (B,2,3) two lowest features
+        return c[:, 2] + fric_cost(c, Rc, 1), gmin[:, 0], p2
 
-    z_cur, g_cur = eval_R(R)
+    def contact_dirs(p2):
+        """Rotations that keep a resting feature fixed (about the axis g->p_i)
+        and the one that keeps both lowest features at their height: the
+        boundary directions of the feasible cone, which the fixed lattice
+        misses (a single-contact plate must be able to roll on that point)."""
+        r = p2 - g.unsqueeze(1)                                              # (B,2,3)
+        r = r / r.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+        w = torch.cross(torch.cross(r[:, 0], ez, dim=-1), torch.cross(r[:, 1], ez, dim=-1), dim=-1)
+        w = w / w.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+        Dc = torch.stack([r[:, 0], -r[:, 0], r[:, 1], -r[:, 1], w, -w], 1)   # (B,6,3)
+        return Dc
+
+    z_cur, g_cur, p2 = eval_R(R)
+    # stage 0: a plate hanging free of the terrain (gap > tol) drops along the
+    # steepest-descent rotation until it touches (ladder + bisection), so the
+    # pattern search always starts from contact
+    need = g_cur > tol
+    if need.any():
+        c = g - (R @ (g_b if g_b.dim() == 2 else g_b.expand(B, 3)).unsqueeze(-1)).squeeze(-1)
+        w = -torch.cross(c - g, ez, dim=-1)
+        w = w / w.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+        lo = torch.zeros(B, device=dev)
+        hi = torch.full((B,), math.radians(max(step_deg, 1.0)), device=dev)
+
+        def gap_at(alpha):
+            Ra = _exp_so3((alpha.unsqueeze(1) * w)) @ R
+            _, ga, _ = eval_R(Ra)
+            return ga
+
+        for _ in range(6):                        # ladder: grow until contact
+            ga = gap_at(hi)
+            grow = need & (ga > tol) & (hi < math.radians(45.0))
+            lo = torch.where(grow, hi, lo)
+            hi = torch.where(grow, hi * 2, hi)
+        for _ in range(10):                       # bisection: largest feasible angle
+            mid = (lo + hi) / 2
+            ga = gap_at(mid)
+            ok_mid = ga >= -tol
+            lo = torch.where(ok_mid, mid, lo)
+            hi = torch.where(ok_mid, hi, mid)
+        Rd = _exp_so3((lo.unsqueeze(1) * w)) @ R
+        R = torch.where(need.view(B, 1, 1), Rd, R)
+        z_cur, g_cur, p2 = eval_R(R)
     for it in range(iters):
         Dr = torch.randn((B, n_rand, 3), device=dev)
         Dr = Dr / Dr.norm(dim=-1, keepdim=True).clamp_min(1e-9)
-        D = torch.cat([D0.unsqueeze(0).expand(B, -1, -1), Dr], 1)            # (B,nD,3)
+        D = torch.cat([D0.unsqueeze(0).expand(B, -1, -1), Dr, contact_dirs(p2)], 1)   # (B,nD,3)
         delta = D * step.view(B, 1, 1)
         Rc = _exp_so3(delta.reshape(-1, 3)) @ R.repeat_interleave(nD, 0)     # (B*26,3,3)
         cc = gL - (Rc @ gbL.unsqueeze(-1)).squeeze(-1)
         gp, _, _, _ = gap_features(cc, Rc, h, terrL)
         gmin = gp.amin(1).view(B, nD)
-        zc = cc[:, 2].view(B, nD)
+        zc = (cc[:, 2] + fric_cost(cc, Rc, nD)).view(B, nD)
         pen = g_cur < -tol                                                   # currently penetrating: climb out
         score = torch.where(pen.unsqueeze(1), -gmin, zc)
         feas = torch.where(pen.unsqueeze(1), gmin > g_cur.unsqueeze(1), gmin >= -tol)
@@ -460,5 +542,7 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
         g_cur = torch.where(improve, gmin.gather(1, best.unsqueeze(1)).squeeze(1), g_cur)
         step = torch.where(improve, torch.minimum(step * 1.5, torch.full_like(step, math.radians(step_max_deg))),
                            step * 0.5).clamp_min(math.radians(min_step_deg))
-    z_cur, g_cur = eval_R(R)
+        if improve.any():
+            _, _, p2 = eval_R(R)
+    z_cur, g_cur, _ = eval_R(R)
     return R, g_cur <= 2e-3, g_cur

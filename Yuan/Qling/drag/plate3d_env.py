@@ -237,7 +237,7 @@ class Plate3DEnv:
         print(f'[plate3d] start candidates: {float(self.b_q0_ok.float().mean()):.2f} of (task, grasp) '
               f'pairs reachable; tasks with any: {float(self.b_q0_ok.any(1).float().mean()):.2f}')
 
-    def _seed_mid_states(self, rounds=40):
+    def _seed_mid_states(self, rounds=48):
         """Exploring starts: random joint configurations whose plate,
         settled by the hinge, rests on the terrain in the flip corridor
         (centre over the table, tilt in range) and is holdable within
@@ -257,7 +257,21 @@ class Plate3DEnv:
             task = torch.arange(NB, device=dev).repeat_interleave(M)
             u = torch.rand((B, self.n + 2), generator=gen).to(dev)
             grasp = (u[:, self.n] * self.n_g).long().clamp(0, self.n_g - 1)
-            if r % 2 == 0:      # global random configurations
+            Rr_init = None
+            okik = torch.ones(B, dtype=torch.bool, device=dev)
+            if r % 3 == 0:      # plate on the flip arc (random flip angle, random twist about its across-axis), hand attached, IK
+                th = lo_t + (hi_t - lo_t) * torch.rand((B,), generator=gen).to(dev)
+                tw = (torch.rand((B,), generator=gen).to(dev) * 2 - 1) * math.radians(40.0)
+                Ry = P3.rot_y(th)
+                Rx = P3._exp_so3(torch.stack([tw, torch.zeros_like(tw), torch.zeros_like(tw)], 1))
+                Rp = Ry @ Rx
+                pivot = torch.tensor([cfg.pivot_x, cfg.plate_y0, cfg.table_z], device=dev)
+                c = pivot + (Ry @ torch.tensor([-cfg.a, 0.0, cfg.c], device=dev)).squeeze(-1)
+                p_d, R_d = self._hand_pose_at(c, Rp, grasp)
+                q, okik, _ = self._ik(p_d, R_d, iters=60)
+                q = torch.nan_to_num(q, nan=0.0)
+                Rr_init = Rp
+            elif r % 3 == 1:    # global random configurations
                 q = self.lo + (self.hi - self.lo) * u[:, :self.n]
             else:               # perturbations of a valid flat-start candidate of the task
                 kb = (torch.rand((B,), generator=gen).to(dev) * cfg.k_branch).long()
@@ -266,15 +280,18 @@ class Plate3DEnv:
                 q0 = torch.where(bad.unsqueeze(1), torch.nan_to_num(self.b_q0[task, :, 0][:, 0]), q0)
                 q = (q0 + 0.35 * torch.randn((B, self.n), generator=gen).to(dev)).clamp(self.lo, self.hi)
             psi0 = (u[:, self.n + 1] * 2 - 1) * math.pi
-            ok = self._clearance_ok(q)
-            ax = torch.randn((B, 3), generator=gen).to(dev); ax = ax / ax.norm(dim=1, keepdim=True)
-            ang = torch.rand((B,), generator=gen).to(dev) * math.pi
-            Rr = P3._exp_so3(ax * ang.unsqueeze(1))
+            ok = self._clearance_ok(q) & okik
+            if Rr_init is None:
+                ax = torch.randn((B, 3), generator=gen).to(dev); ax = ax / ax.norm(dim=1, keepdim=True)
+                ang = torch.rand((B,), generator=gen).to(dev) * math.pi
+                Rr = P3._exp_so3(ax * ang.unsqueeze(1))
+            else:
+                Rr = Rr_init
             st = self._settle_chunked(q, psi0, task, grasp, R_prev=Rr, seed=True)
             q = st['q']
             ok = ok & self._clearance_ok(q)
             c, R = st['c'], st['R']
-            theta = torch.acos(R[:, 2, 2].clamp(-1, 1))
+            theta = self._flip_angle(R)
             over = ((c[:, 0] > cfg.tx_lo - 0.3) & (c[:, 0] < cfg.tx_hi + 0.3)
                     & (c[:, 1] > cfg.ty_lo - 0.5) & (c[:, 1] < cfg.ty_hi + 0.5))
             good = ok & st['ok'] & st['feas'] & st['tau_ok'] & over & (theta > lo_t) & (theta < hi_t)

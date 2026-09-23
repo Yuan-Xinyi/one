@@ -23,7 +23,7 @@ env:
   start_mode: mixed
   p_mid: 0.6
   n_mid: 8
-  mid_theta_lo_deg: 15.0
+  mid_theta_lo_deg: 3.0
   mid_theta_hi_deg: 178.0
 ppo:
   anneal_lr: true

@@ -184,7 +184,8 @@ def rest_hinge(p_h, R_h, psi0, R_gb, g_b, h, terr, mass, step_deg=2.0,
     L = psis.shape[1]
     ph = p_h.unsqueeze(1).expand(B, L, 3).reshape(-1, 3)
     Rh = R_h.unsqueeze(1).expand(B, L, 3, 3).reshape(-1, 3, 3)
-    cL, RL = plate_pose(ph, Rh, psis.reshape(-1), R_gb, g_b)
+    gL = g_b.repeat_interleave(L, 0) if g_b.dim() == 2 else g_b
+    cL, RL = plate_pose(ph, Rh, psis.reshape(-1), R_gb, gL)
     gap, _, _, _ = gap_features(cL, RL, h, terr.repeat_interleave(L, 0))
     Gm = gap.amin(1).view(B, L)                             # (B,L)
     pos = Gm >= -tol
@@ -249,7 +250,7 @@ def _proj_ray(v, d):
 
 
 def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
-                iters=40, rho=1.0, w_m=1.0, eps_c=1e-3):
+                slide_mu=None, iters=60, rho=1.0, w_m=1.0, eps_c=1e-3, hinge_free=True):
     """Minimum-norm hand wrench (force f, moment m with m.ahat = 0 and
     |m| <= M_max) balancing the plate's weight with the contacts.
 
@@ -262,7 +263,9 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
     B, K, _ = pts.shape
     dev = g.device
     mg = mass * G
-    W = torch.zeros((B, 3), device=dev); W[:, 2] = -mg
+    if torch.is_tensor(mg):
+        mg = mg.view(B, 1)
+    W = torch.zeros((B, 3), device=dev); W[:, 2:3] = -mg if torch.is_tensor(mg) else torch.full((B, 1), -mg, device=dev)
     nx = 6 + 3 * K
     # equality rows E x = b, x = [f, m, c_1..c_K]
     E = torch.zeros((B, 6, nx), device=dev)
@@ -286,7 +289,8 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
     sliding = None
     if slide_dir is not None:
         sliding = slide_dir.norm(dim=-1) > 0.5
-        d_ray = nrms - mu * slide_dir
+        mu_k = mu if slide_mu is None else slide_mu.unsqueeze(-1)
+        d_ray = nrms - mu_k * slide_dir
         d_ray = d_ray / d_ray.norm(dim=-1, keepdim=True).clamp_min(1e-9)
     z = torch.zeros((B, nx), device=dev)
     u = torch.zeros((B, nx), device=dev)
@@ -299,7 +303,8 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
         # projections
         zf = w[:, :3]
         zm = w[:, 3:6]
-        zm = zm - (zm * ahat).sum(1, keepdim=True) * ahat
+        if hinge_free:
+            zm = zm - (zm * ahat).sum(1, keepdim=True) * ahat
         nm = zm.norm(dim=1, keepdim=True)
         zm = torch.where(nm > M_max, zm * (M_max / nm.clamp_min(1e-12)), zm)
         zc = w[:, 6:].view(B, K, 3)
@@ -314,5 +319,5 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
     m = z[:, 3:6]
     cf = z[:, 6:].view(B, K, 3)
     resid = (torch.einsum('bij,bj->bi', E, z) - b)
-    r = torch.cat([resid[:, :3] / mg, resid[:, 3:] / (mg * 0.5)], 1).norm(dim=1)
+    r = torch.cat([resid[:, :3] / mg, resid[:, 3:] / (mg * 0.5)], 1).norm(dim=1)   # mg (B,1) or float
     return f, m, cf, r < 0.03, r

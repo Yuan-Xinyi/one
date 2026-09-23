@@ -435,7 +435,7 @@ class Plate3DEnv:
         rel_c = rel_c / self.h.view(1, 1, 3).clamp_min(0.05)
         rel_c = rel_c * act.unsqueeze(-1).float()
         nrm_z = nrm[..., 2] * act.float()
-        theta = torch.acos(nz[:, 2].clamp(-1, 1))
+        theta = self._flip_angle(pR)
         return torch.cat([
             q_bar, q_bar * q_bar,                                    # 14
             ratio,                                                   # 7
@@ -447,8 +447,8 @@ class Plate3DEnv:
             act.float().sum(1, keepdim=True) / 4,                    # 1
             rel_c.reshape(B, 12),                                    # 12
             nrm_z,                                                   # 4
-            (theta / math.pi).unsqueeze(1),                          # 1
-            (1 - theta / math.pi).unsqueeze(1),                      # 1 (remaining)
+            (theta / math.pi).unsqueeze(1),                          # 1 flip angle
+            (torch.acos(nz[:, 2].clamp(-1, 1)) / math.pi).unsqueeze(1),  # 1 normal angle (twist+flip)
             ((mass - 6.0) / 6.0).unsqueeze(1), self.b_meta[task, TAU:TAU + 1],
             (self.g_b[grasp, 0] / cfg.a).unsqueeze(1),               # 3
             a_prev[:, :self.n].mean(dim=1, keepdim=True),            # 1
@@ -506,7 +506,7 @@ class Plate3DEnv:
             Rp = torch.where(ok.view(n, 1, 1), self.b_mid_R[task, j], Rp)
         st = self._settle_chunked(q, psi, task, grasp, R_prev=Rp, seed=True)
         self._store(rows, st)
-        self.theta0[rows] = torch.acos(st['R'][:, 2, 2].clamp(-1, 1))
+        self.theta0[rows] = self._flip_angle(st['R'])
 
     def _store(self, rows, st):
         self.q[rows] = st['q']
@@ -538,6 +538,10 @@ class Plate3DEnv:
         return ok
 
     # ------------------------------------------------------------ step
+    @staticmethod
+    def _flip_angle(R):
+        return torch.atan2(R[:, 2, 0].abs(), R[:, 0, 0])
+
     def _success(self, R, nc, c):
         cfg = self.cfg
         flipped = R[:, 2, 2] < cfg.goal_nz
@@ -605,9 +609,11 @@ class Plate3DEnv:
         died_coll = ~self._clearance_ok(q_new)
         frozen = self.succ_latch & active
         died = (died_contact | died_tau | died_jl | died_coll) & active & ~frozen
-        # progress and success
-        theta_old = torch.acos(self.pR[:, 2, 2].clamp(-1, 1))
-        theta_new = torch.acos(st['R'][:, 2, 2].clamp(-1, 1))
+        # progress = flip angle: rotation of the plate's across-axis (body x)
+        # in the world x-z plane, 0 flat, pi flipped; a twist about the
+        # table edge (rotation about body x) leaves it unchanged
+        theta_old = self._flip_angle(self.pR)
+        theta_new = self._flip_angle(st['R'])
         success = self._success(st['R'], st['nc'], st['c']) & active & ~died
         newly = success & ~self.succ_latch
         self.succ_latch |= success

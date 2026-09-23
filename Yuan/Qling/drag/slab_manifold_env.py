@@ -621,8 +621,10 @@ class SlabManifoldEnv:
                 & (phi < -math.radians(15.0))
         return (phi.abs() < band) & (y >= self.b_meta[task, Y1])
 
-    def _obs(self, idx=None):
-        if idx is None:
+    def _obs(self, idx=None, explicit=None):
+        if explicit is not None:               # (q, y, phi, task, grasp, a_prev)
+            q, y, phi, task, grasp, a_prev = explicit
+        elif idx is None:
             q, y, phi, task, grasp, a_prev = (
                 self.q, self.y, self.phi, self.task, self.grasp,
                 self.a_prev)
@@ -700,20 +702,15 @@ class SlabManifoldEnv:
         cand_q = self.b_q0[task]
         valid = ~torch.isnan(cand_q[..., 0])
         if self.value_fn is not None:
-            save_q = self.q.clone()
-            save_g = self.grasp.clone()
+            # score every valid (grasp, branch) candidate of every
+            # resetting env in ONE batched observation / value call
             vals = torch.full((n, Gn, K), -1e9, device=dev)
-            for g in range(Gn):
-                for k in range(K):
-                    v_ok = valid[:, g, k]
-                    if not bool(v_ok.any()):
-                        continue
-                    r_sel = rows[v_ok]
-                    self.q[r_sel] = cand_q[v_ok, g, k]
-                    self.grasp[r_sel] = g
-                    vals[v_ok, g, k] = self.value_fn(self._obs(r_sel))
-            self.q = save_q
-            self.grasp = save_g
+            sel = valid.nonzero()                        # (M, 3): env, g, k
+            if sel.shape[0] > 0:
+                e, g_i, k_i = sel[:, 0], sel[:, 1], sel[:, 2]
+                ex = (cand_q[e, g_i, k_i], self.y[rows][e], self.phi[rows][e],
+                      task[e], g_i, self.a_prev[rows][e])
+                vals[e, g_i, k_i] = self.value_fn(self._obs(explicit=ex))
             flat = vals.view(n, Gn * K)
             if self.cfg.eps_cand > 0.0:
                 explore = (torch.rand((n,), generator=self.gen)

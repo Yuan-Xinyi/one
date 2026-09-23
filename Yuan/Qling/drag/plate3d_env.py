@@ -197,7 +197,7 @@ class Plate3DEnv:
                 idx = ok.nonzero().squeeze(1)
                 _, Rh, _, _ = self._fk(q[idx])
                 psi0 = self._psi_for(Rh, R[idx])
-                st = self._settle(q[idx], psi0, task[idx], grasp[idx])
+                st = self._settle_chunked(q[idx], psi0, task[idx], grasp[idx])
                 good = st['ok'] & st['feas'] & st['tau_ok'] & (st['nc'] >= 3)
                 ok[idx] = good
                 psi_all = torch.zeros(B, device=dev); psi_all[idx] = st['psi']
@@ -240,7 +240,7 @@ class Plate3DEnv:
             grasp = (u[:, self.n] * self.n_g).long().clamp(0, self.n_g - 1)
             psi0 = (u[:, self.n + 1] * 2 - 1) * math.pi
             ok = self._clearance_ok(q)
-            st = self._settle(q, psi0, task, grasp)
+            st = self._settle_chunked(q, psi0, task, grasp)
             c, R = st['c'], st['R']
             theta = torch.acos(R[:, 2, 2].clamp(-1, 1))
             over = ((c[:, 0] > cfg.tx_lo - 0.3) & (c[:, 0] < cfg.tx_hi + 0.3)
@@ -310,6 +310,12 @@ class Plate3DEnv:
 
     def _tau_max(self, task):
         return TAU_RATED.to(self.device).unsqueeze(0) * self.b_meta[task, TAU].unsqueeze(1)
+
+    def _settle_chunked(self, q, psi0, task, grasp, chunk=2048):
+        """_settle in chunks (bank building handles tens of thousands of rows)."""
+        outs = [self._settle(q[i:i + chunk], psi0[i:i + chunk], task[i:i + chunk], grasp[i:i + chunk])
+                for i in range(0, q.shape[0], chunk)]
+        return {k: torch.cat([o[k] for o in outs], 0) for k in outs[0]}
 
     def _settle(self, q, psi0, task, grasp, slide_mu=None, slide_dir=None):
         """Hand pose from q, hinge rest, contacts, statics and torques."""

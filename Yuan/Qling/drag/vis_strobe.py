@@ -46,6 +46,7 @@ def main():
     ap.add_argument('--every', type=float, default=0.15)
     ap.add_argument('--pick', default='median',
                     help='median | minslide | maxslide  (which successful episode to draw)')
+    ap.add_argument('--mass', type=float, default=None, help='fix the mass (used with --axis grasp)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     base = yaml.safe_load(open(args.config))['env']
@@ -54,6 +55,9 @@ def main():
     base.setdefault('table_z', 0.0); base.setdefault('pivot_y', float('nan'))
     base.setdefault('x0_lo', -0.15); base.setdefault('x0_hi', 0.15)
     unit = {'mass': 'kg'}.get(args.axis, '')
+    if args.mass is not None:
+        base.update(mass_lo=args.mass, mass_hi=args.mass)
+    env_shared = None
     K = len(args.values)
     fig, axs = plt.subplots(2, K, figsize=(5.2 * K, 7.2),
                             gridspec_kw=dict(height_ratios=[1.15, 1]))
@@ -63,7 +67,16 @@ def main():
     ag = None
     summary = []
     for k, v in enumerate(args.values):
-        env = SlabManifoldEnv(SlabManifoldConfig(**apply_axis(base, base, args.axis, v)))
+        if args.axis == 'grasp':           # restrict the critic to one grasp position
+            if env_shared is None:
+                env_shared = SlabManifoldEnv(SlabManifoldConfig(**base))
+                q0_all = env_shared.b_q0.clone()
+            env = env_shared
+            env.b_q0 = q0_all.clone()
+            mask = torch.ones(env.n_g, dtype=torch.bool, device=env.device); mask[int(v)] = False
+            env.b_q0[:, mask] = float('nan')
+        else:
+            env = SlabManifoldEnv(SlabManifoldConfig(**apply_axis(base, base, args.axis, v)))
         if ag is None:
             ag = Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5,
                        squashed_entropy=True).to(env.device)
@@ -105,16 +118,33 @@ def main():
             poly = plate_poly(T[f, j, 7], T[f, j, 8], T[f, j, 9], HL, hz)
             a0.add_patch(Polygon(poly, closed=True, facecolor=col, edgecolor=col,
                                  alpha=0.55, lw=1))
+        # hand point and the resting hand force (moment-free statics) at each outline
+        tj = torch.full((len(frames),), int(env.task[j]), device=env.device)
+        gj = torch.full((len(frames),), int(env.grasp[j]), device=env.device)
+        yy = torch.tensor(T[frames, j, 7], device=env.device); pp = torch.tensor(T[frames, j, 9], device=env.device)
+        with torch.no_grad():
+            p_h, _, _ = env._ee_pose(tj, gj, yy, pp)
+            Fh, _, _, _, _, _, _ = env._statics(tj, gj, yy, pp, torch.zeros((len(frames), 2), device=env.device))
+        mg = float(env.b_meta[int(env.task[j]), 2]) * 9.81
+        p_h = p_h[:, 1:3].cpu().numpy(); Fh = Fh.cpu().numpy() / mg * 0.35     # 0.35 m per weight
+        for q in range(len(frames)):
+            col = cmap(q / max(1, len(frames) - 1))
+            a0.plot(p_h[q, 0], p_h[q, 1], 'o', color=col, ms=4, mec='k', mew=0.5)
+            if np.linalg.norm(Fh[q]) > 0.02:
+                a0.annotate('', xy=(p_h[q, 0] + Fh[q, 0], p_h[q, 1] + Fh[q, 1]), xytext=(p_h[q, 0], p_h[q, 1]),
+                            arrowprops=dict(arrowstyle='->', color=col, lw=1.4))
         y = T[:n + 1, j, 7]; a = np.abs(T[:n + 1, j, 9])
         piv = y + HL * np.cos(a) - hz * np.sin(a)
         a0.plot(piv, np.full_like(piv, z_top + 0.01), 'r.', ms=3)
         a0.plot([piv[0]], [z_top + 0.01], 'r|', ms=14, mew=2)
         a0.plot([piv[-1]], [z_top + 0.01], 'r|', ms=14, mew=2)
-        a0.set_xlim(yn - 0.05, ye + 0.05); a0.set_ylim(z_top - 0.1, z_top + 0.95)
+        a0.set_xlim(yn - 0.05, ye + 0.05); a0.set_ylim(z_top - 0.1, z_top + 1.05)
         a0.set_aspect('equal')
-        a0.set_title(f'{args.axis}={v:g}{unit}: typical episode, one outline every {args.every:g} s\n'
-                     f'(takes {n * env.cfg.dt:.1f} s; pivot corner moved {piv.max() - piv.min():.2f} m)',
-                     fontsize=9)
+        ttl = (f'grasp {HL - float(env.b_gp[0, int(v), 1]):.2f} m from the pivot' if args.axis == 'grasp'
+               else f'{args.axis}={v:g}{unit}')
+        a0.set_title(f'{ttl}: typical episode, one outline every {args.every:g} s\n'
+                     f'(takes {n * env.cfg.dt:.1f} s; pivot corner moved {piv.max() - piv.min():.2f} m; '
+                     f'arrows = hand force, 0.35 m per weight)', fontsize=9)
         a0.set_xlabel('along the table length (m)'); a0.set_ylabel('height above arm base (m)')
         # ---- bottom: all successes, pivot corner y vs tilt
         a1 = axs[1, k]

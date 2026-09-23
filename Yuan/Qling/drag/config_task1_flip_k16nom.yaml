@@ -1,0 +1,78 @@
+# Task 1: flip the tatami (164 x 82 x 3 cm, 2.5 kg) about one of its
+# LONG edges, gripping a SHORT edge -- final layout (2026-09-22).
+# World: table 180 x 74 x 75.5 cm at the origin, x along its length.
+# The robot stands beside the table's LONG side, base (0, -1.07) on a
+# 0.46 m pedestal, facing the table's centre line (+y). The tatami
+# lies ACROSS the table (long axis along y, overhanging 0.45 m on
+# both sides), occupying x in [-0.82, 0]; the pivot long edge is at
+# x = 0 and the flipped tatami lands on x in [0, 0.82]. The gripper
+# pinches the near short edge (y = -0.82) from the side; grasp
+# candidates are positions along it, 0.29-0.78 m from the pivot.
+# No base translation. Plane of motion: x-z (env y = world x,
+# env x = world y).
+env:
+  device: cuda
+  kind: slab_manifold
+  n_envs: 8192
+  seed: 0
+  n_bank: 16384
+  k_branch: 16
+  ik_restarts: 100
+  branch_sep: 0.5
+  scenario: flip
+  progress: phi
+  grasp: edge
+  edge_approach: side
+  hinge: true
+  y_edge: 0.90            # table end (+x)
+  table_len: 1.80
+  table_z: 0.295          # 0.755 - 0.46
+  near_h: 0.755
+  deep_drop: 0.755
+  pivot_y: 0.0
+  bar_hz: 0.015
+  hl_lo: 0.41
+  hl_hi: 0.41
+  plate_w: 1.64           # lateral (world y, across the table)
+  table_x_lo: 0.70        # table y in [-0.37, 0.37] world, base at y=-1.07
+  table_x_hi: 1.44
+  x0_lo: 1.07             # tatami centre-line, lateral from the base
+  x0_hi: 1.07
+  edge_pad: 0.015
+  base_lo: 0.0
+  base_hi: 0.0
+  mass_lo: 2.2
+  mass_hi: 2.8
+  clearance: 0.06
+  phi_lo_deg: -190.0
+  phi_hi_deg: 10.0
+  start_mode: mixed
+  p_mid: 0.6
+  mid_phi_lo_deg: -185.0
+  mid_phi_hi_deg: -70.0
+ppo:
+  anneal_lr: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.02
+  gae_lambda: 0.95
+  gamma: 0.99
+  hidden_dim: 512
+  init_log_std: -0.5
+  learning_rate: 0.0003
+  max_grad_norm: 0.5
+  n_minibatches: 32
+  n_steps: 32
+  norm_adv: true
+  normalize_returns: true
+  squashed_entropy: true
+  target_kl: 0.02
+  torch_seed: 0
+  total_timesteps: 150000000
+  update_epochs: 10
+  vf_coef: 0.5
+train:
+  ckpt_every_n_updates: 10
+  eval_every: 2000000
+  eval_n_envs: 128
+  eval_seed: 42

@@ -162,7 +162,22 @@ def main():
     T = qs.shape[0]
     hold = [0] * 8 + list(range(T)) + [T - 1] * 15
     n_out = 0
+    # PIVOT_TRAIL=1: red dots at the object's lower front corner (the
+    # pivot) accumulated over time, drawn just outside the near lateral
+    # edge so the camera sees them
+    trail = os.environ.get('PIVOT_TRAIL') == '1'
+    trail_shown = set()
+    x_trail = x0 - width / 2 - 0.03
     for t in hold:
+        if trail and t not in trail_shown:
+            trail_shown.add(t)
+            cp, sp = float(np.cos(ph[t])), float(np.sin(ph[t]))
+            R_o = np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]])
+            ctr = np.array([x0, float(y[t]), float(z[t])])
+            corners = [ctr + R_o @ np.array([0.0, HL, sgn * HZ]) for sgn in (-1.0, 1.0)]
+            c = min(corners, key=lambda v: v[2])
+            ossop.sphere(pos=(x_trail, float(c[1]), float(c[2]) + 0.012), radius=0.02,
+                         rgb=(0.9, 0.1, 0.1)).attach_to(scene)
         Tl = tfs[t].numpy()
         for i, o in enumerate(links):
             o.set_rotmat_pos(rotmat=Tl[i, :3, :3], pos=Tl[i, :3, 3])

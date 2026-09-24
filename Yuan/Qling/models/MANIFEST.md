@@ -9,7 +9,7 @@
 | bottle_v3_10M_agent.pt | compare_exp 躺瓶 SE(2) 全位姿（20 抓取候选） | **100%**（critic 选抓取 6/8；~4M 步中期快照，训练仍在续） | bottle / 35 / 7 |
 | task1_flip_v4_final.pt | 榻榻米翻面（Nakatsuru 图 8 任务 1，夹短边绕长边翻 180°，2.5 kg，固定底座+台）| **critic 一次选中 0.996/0.993**（留出 2048 任务 ×2），随机候选 0.36，oracle 0.999；中位 1.5 s | slab_manifold / 47 / 8 |
 | task1_flip_v4_6M.pt | 同上，6M 步早期快照 | 0.958/0.953（留出 2048 ×2） | slab_manifold / 47 / 8 |
-| task1_flip3d_s4r_final.pt | 榻榻米翻面**三维版**（同布置；SE(3) 刚性板，打滑受限夹持：绕板长轴 4 N·m / 绕法向 1.5 N·m 的力矩盒约束，夹持线自由；2.2–2.8 kg，固定底座）| **critic 一次选中 0.970/0.972**（留出 2048 任务 ×2），随机候选 0.50；中位 1.5 s；死亡（n=512）：静力学无解 14、失去接触 5 | plate3d / 63 / 8 |
+| task1_flip3d_s4r_final.pt | 榻榻米翻面**三维版**（同布置；SE(3) 刚性板，打滑受限夹持：绕板长轴 4 N·m / 绕法向 1.5 N·m 的力矩盒约束，夹持线自由；2.2–2.8 kg，固定底座）| **critic 一次选中 0.970/0.972**（留出 2048 任务 ×2），随机候选 0.50，oracle 1.000（1024 任务）；中位 1.5 s；死亡（n=512）：静力学无解 14、失去接触 5 | plate3d / 63 / 8 |
 
 - task1_flip3d_s4r_config.yaml 为三维版的完整解析配置；留出评测：`python -m drag.eval_plate3d --config drag/config_task1_flip3d_s4r.yaml --ckpt models/task1_flip3d_s4r_final.pt --n 2048`；解剖：`python -m drag.runs.autopsy3d ...`。
 - task1_flip_v4_config.yaml 为任务 1 的完整解析配置；留出评测：`python -m drag.eval_manifold --config drag/config_task1_flip.yaml --ckpt models/task1_flip_v4_final.pt --n 2048`。

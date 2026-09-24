@@ -80,6 +80,13 @@ class Plate3DConfig:
     slide_full: float = 1.0          # fully kinetic above
     contact_tol: float = 3e-3
     clearance: float = 0.06
+    # real xArm7 constraints (UFACTORY spec page): J2 -117..116 deg; the arm's links must not
+    # pass through the plate; the plate may not jump between equilibria (a fall is not quasi-static)
+    j2_range_deg: tuple = (-117.0, 116.0)
+    arm_collision: bool = True       # capsule model of base column, links and gripper body vs the plate box
+    arm_clearance: float = 0.01      # required gap between link capsules and the plate surface [m]
+    max_step_rot_deg: float = 15.0   # plate rotation per step above this = a fall -> death (0 = off)
+    max_step_slip_deg: float = 8.0   # plate rotation exceeding the wrist's own rotation by more than this per step = a fall (0 = off)
     # candidates
     k_branch: int = 2
     ik_restarts: int = 40
@@ -113,8 +120,15 @@ class Plate3DEnv:
         self.kin = BatchedChainKinematics('xarm7', device=cfg.device,
                                           dtype=torch.float32,
                                           tcp_offset=cfg.tcp_offset)
-        self.lo = self.kin.lmt_lo.to(dev)
-        self.hi = self.kin.lmt_up.to(dev)
+        self.lo = self.kin.lmt_lo.to(dev).clone()
+        self.hi = self.kin.lmt_up.to(dev).clone()
+        if cfg.j2_range_deg is not None:
+            self.lo[1] = max(float(self.lo[1]), math.radians(cfg.j2_range_deg[0]))
+            self.hi[1] = min(float(self.hi[1]), math.radians(cfg.j2_range_deg[1]))
+        # link capsules: (frame a, frame b, extension of b along its z [m], radius [m]); frame -1 = base column bottom
+        self.capsules = [(-1, 1, 0.0, 0.09), (2, 3, 0.0, 0.055), (3, 4, 0.0, 0.055), (4, 5, 0.0, 0.05),
+                         (6, 7, 0.0, 0.045), (7, 7, 0.05, 0.045)]     # gripper body: flange -> 5 cm along the tool axis (fingers excluded)
+        self.n_cap_pts = 6
         self.qd_limit = torch.full((7,), 3.14, device=dev) * 0.5
         self.value_fn = None
         self.gen = torch.Generator(device='cpu').manual_seed(cfg.seed)
@@ -209,7 +223,8 @@ class Plate3DEnv:
                 _, Rh, _, _ = self._fk(q[idx])
                 psi0 = self._psi_for(Rh, R[idx])
                 st = self._settle_chunked(q[idx], psi0, task[idx], grasp[idx], seed=True)
-                good = st['ok'] & st['feas'] & st['tau_ok'] & (st['nc'] >= 3)
+                good = (st['ok'] & st['feas'] & st['tau_ok'] & (st['nc'] >= 3)
+                        & self._plate_arm_ok(st['q'], st['c'], st['R']))
                 q[idx] = st['q']
                 ok[idx] = good
                 psi_all = torch.zeros(B, device=dev); psi_all[idx] = st['psi']
@@ -296,8 +311,8 @@ class Plate3DEnv:
                 Rr = Rr_init
             st = self._settle_chunked(q, psi0, task, grasp, R_prev=Rr, seed=True)
             q = st['q']
-            ok = ok & self._clearance_ok(q)
             c, R = st['c'], st['R']
+            ok = ok & self._clearance_ok(q) & self._plate_arm_ok(q, c, R)
             theta = self._flip_angle(R)
             over = ((c[:, 0] > cfg.tx_lo - 0.3) & (c[:, 0] < cfg.tx_hi + 0.3)
                     & (c[:, 1] > cfg.ty_lo - 0.5) & (c[:, 1] < cfg.ty_hi + 0.5))
@@ -365,6 +380,25 @@ class Plate3DEnv:
         P = torch.cat([P, g_mid.unsqueeze(1)], dim=1)
         hh = P3.terrain_h(P[..., :2], self.terr.expand(q.shape[0], -1))
         return ((P[..., 2] - hh) > self.cfg.clearance).all(dim=1)
+
+    def _plate_arm_ok(self, q, c, R):
+        """No link capsule (base column, upper arm, forearm, wrist, gripper body)
+        intersects the plate box: sample points along each capsule axis, distance
+        to the box surface in the plate frame minus the radius > arm_clearance."""
+        if not self.cfg.arm_collision:
+            return torch.ones(q.shape[0], dtype=torch.bool, device=self.device)
+        T = self.kin.link_transforms(q)
+        B = q.shape[0]
+        ok = torch.ones(B, dtype=torch.bool, device=self.device)
+        ts = torch.linspace(0, 1, self.n_cap_pts, device=self.device).view(1, -1, 1)
+        for a, b, ext, r in self.capsules:
+            pa = T[:, 1, :3, 3] * 0 + torch.tensor([0, 0, -0.46], device=self.device) if a < 0 else T[:, a, :3, 3]
+            pb = T[:, b, :3, 3] + ext * T[:, b, :3, 2]
+            pts = pa.unsqueeze(1) + ts * (pb - pa).unsqueeze(1)                          # (B,n,3)
+            loc = torch.einsum('bji,bkj->bki', R, pts - c.unsqueeze(1))                  # plate frame
+            d = (loc.abs() - self.h.view(1, 1, 3)).clamp_min(0).norm(dim=-1)            # distance to the box surface
+            ok &= (d - r > self.cfg.arm_clearance).all(dim=1)
+        return ok
 
     def _tau_max(self, task):
         return TAU_RATED.to(self.device).unsqueeze(0) * self.b_meta[task, TAU].unsqueeze(1)
@@ -669,9 +703,20 @@ class Plate3DEnv:
         died_tau = ~st['tau_ok']
         q_bar = 2 * (q_new - self.lo) / (self.hi - self.lo) - 1
         died_jl = q_bar.abs().amax(dim=1) > 0.999
-        died_coll = ~self._clearance_ok(q_new)
+        died_coll = ~self._clearance_ok(q_new) | ~self._plate_arm_ok(q_new, st['c'], st['R'])
+        # a plate that jumps to a new equilibrium within one step fell: not quasi-static
+        dRs = st['R'] @ self.pR.transpose(-1, -2)
+        step_rot = torch.acos(((dRs[:, 0, 0] + dRs[:, 1, 1] + dRs[:, 2, 2] - 1) * 0.5).clamp(-1, 1))
+        died_snap = (step_rot > math.radians(cfg.max_step_rot_deg)) if cfg.max_step_rot_deg > 0 else torch.zeros_like(died_coll)
+        if cfg.max_step_slip_deg > 0:
+            # the plate may only turn as far as the wrist drives it (a resting plate under a
+            # reorienting wrist is the grasp slipping, which is fine); turning more = falling
+            _, R_h0, _, _ = self._fk(self.q)
+            dRh = st['R_h'] @ R_h0.transpose(-1, -2)
+            wrist_rot = torch.acos(((dRh[:, 0, 0] + dRh[:, 1, 1] + dRh[:, 2, 2] - 1) * 0.5).clamp(-1, 1))
+            died_snap = died_snap | (step_rot - wrist_rot > math.radians(cfg.max_step_slip_deg))
         frozen = self.succ_latch & active
-        died = (died_contact | died_tau | died_jl | died_coll) & active & ~frozen
+        died = (died_contact | died_tau | died_jl | died_coll | died_snap) & active & ~frozen
         # progress = flip angle: rotation of the plate's across-axis (body x)
         # in the world x-z plane, 0 flat, pi flipped; a twist about the
         # table edge (rotation about body x) leaves it unchanged
@@ -700,6 +745,7 @@ class Plate3DEnv:
                     died_ws=(died_tau | died_contact) & active & ~frozen,
                     died_drift=died_contact & active & ~frozen,
                     died_contact=died_contact, died_feas=~st['feas'], died_torque=(st['ratio'] > 1).any(1),
+                    died_snap=died_snap & active & ~frozen,
                     n_sliding=sliding.sum(1), theta=theta_new, nc=st['nc'])
         obs_pre = self._obs()
         info['terminal_obs'] = obs_pre

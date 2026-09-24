@@ -1,0 +1,6 @@
+drag/runs/task1_flip3d_s5/agent_final.pt: success 0.980 (n=512)
+first death: {'contact': 0, 'statics': 4, 'torque': 0, 'joint limit': 0, 'collision': 1, 'fall': 5}  alive/other: 502
+max flip: mean 178.5 deg, 90th pct 180.0, max 180.0
+max normal angle: mean 178.3 deg, max 180.0
+hand moment used: mean of per-episode max 4.13 N m, max 4.27
+death step: median 17

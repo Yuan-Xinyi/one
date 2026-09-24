@@ -10,8 +10,9 @@
 | task1_flip_v4_final.pt | 榻榻米翻面（Nakatsuru 图 8 任务 1，夹短边绕长边翻 180°，2.5 kg，固定底座+台）| **critic 一次选中 0.996/0.993**（留出 2048 任务 ×2），随机候选 0.36，oracle 0.999；中位 1.5 s | slab_manifold / 47 / 8 |
 | task1_flip_v4_6M.pt | 同上，6M 步早期快照 | 0.958/0.953（留出 2048 ×2） | slab_manifold / 47 / 8 |
 | task1_flip3d_s4r_final.pt | 榻榻米翻面**三维版**（同布置；SE(3) 刚性板，打滑受限夹持：绕板长轴 4 N·m / 绕法向 1.5 N·m 的力矩盒约束，夹持线自由；2.2–2.8 kg，固定底座）| **critic 一次选中 0.970/0.972**（留出 2048 任务 ×2），随机候选 0.50，oracle 1.000（1024 任务）；中位 1.5 s；死亡（n=512）：静力学无解 14、失去接触 5 | plate3d / 63 / 8 |
+| task1_flip3d_s5_final.pt | 同上三维版，**加真机约束**：J2 −117～116°、板—连杆胶囊体碰撞判死、掉落判死（板转角超腕转角 8°/步或 >15°/步）| **critic 一次选中 0.966/0.977**（留出 2048 ×2），随机 0.41，oracle 1.000（1024）；中位 1.9 s；核对（n=512）：J2 越界 0、连杆-板最小间隙 1.7 cm、掉落 0、峰值关节速度 ≤ 89°/s | plate3d / 63 / 8 |
 
-- task1_flip3d_s4r_config.yaml 为三维版的完整解析配置；留出评测：`python -m drag.eval_plate3d --config drag/config_task1_flip3d_s4r.yaml --ckpt models/task1_flip3d_s4r_final.pt --n 2048`；解剖：`python -m drag.runs.autopsy3d ...`。
+- task1_flip3d_s5_config.yaml（真机约束版，**推荐**）与 task1_flip3d_s4r_config.yaml 为三维版的完整解析配置；核对：`python -m drag.runs.audit3d --config drag/config_task1_flip3d_s5.yaml --ckpt models/task1_flip3d_s5_final.pt`；留出评测：`python -m drag.eval_plate3d --config drag/config_task1_flip3d_s4r.yaml --ckpt models/task1_flip3d_s4r_final.pt --n 2048`；解剖：`python -m drag.runs.autopsy3d ...`。
 - task1_flip_v4_config.yaml 为任务 1 的完整解析配置；留出评测：`python -m drag.eval_manifold --config drag/config_task1_flip.yaml --ckpt models/task1_flip_v4_final.pt --n 2048`。
 - 配套 `*_config.yaml` 为各自训练时的完整解析配置（复现入口：`python -m drag.train_drag --config <yaml>`）。
 - 加载评测：见 drag/eval_container.py、drag/autopsy_regrasp.py、drag/eval_final.py 的 Agent 构造方式（hidden 512，squashed_entropy）。

@@ -81,11 +81,11 @@ def lower_envelope(c, R, h, xy, return_bounds=False):
         hi_i = c[:, None, 2] + torch.where(az > 0, (hi - s) / az_s, (-hi - s) / az_s)
         lo_i = torch.where(flat, torch.full_like(lo_i, -1e9), lo_i)
         hi_i = torch.where(flat, torch.full_like(hi_i, 1e9), hi_i)
-        ok &= ~flat | (s.abs() <= hi + 1e-6)
+        ok &= ~flat | (s.abs() <= hi + 1e-4)          # 0.1 mm slack: a corner of a horizontal slab sits exactly on its bound
         z_lo = torch.maximum(z_lo, lo_i)
         z_hi = torch.minimum(z_hi, hi_i)
         los.append(lo_i)
-    ok &= z_lo <= z_hi + 1e-6
+    ok &= z_lo <= z_hi + 1e-4
     if return_bounds:
         return z_lo, ok, torch.stack(los, -1)
     return z_lo, ok
@@ -142,7 +142,9 @@ def gap_features(c, R, h, terr):
     kind = torch.cat(kinds, 1)
     valid = torch.cat(valid, 1)
     z_low, ok, los = lower_envelope(c, R, h, xy, return_bounds=True)
-    valid &= ok
+    valid &= ok | (kind == 0)                               # a corner is always a point of the box
+    own = torch.cat([P[..., 2], torch.zeros((B, xy.shape[1] - 8), device=dev)], 1)
+    z_low = torch.where((kind == 0) & ~ok, own, z_low)     # ... use its own height where the envelope test failed
     hgt = torch.where(kind == 0, terrain_h(xy, terr), terr[:, None, 4].expand_as(z_low))
     gap = torch.where(valid, z_low - hgt, torch.full_like(z_low, float('inf')))
     # contact normals: the terrain's +z when the box touches with a
@@ -517,11 +519,15 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
         return Dc
 
     z_cur, g_cur, p2 = eval_R(R)
-    # stage 0: a plate hanging free of the terrain (gap > tol) drops along the
-    # steepest-descent rotation until it touches (ladder + bisection), so the
-    # pattern search always starts from contact
-    need = g_cur > tol
-    if need.any():
+
+    def drop(R, g_cur):
+        """A plate hanging free of the terrain (gap > tol) drops along the
+        steepest-descent rotation until it touches (ladder + bisection): the
+        pinch cannot hold the plate in the air, so a hovering pose is not a
+        rest pose whatever the grasp friction says."""
+        need = g_cur > tol
+        if not need.any():
+            return R
         c = g - (R @ (g_b if g_b.dim() == 2 else g_b.expand(B, 3)).unsqueeze(-1)).squeeze(-1)
         w = -torch.cross(c - g, ez, dim=-1)
         w = w / w.norm(dim=-1, keepdim=True).clamp_min(1e-9)
@@ -545,7 +551,11 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
             lo = torch.where(ok_mid, mid, lo)
             hi = torch.where(ok_mid, hi, mid)
         Rd = _exp_so3((lo.unsqueeze(1) * w)) @ R
-        R = torch.where(need.view(B, 1, 1), Rd, R)
+        return torch.where(need.view(B, 1, 1), Rd, R)
+
+    # stage 0: start the pattern search from contact
+    if (g_cur > tol).any():
+        R = drop(R, g_cur)
         z_cur, g_cur, p2 = eval_R(R)
     for it in range(iters):
         Dr = torch.randn((B, n_rand, 3), device=dev)
@@ -575,4 +585,19 @@ def rest_orientation(g, R0, g_b, h, terr, iters=14, step_deg=4.0, tol=1e-4, min_
         if improve.any():
             _, _, p2 = eval_R(R)
     z_cur, g_cur, _ = eval_R(R)
+    # stage 2: a search that ended hovering (e.g. after climbing out of a
+    # penetration) is brought back to contact
+    if (g_cur > tol).any():
+        R = drop(R, g_cur)
+        z_cur, g_cur, _ = eval_R(R)
+    R = _orthonormalize(R)                                   # composed exponentials drift; keep R in SO(3)
+    z_cur, g_cur, _ = eval_R(R)
     return R, g_cur <= 2e-3, g_cur
+
+
+def _orthonormalize(R):
+    U, _, Vh = torch.linalg.svd(R)
+    Rn = U @ Vh
+    det = torch.det(Rn)
+    U2 = U.clone(); U2[:, :, 2] = U2[:, :, 2] * det.sign().unsqueeze(1)
+    return torch.where((det < 0).view(-1, 1, 1), U2 @ Vh, Rn)

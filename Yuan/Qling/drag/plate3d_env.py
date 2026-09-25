@@ -406,13 +406,13 @@ class Plate3DEnv:
         return TAU_RATED.to(self.device).unsqueeze(0) * self.b_meta[task, TAU].unsqueeze(1)
 
     def _settle_chunked(self, q, psi0, task, grasp, chunk=2048, slide_mu=None, slide_dir=None,
-                        R_prev=None, seed=False, fric=None, Q_prev=None):
+                        R_prev=None, seed=False, fric=None, Q_prev=None, long=False):
         """_settle in chunks (bank building handles tens of thousands of rows)."""
         def sl(x, i):
             return None if x is None else x[i:i + chunk]
         outs = [self._settle(q[i:i + chunk], psi0[i:i + chunk], task[i:i + chunk], grasp[i:i + chunk],
                              slide_mu=sl(slide_mu, i), slide_dir=sl(slide_dir, i),
-                             R_prev=sl(R_prev, i), seed=seed, Q_prev=sl(Q_prev, i),
+                             R_prev=sl(R_prev, i), seed=seed, Q_prev=sl(Q_prev, i), long=long,
                              fric=None if fric is None else tuple(sl(x, i) if torch.is_tensor(x) else x for x in fric))
                 for i in range(0, q.shape[0], chunk)]
         return {k: torch.cat([o[k] for o in outs], 0) for k in outs[0]}
@@ -430,7 +430,7 @@ class Plate3DEnv:
         return q, err < 3e-3, J
 
     def _settle(self, q, psi0, task, grasp, slide_mu=None, slide_dir=None, R_prev=None, seed=False,
-                fric=None, Q_prev=None):
+                fric=None, Q_prev=None, long=False):
         """Plate rest (hinge or fully passive), contacts, statics, torques.
         ball mode: psi0 is ignored, R_prev (B,3,3) is the warm start (flat if None);
         the joint configuration is adjusted so the wrist follows the plate (st['q'])."""
@@ -453,11 +453,13 @@ class Plate3DEnv:
             m_h = 0.0 if (cfg.hinge_free or cfg.M_hinge < 0) else cfg.M_hinge
             caps = torch.stack([m_h / mg[:, 0], cfg.M_max / mg[:, 0],
                                 (cfg.M_yaw if cfg.M_yaw >= 0 else cfg.M_max) / mg[:, 0]], 1)
+            # long: a fine warm-started search with more iterations (retry within a step),
+            # never the coarse cold-start settings, which can jump to a far-away pose
             R, ok, gap = P3.rest_orientation(p_h, R0, gb, self.h, terr,
-                                             iters=cfg.rest_iters_seed if seed else cfg.rest_iters,
+                                             iters=cfg.rest_iters_seed if (seed or long) else cfg.rest_iters,
                                              step_deg=cfg.rest_step_seed_deg if seed else cfg.rest_step_deg,
                                              step_max_deg=cfg.rest_step_seed_deg if seed else cfg.rest_step_max_deg,
-                                             n_rand=38 if seed else cfg.rest_nrand,
+                                             n_rand=38 if (seed or long) else cfg.rest_nrand,
                                              fric=None if seed else fric, rot=(R_H, Qp, caps))
             c = p_h - (R @ gb.unsqueeze(-1)).squeeze(-1)
             Q = R_H.transpose(-1, -2) @ R
@@ -672,11 +674,13 @@ class Plate3DEnv:
         retry = (~st['feas'] | ~st['ok']) & active
         if cfg.passive in ('ball', 'slip') and bool(retry.any()):
             idx = retry.nonzero().squeeze(1)
-            st2 = self._settle_chunked(q_new[idx], self.psi[idx], task[idx], grasp[idx], R_prev=self.pR[idx], seed=True,
+            st2 = self._settle_chunked(q_new[idx], self.psi[idx], task[idx], grasp[idx], R_prev=self.pR[idx], long=True,
                                        Q_prev=self.pQ[idx], fric=None if fric is None else tuple(x[idx] if torch.is_tensor(x) else x for x in fric))
+            better = (st2['ok'] & st2['feas']) | (st2['ok'] & ~st['ok'][idx])   # take the retry only where it helps
+            keep = idx[better]
             for k, v in st2.items():
                 if torch.is_tensor(v) and v.shape[0] == idx.shape[0]:
-                    st[k][idx] = v
+                    st[k][keep] = v[better]
         q_new = st['q']
         # slip test: material velocity of the plate at the contact points
         v_c = (st['c'] - self.pc) / cfg.dt

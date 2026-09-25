@@ -1,0 +1,3 @@
+[plate3d] start candidates: 0.86 of (task, grasp) pairs reachable; tasks with any: 1.00
+critic-in-loop : 0.741   median time 6.7s
+random cand    : 0.139

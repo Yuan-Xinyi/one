@@ -1,0 +1,6 @@
+drag/runs/task1_flip3d_s6b/agent_final.pt: success 0.732 (n=512)
+successful episodes leaving the REAL joint range: {'J1': 0, 'J2': 0, 'J3': 0, 'J4': 0, 'J5': 0, 'J6': 0, 'J7': 0}
+peak joint speed deg/s (median / max over episodes): {'J1': (16, 34), 'J2': (21, 36), 'J3': (18, 37), 'J4': (18, 34), 'J5': (16, 28), 'J6': (14, 28), 'J7': (18, 32)}  real limit 180
+peak torque ratio of budget (median / max): {'J1': (0.06, 0.12), 'J2': (0.41, 0.61), 'J3': (0.3, 0.75), 'J4': (0.51, 0.71), 'J5': (0.16, 0.42), 'J6': (0.36, 0.6), 'J7': (0.25, 0.35)}
+plate-arm surface gap (cm): median 1.6, min 1.0; successes with gap < 1 cm: 0/375, < 0: 0
+per-step plate rotation (deg): max over successes 4.2; plate-minus-wrist excess max 1.8; successes with a step > 15 deg: 0, with excess > 8 deg: 0

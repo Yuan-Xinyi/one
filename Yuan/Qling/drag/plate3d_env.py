@@ -64,7 +64,9 @@ class Plate3DConfig:
     grasp_d: tuple = (0.29, 0.37, 0.45, 0.53, 0.61, 0.70, 0.78)  # grasp distance from the pivot edge
     M_max: float = 2.0               # hand moment cap (N m), 0 = pure force; with M_yaw >= 0: roll cap (about the plate's long axis)
     M_yaw: float = -1.0              # >= 0: separate cap about the plate normal (pad friction); the cap is then a box in the plate frame
+    M_hinge: float = -1.0            # >= 0 (with hinge_free false): cap about the pinch line (pad pressure shift over the pad depth)
     hinge_free: bool = True          # no hand moment about the pinch line
+    max_grasp_slip_deg: float = 0.0  # > 0: plate rotation relative to the wrist per step above this = the grasp slipped -> death
     passive: str = 'ball'            # ball: whole orientation passive (moment-free hand) | hinge: pinch-line only
     rest_iters: int = 8              # rest-search iterations per step (ball, warm start)
     rest_iters_seed: int = 30        # ... when seeding states (cold start)
@@ -448,7 +450,8 @@ class Plate3DEnv:
             R0 = R_H if R_prev is None else R_prev
             Qp = R_H.transpose(-1, -2) @ R0 if Q_prev is None else Q_prev
             mg = (mass * G).unsqueeze(1)
-            caps = torch.stack([torch.zeros_like(mg[:, 0]), cfg.M_max / mg[:, 0],
+            m_h = 0.0 if (cfg.hinge_free or cfg.M_hinge < 0) else cfg.M_hinge
+            caps = torch.stack([m_h / mg[:, 0], cfg.M_max / mg[:, 0],
                                 (cfg.M_yaw if cfg.M_yaw >= 0 else cfg.M_max) / mg[:, 0]], 1)
             R, ok, gap = P3.rest_orientation(p_h, R0, gb, self.h, terr,
                                              iters=cfg.rest_iters_seed if seed else cfg.rest_iters,
@@ -477,7 +480,9 @@ class Plate3DEnv:
             c, R = P3.plate_pose(p_h, R_h, psi, self.R_gb, gb)
         pts, nrm, act, nc, gk = P3.contacts_at(c, R, self.h, terr, tol=cfg.contact_tol)
         ahat = R_h[:, :, 1]
-        M_cap = (cfg.M_max, cfg.M_yaw) if cfg.M_yaw >= 0 else cfg.M_max
+        M_cap = cfg.M_max
+        if cfg.M_yaw >= 0:
+            M_cap = (cfg.M_max, cfg.M_yaw) if (cfg.hinge_free or cfg.M_hinge < 0) else (cfg.M_max, cfg.M_yaw, cfg.M_hinge)
         f, m, cf, feas, resid = P3.hand_wrench(p_h, ahat, c, mass, pts, nrm, act, cfg.mu,
                                                M_cap, slide_dir=slide_dir, bhat=R[:, :, 1],
                                                slide_mu=slide_mu, hinge_free=cfg.hinge_free)
@@ -715,8 +720,12 @@ class Plate3DEnv:
             dRh = st['R_h'] @ R_h0.transpose(-1, -2)
             wrist_rot = torch.acos(((dRh[:, 0, 0] + dRh[:, 1, 1] + dRh[:, 2, 2] - 1) * 0.5).clamp(-1, 1))
             died_snap = died_snap | (step_rot - wrist_rot > math.radians(cfg.max_step_slip_deg))
+        died_slip = torch.zeros_like(died_coll)
+        if cfg.max_grasp_slip_deg > 0 and 'Q' in st:
+            grasp_slip = P3._log_so3(self.pQ.transpose(-1, -2) @ st['Q']).norm(dim=1)
+            died_slip = grasp_slip > math.radians(cfg.max_grasp_slip_deg)
         frozen = self.succ_latch & active
-        died = (died_contact | died_tau | died_jl | died_coll | died_snap) & active & ~frozen
+        died = (died_contact | died_tau | died_jl | died_coll | died_snap | died_slip) & active & ~frozen
         # progress = flip angle: rotation of the plate's across-axis (body x)
         # in the world x-z plane, 0 flat, pi flipped; a twist about the
         # table edge (rotation about body x) leaves it unchanged
@@ -745,7 +754,7 @@ class Plate3DEnv:
                     died_ws=(died_tau | died_contact) & active & ~frozen,
                     died_drift=died_contact & active & ~frozen,
                     died_contact=died_contact, died_feas=~st['feas'], died_torque=(st['ratio'] > 1).any(1),
-                    died_snap=died_snap & active & ~frozen,
+                    died_snap=died_snap & active & ~frozen, died_slip=died_slip & active & ~frozen,
                     n_sliding=sliding.sum(1), theta=theta_new, nc=st['nc'])
         obs_pre = self._obs()
         info['terminal_obs'] = obs_pre

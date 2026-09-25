@@ -337,6 +337,8 @@ def hand_wrench(g, ahat, c, mass, pts, nrms, active, mu, M_max, slide_dir=None,
             mb = (zm * bhat).sum(1, keepdim=True).clamp(-M_max[0], M_max[0])
             mn = (zm * nhat).sum(1, keepdim=True).clamp(-M_max[1], M_max[1])
             ma = torch.zeros_like(mb) if hinge_free else (zm * ahat).sum(1, keepdim=True)
+            if not hinge_free and len(M_max) > 2:
+                ma = ma.clamp(-M_max[2], M_max[2])           # pinch-line (hinge) capacity: pad pressure shift over the pad depth
             zm = mb * bhat + mn * nhat + ma * ahat
         else:
             if hinge_free:

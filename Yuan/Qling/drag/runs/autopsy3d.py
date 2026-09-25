@@ -35,7 +35,7 @@ with torch.no_grad():
 B = args.n; dev = env.device
 succ = torch.zeros(B, dtype=torch.bool, device=dev)
 cause = torch.full((B,), -1, dtype=torch.long, device=dev)
-names = ['contact', 'statics', 'torque', 'joint limit', 'collision', 'fall']
+names = ['contact', 'statics', 'torque', 'joint limit', 'collision', 'fall', 'grasp slip']
 max_flip = torch.zeros(B, device=dev); max_norm = torch.zeros(B, device=dev); max_m = torch.zeros(B, device=dev)
 t_die = torch.full((B,), -1, dtype=torch.long, device=dev)
 with torch.no_grad():
@@ -48,14 +48,14 @@ with torch.no_grad():
         max_m = torch.maximum(max_m, env.m_h.norm(dim=1))
         succ |= info['success']
         new = (cause < 0) & env.done_persistent & ~succ
-        for k, key in enumerate(['died_contact', 'died_feas', 'died_torque', 'died_jl', 'died_coll', 'died_snap']):
-            hit = new & info[key].bool() & (cause < 0)
+        for k, key in enumerate(['died_contact', 'died_feas', 'died_torque', 'died_jl', 'died_coll', 'died_snap', 'died_slip']):
+            hit = new & info.get(key, torch.zeros_like(new)).bool() & (cause < 0)
             cause[hit] = k
         t_die[new] = t
         if env.done_persistent.all():
             break
 print(f'{args.ckpt}: success {float(succ.float().mean()):.3f} (n={B})')
-print('first death:', {names[k]: int((cause == k).sum()) for k in range(6)}, ' alive/other:', int((cause < 0).sum()))
+print('first death:', {names[k]: int((cause == k).sum()) for k in range(7)}, ' alive/other:', int((cause < 0).sum()))
 print(f'max flip: mean {math.degrees(float(max_flip.mean())):.1f} deg, 90th pct {math.degrees(float(max_flip.quantile(0.9))):.1f}, max {math.degrees(float(max_flip.max())):.1f}')
 print(f'max normal angle: mean {math.degrees(float(max_norm.mean())):.1f} deg, max {math.degrees(float(max_norm.max())):.1f}')
 print(f'hand moment used: mean of per-episode max {float(max_m.mean()):.2f} N m, max {float(max_m.max()):.2f}')

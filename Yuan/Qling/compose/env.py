@@ -61,6 +61,7 @@ class ComposeConfig:
     success_reward: float = 2.0
     obs_projector: bool = True
     obs_rows: bool = False          # raw constraint rows instead of (or in addition to) the projector
+    obs_curvature: bool = False     # normal curvature of each point's set along the projected progress direction (x L0)
     start_mode: str = 'wp0'         # trainer compatibility
     eps_cand: float = 0.0
     goal_eps: float = 0.05
@@ -108,7 +109,8 @@ class ComposeEnv:
         # trainer compatibility
         self.L0 = torch.full((B,), cfg.L0, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
-        self.obs_dim = 7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + MAXR * (1 + 7) + 1 + 1
+        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + MAXR * (1 + 7) + 1 + 1
+                        + (MAXP if cfg.obs_curvature else 0))
         self.act_dim = 8
 
     # ------------------------------------------------------------ kinematics
@@ -338,6 +340,16 @@ class ComposeEnv:
         parts += [pg_dir, rate, m_obs, (pgm * ract.unsqueeze(-1)).reshape(A.shape[0], -1),
                   (res.norm(dim=1) / cfg.drift_tol).unsqueeze(1),
                   ((self.phi - self.phi0) / cfg.L0).unsqueeze(1)]
+        if cfg.obs_curvature:
+            # direction of each point's motion under the projected progress velocity, and the normal
+            # curvature of its set along that direction: 0 for planes/lines, 1/R on a sphere,
+            # (1 - (t.a)^2)/R on a cylinder
+            tdir = (Jx @ pg_dir.view(-1, 1, 7, 1)).squeeze(-1)
+            tdir = tdir / tdir.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+            ta = (tdir * self.s_dir).sum(-1)
+            inv_r = 1.0 / self.s_rad.clamp_min(1e-3)
+            kap = torch.where(self.eq_type == 3, inv_r, torch.where(self.eq_type == 4, (1 - ta ** 2) * inv_r, torch.zeros_like(inv_r)))
+            parts.append(kap * cfg.L0 * self.p_act.float())
         self._cache = (P, Ap, A, res, x0)
         return torch.cat(parts, 1)
 

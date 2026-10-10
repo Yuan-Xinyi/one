@@ -1,0 +1,9 @@
+pen_plane      success 0.814  progress mean 0.935 median 1.000  deaths {'jl': 69, 'drift': 3, 'region': 0}
+pen_line       success 0.705  progress mean 0.870 median 1.000  deaths {'jl': 250, 'drift': 21, 'region': 0}
+pen_line_cone  success 0.034  progress mean 0.365 median 0.303  deaths {'jl': 15, 'drift': 4, 'region': 1942}
+pen_sphere     success 0.912  progress mean 0.953 median 1.000  deaths {'jl': 38, 'drift': 1, 'region': 0}
+pen_cylinder   success 0.833  progress mean 0.936 median 1.000  deaths {'jl': 58, 'drift': 5, 'region': 0}
+brush_plane    success 0.801  progress mean 0.937 median 1.000  deaths {'jl': 182, 'drift': 8, 'region': 0}
+brush_line     success 0.583  progress mean 0.831 median 1.000  deaths {'jl': 404, 'drift': 46, 'region': 0}
+face_plane     success 0.651  progress mean 0.868 median 1.000  deaths {'jl': 379, 'drift': 17, 'region': 0}
+MEAN success 0.667 progress 0.837

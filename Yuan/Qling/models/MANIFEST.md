@@ -19,3 +19,7 @@
 - 加载评测：见 drag/eval_container.py、drag/autopsy_regrasp.py、drag/eval_final.py 的 Agent 构造方式（hidden 512，squashed_entropy）。
 - 注意：bottle/regrasp_free 类环境评测须用 2026-08-31 修复后的代码（倾角-方位保持、候选主序选择器、start_mode 生效）。
 - 待补：rg45f（自由 regrasp）训练中，收官后追加。
+
+| compose_gen_train4.pt | 几何约束组合通才（xArm7，compose 环境：工具点落在面/线/球/柱 + 工具轴锥，策略只看投影矩阵/投影进度梯度/裕度）；训练族 笔/面、笔/线、笔/线+锥、面贴面 | 8 个基础族平均成功 0.743（零样本族与专家持平），5 个未见组合族 0.642（锥专家 0.642，裕度律 0.583，纯进度 0.066）；2048 任务/族 | compose / 68 / 8 |
+| compose_gen_all8.pt | 同上，8 族全训 | 与 gen_train4 相同水平 | compose / 68 / 8 |
+- compose 评测：`python -m compose.eval --ckpt models/compose_gen_train4.pt --config compose/configs/gen_train4.yaml`；解析基线 `--baseline margin|progress`。

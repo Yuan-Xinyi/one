@@ -1,0 +1,66 @@
+"""Per-family held-out evaluation of a compose policy (or the analytic
+margin-law baseline): success rate, mean progress ratio, deaths.
+
+    python -m compose.eval --ckpt compose/runs/gen_train4/agent_final.pt [--families ...] [--n 2048]
+    python -m compose.eval --baseline margin            # analytic: progress direction + margin ascent, no learning
+"""
+import argparse, math
+import torch, yaml
+from compose.env import ComposeEnv, ComposeConfig, FAMILIES
+from drag.ijrr_root import add_ijrr_path
+add_ijrr_path()
+from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--ckpt', default=None)
+ap.add_argument('--config', default=None, help='config of the checkpoint (obs layout); default compose/configs/gen_all8.yaml')
+ap.add_argument('--baseline', default=None, choices=[None, 'margin', 'progress'])
+ap.add_argument('--families', nargs='*', default=list(FAMILIES))
+ap.add_argument('--n', type=int, default=2048)
+ap.add_argument('--seed', type=int, default=4242)
+ap.add_argument('--k_margin', type=float, default=1.0)
+args = ap.parse_args()
+dev = 'cuda'
+cfg_path = args.config or 'compose/configs/gen_all8.yaml'
+kw = yaml.safe_load(open(cfg_path))['env']; kw.pop('kind', None)
+ag = None
+rows = []
+for fam in args.families:
+    kw2 = dict(kw, n_envs=args.n, seed=args.seed, families=[fam])
+    env = ComposeEnv(ComposeConfig(**kw2))
+    if ag is None and args.ckpt:
+        ag = Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5, squashed_entropy=True).to(dev)
+        ag.load_state_dict(torch.load(args.ckpt, map_location=dev)); ag.eval()
+    env.gen.manual_seed(args.seed)
+    obs = env.reset()
+    deaths = dict(jl=0, drift=0, region=0); succ = torch.zeros(args.n, dtype=torch.bool, device=dev)
+    with torch.no_grad():
+        for t in range(env.cfg.max_steps):
+            if ag is not None:
+                a = ag.actor_mean(obs)
+            else:
+                # analytic law in the null space: unit progress direction (+ margin ascent), full speed
+                P, Ap, A, res, x0 = env._cache
+                p, R, J = env._fk(env.q); gphi, _ = env._grad_phi(p, R, J)
+                d = (P @ gphi.unsqueeze(-1)).squeeze(-1)
+                if args.baseline == 'margin':
+                    q_bar = 2 * (env.q - env.lo) / (env.hi - env.lo) - 1
+                    m_jl = 1 - q_bar.abs(); g_jl = -torch.sign(q_bar) * 2 / (env.hi - env.lo)
+                    mr, gmr = env._regions(p, R, J)
+                    tau = 0.1
+                    ms = torch.cat([m_jl, torch.where(env.reg_act, mr / env.reg_r.clamp_min(1e-6), torch.ones_like(mr))], 1)
+                    gs = torch.cat([g_jl, torch.where(env.reg_act.unsqueeze(-1), gmr / env.reg_r.clamp_min(1e-6).unsqueeze(-1), torch.zeros_like(gmr))], 1)
+                    w = torch.softmax(-ms / tau, dim=1)
+                    g_soft = (w.unsqueeze(-1) * gs).sum(1)
+                    g_soft = (P @ g_soft.unsqueeze(-1)).squeeze(-1)
+                    d = d / d.norm(dim=1, keepdim=True).clamp_min(1e-6) + args.k_margin * g_soft / g_soft.norm(dim=1, keepdim=True).clamp_min(1e-6)
+                a = torch.cat([d / d.abs().amax(dim=1, keepdim=True).clamp_min(1e-6), torch.ones((args.n, 1), device=dev)], 1)
+            obs, r, term, trunc, info = env.step(a, auto_reset=False)
+            succ |= info['success']
+            deaths['jl'] += int(info['died_jl'].sum()); deaths['drift'] += int(info['died_drift'].sum()); deaths['region'] += int(info['died_coll'].sum())
+            if env.done_persistent.all():
+                break
+    prog = info['progress'].clamp(max=1.0)
+    rows.append((fam, float(succ.float().mean()), float(prog.mean()), float(prog.median()), deaths))
+    print(f'{fam:14s} success {rows[-1][1]:.3f}  progress mean {rows[-1][2]:.3f} median {rows[-1][3]:.3f}  deaths {deaths}', flush=True)
+print('MEAN success %.3f progress %.3f' % (sum(r[1] for r in rows) / len(rows), sum(r[2] for r in rows) / len(rows)))

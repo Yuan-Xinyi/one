@@ -32,6 +32,7 @@ from .constraint import skew  # noqa: E402
 
 FAMILIES = ('pen_plane', 'pen_line', 'pen_line_cone', 'pen_sphere', 'pen_cylinder',
             'brush_plane', 'brush_line', 'face_plane')
+COMPOSED = ('pen_plane_cone', 'brush_plane_cone', 'brush_line_cone', 'pen_sphere_cone', 'pen_cylinder_cone')   # unseen compositions
 MAXP = 3            # tool points per task
 MAXR = 2            # region (inequality) slots
 
@@ -225,10 +226,11 @@ class ComposeEnv:
         prog_c = torch.zeros((n, 3), device=dev); prog_scale = torch.ones(n, device=dev)
         rnd = self._unit(torch.randn((n, 4, 3), generator=g).to(dev))
         h = cfg.brush_half
-        for fi, name in enumerate(self.fam_names):
+        for fi, full in enumerate(self.fam_names):
             m = fam == fi
             if not m.any():
                 continue
+            name = full[:-5] if (full.endswith('_cone') and full != 'pen_line_cone') else full
             idx = m.nonzero().squeeze(1)
             k = idx.shape[0]
             Ri = R[idx]
@@ -257,14 +259,14 @@ class ComposeEnv:
                 # progress: a direction inside the plane
                 dd = ddir - (ddir * s_dir[idx, 0]).sum(-1, keepdim=True) * s_dir[idx, 0]
                 prog_dir[idx] = self._unit(dd)
-            if name in ('pen_line', 'pen_line_cone', 'brush_line'):
+            if name in ('pen_line', 'pen_line_cone', 'brush_line'):   # (name has the _cone suffix stripped except for pen_line_cone)
                 eq_type[idx] = torch.where(p_act[idx], torch.full_like(eq_type[idx], 2), eq_type[idx])
                 if name == 'brush_line':
                     ddir = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([1.0, 0, 0], device=dev)))
                 s_dir[idx] = ddir.unsqueeze(1).expand(-1, MAXP, -1)
                 sgn = torch.where(torch.rand((k,), generator=g).to(dev) < 0.5, -1.0, 1.0).to(dev)
                 prog_dir[idx] = ddir * sgn.unsqueeze(1)
-            if name == 'pen_line_cone':
+            if full.endswith('_cone'):
                 reg_act[idx, 0] = True
                 reg_pt[idx, 0] = torch.tensor([0, 0, -1.0], device=dev)            # tool axis (unit, tool frame)
                 axis_w = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([0, 0, -1.0], device=dev)))

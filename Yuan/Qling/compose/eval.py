@@ -45,11 +45,11 @@ for fam in args.families:
                 d = (P @ gphi.unsqueeze(-1)).squeeze(-1)
                 if args.baseline == 'margin':
                     q_bar = 2 * (env.q - env.lo) / (env.hi - env.lo) - 1
-                    m_jl = 1 - q_bar.abs(); g_jl = -torch.sign(q_bar) * 2 / (env.hi - env.lo)
+                    m_jl = 1 - q_bar.abs(); g_jl = torch.diag_embed(-torch.sign(q_bar) * 2 / (env.hi - env.lo))
                     mr, gmr = env._regions(p, R, J)
                     tau = 0.1
-                    ms = torch.cat([m_jl, torch.where(env.reg_act, mr / env.reg_r.clamp_min(1e-6), torch.ones_like(mr))], 1)
-                    gs = torch.cat([g_jl, torch.where(env.reg_act.unsqueeze(-1), gmr / env.reg_r.clamp_min(1e-6).unsqueeze(-1), torch.zeros_like(gmr))], 1)
+                    ms = torch.cat([m_jl, torch.where(env.reg_act, mr, torch.ones_like(mr))], 1)
+                    gs = torch.cat([g_jl, torch.where(env.reg_act.unsqueeze(-1), gmr, torch.zeros_like(gmr))], 1)
                     w = torch.softmax(-ms / tau, dim=1)
                     g_soft = (w.unsqueeze(-1) * gs).sum(1)
                     g_soft = (P @ g_soft.unsqueeze(-1)).squeeze(-1)

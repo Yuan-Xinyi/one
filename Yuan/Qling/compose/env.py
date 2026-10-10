@@ -72,6 +72,7 @@ class ComposeEnv:
         dev = torch.device(cfg.device)
         self.device = dev
         self.n = 7
+        self.n_envs = cfg.n_envs
         self.kin = BatchedChainKinematics('xarm7', device=cfg.device, dtype=torch.float32, tcp_offset=cfg.tcp_offset)
         self.lo = self.kin.lmt_lo.to(dev).clone(); self.hi = self.kin.lmt_up.to(dev).clone()
         self.lo[1] = max(float(self.lo[1]), math.radians(-117.0)); self.hi[1] = min(float(self.hi[1]), math.radians(116.0))
@@ -164,16 +165,16 @@ class ComposeEnv:
         return A.reshape(B, 3 * MAXP, 7), res.reshape(B, 3 * MAXP)
 
     def _regions(self, p, R, J):
-        """Disc margins (B,MAXR) and their joint-space gradients (B,MAXR,7)."""
-        rw = torch.einsum('bij,bkj->bki', R, self.reg_pt)
-        x = p.unsqueeze(1) + rw
-        Jx = J[:, None, :3, :] - skew(rw) @ J[:, None, 3:, :]
-        d = x - self.reg_c
+        """Cone margins (B,MAXR) and their joint-space gradients (B,MAXR,7):
+        the tool direction reg_pt (tool frame, unit) must stay within the cone
+        of axis reg_n and cos(half-angle) reg_r:  m = u . n - cos(theta),
+        normalised by 1 - cos(theta).  u_dot = omega x u -> grad = (n x u)^T J_w."""
+        u = torch.einsum('bij,bkj->bki', R, self.reg_pt)                       # (B,MAXR,3) world direction
         n = self.reg_n
-        dp = d - (d * n).sum(-1, keepdim=True) * n
-        m = self.reg_r - dp.norm(dim=-1)
-        gm = (-(self._unit(dp)).unsqueeze(-2) @ Jx).squeeze(-2)
-        # the disc's own plane is enforced as an equality row on the same point: stacked by _eq_rows via a plane entry
+        c = (u * n).sum(-1)
+        m = (c - self.reg_r) / (1 - self.reg_r).clamp_min(1e-6)
+        g3 = torch.cross(u, n, dim=-1) / (1 - self.reg_r).clamp_min(1e-6).unsqueeze(-1)   # dm/dt = n.(w x u) = w.(u x n)
+        gm = (g3.unsqueeze(-2) @ J[:, None, 3:, :]).squeeze(-2)
         return m, gm
 
     def _projector(self, A):
@@ -194,15 +195,15 @@ class ComposeEnv:
         g3 = torch.where((self.prog_type == 1).unsqueeze(-1), ang * self.prog_scale.unsqueeze(-1), lin)
         return (g3.unsqueeze(1) @ J0).squeeze(1), x0
 
-    def _phi_of(self, x0):
-        lin = ((x0 - self.prog_c) * self.prog_dir).sum(-1)
-        r = x0 - self.prog_c
-        ax = self.prog_dir
+    def _phi_of(self, x0, idx=None):
+        sl = slice(None) if idx is None else idx
+        pc, ax, e1, sc, pt = self.prog_c[sl], self.prog_dir[sl], self.prog_e1[sl], self.prog_scale[sl], self.prog_type[sl]
+        lin = ((x0 - pc) * ax).sum(-1)
+        r = x0 - pc
         rp = r - (r * ax).sum(-1, keepdim=True) * ax
-        # angle about the axis measured from the start radial direction (stored in s_dir slot? use prog frame)
-        e1 = self.prog_e1; e2 = torch.cross(ax, e1, dim=-1)
-        ang = torch.atan2((rp * e2).sum(-1), (rp * e1).sum(-1)) * self.prog_scale
-        return torch.where(self.prog_type == 1, ang, lin)
+        e2 = torch.cross(ax, e1, dim=-1)
+        ang = torch.atan2((rp * e2).sum(-1), (rp * e1).sum(-1)) * sc
+        return torch.where(pt == 1, ang, lin)
 
     # --------------------------------------------------------------- tasks
     def _sample_tasks(self, rows):
@@ -263,17 +264,14 @@ class ComposeEnv:
                 prog_dir[idx] = ddir * sgn.unsqueeze(1)
             if name == 'pen_line_cone':
                 reg_act[idx, 0] = True
-                reg_pt[idx, 0] = torch.tensor([0, 0, -cfg.cone_d], device=dev)
-                axis_w = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([0, 0, -1.0], device=dev)))   # current tool axis (backwards)
+                reg_pt[idx, 0] = torch.tensor([0, 0, -1.0], device=dev)            # tool axis (unit, tool frame)
+                axis_w = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([0, 0, -1.0], device=dev)))
                 # cone axis = current axis tilted by a random fraction of the tolerance so the start is not centred
                 th = math.radians(cfg.cone_deg_lo) + (math.radians(cfg.cone_deg_hi) - math.radians(cfg.cone_deg_lo)) * torch.rand((k,), generator=g).to(dev)
                 tilt = th * 0.5 * torch.rand((k,), generator=g).to(dev)
                 perp = self._unit(torch.cross(axis_w, rnd[idx, 2], dim=-1))
                 cax = self._unit(axis_w * torch.cos(tilt).unsqueeze(1) + perp * torch.sin(tilt).unsqueeze(1))
-                reg_n[idx, 0] = cax; reg_r[idx, 0] = cfg.cone_d * torch.tan(th)
-                reg_c[idx, 0] = p[idx] + cfg.cone_d * cax
-                # the disc plane as an equality on the axis point: slot 1 plane
-                p_act[idx, 1] = True; r_tool[idx, 1] = reg_pt[idx, 0]; eq_type[idx, 1] = 1; s_dir[idx, 1] = cax
+                reg_n[idx, 0] = cax; reg_r[idx, 0] = torch.cos(th)
             if name == 'pen_sphere':
                 p_act[idx, 0] = True; eq_type[idx, 0] = 3
                 rad = cfg.sphere_r_lo + (cfg.sphere_r_hi - cfg.sphere_r_lo) * torch.rand((k,), generator=g).to(dev)
@@ -310,7 +308,7 @@ class ComposeEnv:
         if not hasattr(self, 'prog_e1'):
             self.prog_e1 = torch.zeros((self.cfg.n_envs, 3), device=dev)
         self.prog_e1[rows] = e1
-        self.phi0[rows] = self._phi_of(x[:, 0])
+        self.phi0[rows] = self._phi_of(x[:, 0], rows)
         self.phi[rows] = self.phi0[rows]
         self.steps[rows] = 0; self.done_persistent[rows] = False; self.succ_latch[rows] = False
 
@@ -329,7 +327,7 @@ class ComposeEnv:
         pgm = (P.unsqueeze(1) @ gm.unsqueeze(-1)).squeeze(-1)
         pgm = pgm / pgm.norm(dim=-1, keepdim=True).clamp_min(1e-6)
         ract = self.reg_act.float()
-        m_obs = torch.where(self.reg_act, m / self.reg_r.clamp_min(1e-6), torch.ones_like(m))
+        m_obs = torch.where(self.reg_act, m, torch.ones_like(m))
         q_bar = 2 * (self.q - self.lo) / (self.hi - self.lo) - 1
         iu = torch.triu_indices(7, 7, device=self.device)
         parts = [q_bar, 1 - q_bar.abs()]
@@ -388,7 +386,7 @@ class ComposeEnv:
         self.succ_latch |= success
         move = active & ~frozen & ~died
         reward = torch.where(move, prog, torch.zeros_like(prog)) + newly.float() * cfg.success_reward
-        term = died | newly
+        term = died                                # success freezes the episode (trainer convention) until truncation
         self.steps += 1
         trunc = (self.steps >= cfg.max_steps) & active
         self.done_persistent |= term | trunc
@@ -396,10 +394,15 @@ class ComposeEnv:
                     died_coll=died_reg & active & ~frozen, died_ws=died_reg & active & ~frozen,
                     died_drift=died_drift & active & ~frozen, fam=self.fam,
                     progress=(self.phi - self.phi0) / cfg.L0)
+        obs_pre = self._obs()                      # observation at the terminal state, before any reset
+        info['terminal_obs'] = obs_pre
+        info['episode_done'] = term | trunc
         if auto_reset:
             rows = self.done_persistent.nonzero().squeeze(1)
             if rows.numel():
                 self._sample_tasks(rows)
             self.done_persistent[:] = False
-        obs = self._obs()
+            obs = self._obs() if rows.numel() else obs_pre
+        else:
+            obs = obs_pre
         return obs, reward / cfg.success_reward, term, trunc, info

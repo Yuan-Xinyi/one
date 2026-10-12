@@ -1,3 +1,21 @@
 start gen_train4 00:37
 start gen_all8 00:37
 start spec_pen_line_cone 00:38
+done spec_pen_line_cone 01:16
+start spec_brush_line 01:16
+done gen_train4 01:22
+start spec_pen_sphere 01:23
+done gen_all8 01:28
+start spec_brush_plane 01:28
+done spec_brush_line 02:05
+start spec_pen_cylinder 02:06
+done spec_pen_sphere 02:08
+start spec_face_plane 02:08
+done spec_brush_plane 02:12
+start spec_pen_plane 02:13
+done spec_pen_cylinder 02:35
+start spec_pen_line 02:35
+done spec_face_plane 02:37
+done spec_pen_plane 02:39
+done spec_pen_line 02:51
+queue finished Sun Oct 11 02:51:54 AM JST 2026

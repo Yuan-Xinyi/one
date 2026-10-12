@@ -47,8 +47,10 @@ class ArmCollision:
         J = (col * moves.view(1, -1, 7, 1)).permute(0, 1, 3, 2)                                    # (B,Np,3,7)
         return pts, link, rad, J
 
-    def margin(self, T, sph_c, sph_r, sph_act, floor_z, extra=None):
-        """Minimum margin (B,) and its joint-space gradient (B,7).
+    def margin(self, T, sph_c, sph_r, sph_act, floor_z, extra=None, sph_v=None):
+        """Minimum margin (B,), its joint-space gradient (B,7) and, when the
+        spheres move (sph_v (B,M,3)), the margin's external drift rate (B,)
+        d m / d t at fixed q = -(n . v_sphere) of the active pair (0 for the floor).
         sph_c (B,M,3), sph_r (B,M), sph_act (B,M) bool; floor_z float."""
         pts, link, rad, J = self.points(T, extra)
         B, Np = pts.shape[:2]
@@ -67,7 +69,13 @@ class ArmCollision:
         n_k = all_n[torch.arange(B), k]                                                            # (B,3)
         J_k = all_J[torch.arange(B), k]                                                            # (B,3,7)
         g = (n_k.unsqueeze(1) @ J_k).squeeze(1)
-        return m, g
+        if sph_v is None:
+            return m, g
+        M = sph_c.shape[1]
+        is_sph = k < Np * M
+        v_k = sph_v[torch.arange(B), (k % M).clamp(max=M - 1)]                                    # (B,3)
+        drift = torch.where(is_sph, -(n_k * v_k).sum(-1), torch.zeros_like(m))
+        return m, g, drift
 
 
 if __name__ == '__main__':

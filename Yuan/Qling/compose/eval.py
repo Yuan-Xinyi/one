@@ -19,6 +19,7 @@ ap.add_argument('--families', nargs='*', default=list(FAMILIES))
 ap.add_argument('--n', type=int, default=2048)
 ap.add_argument('--seed', type=int, default=4242)
 ap.add_argument('--k_margin', type=float, default=1.0)
+ap.add_argument('--lookahead', type=float, default=0.5, help='margin law: use m + lookahead * external drift [s]')
 args = ap.parse_args()
 dev = 'cuda'
 cfg_path = args.config or 'compose/configs/gen_all8.yaml'
@@ -48,7 +49,8 @@ for fam in args.families:
                     m_jl = 1 - q_bar.abs(); g_jl = torch.diag_embed(-torch.sign(q_bar) * 2 / (env.hi - env.lo))
                     mr, gmr = env._regions(p, R, J)
                     tau = 0.1
-                    ms = torch.cat([m_jl, torch.where(env.reg_act, mr, torch.ones_like(mr))], 1)
+                    mr_eff = mr + args.lookahead * env.m_drift
+                    ms = torch.cat([m_jl, torch.where(env.reg_act, mr_eff, torch.ones_like(mr))], 1)
                     gs = torch.cat([g_jl, torch.where(env.reg_act.unsqueeze(-1), gmr, torch.zeros_like(gmr))], 1)
                     w = torch.softmax(-ms / tau, dim=1)
                     g_soft = (w.unsqueeze(-1) * gs).sum(1)

@@ -24,11 +24,11 @@ env = ComposeEnv(ComposeConfig(**dict(kw, n_envs=args.n, seed=args.seed, familie
 ag = Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5, squashed_entropy=True).to(dev)
 ag.load_state_dict(torch.load(args.ckpt, map_location=dev)); ag.eval()
 env.gen.manual_seed(args.seed); obs = env.reset()
-qs = [env.q.clone()]; t_succ = torch.full((args.n,), -1, device=dev)
+qs = [env.q.clone()]; sphs = [env.sph_c.clone()]; t_succ = torch.full((args.n,), -1, device=dev)
 with torch.no_grad():
     for t in range(env.cfg.max_steps):
         obs, r, term, trunc, info = env.step(ag.actor_mean(obs), auto_reset=False)
-        qs.append(env.q.clone())
+        qs.append(env.q.clone()); sphs.append(env.sph_c.clone())
         new = info['success'] & (t_succ < 0); t_succ[new] = t + 1
         if env.done_persistent.all():
             break
@@ -43,6 +43,6 @@ np.savez(args.out, q=Q, r_tool=env.r_tool[i].cpu().numpy(), p_act=env.p_act[i].c
          s_pt=env.s_pt[i].cpu().numpy(), s_dir=env.s_dir[i].cpu().numpy(), s_rad=env.s_rad[i].cpu().numpy(),
          reg_act=env.reg_act[i].cpu().numpy(), reg_n=env.reg_n[i].cpu().numpy(), reg_r=env.reg_r[i].cpu().numpy(),
          prog_dir=env.prog_dir[i].cpu().numpy(), prog_c=env.prog_c[i].cpu().numpy(), prog_type=int(env.prog_type[i]),
-         sph_c=env.sph_c[i].cpu().numpy(), sph_r=env.sph_r[i].cpu().numpy(), sph_act=env.sph_act[i].cpu().numpy(), floor_z=env.cfg.floor_z,
+         sph_c=torch.stack(sphs)[:T + 3, i].cpu().numpy(), sph_r=env.sph_r[i].cpu().numpy(), sph_act=env.sph_act[i].cpu().numpy(), floor_z=env.cfg.floor_z,
          L0=env.cfg.L0, tcp_offset=env.cfg.tcp_offset, dt=env.cfg.dt, family=args.family)
 print(f'recorded env {i}: {T} steps ({T * env.cfg.dt:.1f} s) -> {args.out}')

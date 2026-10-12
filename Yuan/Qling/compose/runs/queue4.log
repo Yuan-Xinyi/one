@@ -1,0 +1,11 @@
+start gen_obs8 18:21
+start spec_brush_line_obs 18:22
+cp: cannot stat 'compose/runs/spec_brush_line_obs/agent.pt': No such file or directory
+done spec_brush_line_obs 18:22
+cp: cannot stat 'compose/runs/gen_obs8/agent.pt': No such file or directory
+done gen_obs8 18:22
+start spec_pen_sphere_obs 18:22
+cp: cannot stat 'compose/runs/spec_pen_sphere_obs/agent.pt': No such file or directory
+done spec_pen_sphere_obs 18:22
+queue finished Mon Oct 12 06:22:55 PM JST 2026
+retry after OOM (3 runs + eval exceeded 24 GB): PAR=2

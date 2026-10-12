@@ -1,0 +1,50 @@
+upd    10  step   1310720  ep_rew nan  ep_len nan  kl 0.0159  sigma 0.57  37,376 sps
+[eval] success=0.072265625  placed=0.083984375  progress_mean=0.44877633452415466  progress_median=0.41072627902030945  died_jl=285  died_coll=137  died_ws=137  died_drift=10  seconds=3.8
+upd    20  step   2621440  ep_rew nan  ep_len nan  kl 0.0135  sigma 0.56  37,328 sps
+upd    30  step   3932160  ep_rew nan  ep_len nan  kl 0.0209  sigma 0.57  38,984 sps
+[eval] success=0.068359375  placed=0.083984375  progress_mean=0.4486095905303955  progress_median=0.4297555685043335  died_jl=253  died_coll=103  died_ws=103  died_drift=10  seconds=3.9
+upd    40  step   5242880  ep_rew nan  ep_len nan  kl 0.0246  sigma 0.59  37,689 sps
+[eval] success=0.083984375  placed=0.111328125  progress_mean=0.465602844953537  progress_median=0.43855753540992737  died_jl=223  died_coll=192  died_ws=192  died_drift=11  seconds=3.8
+upd    50  step   6553600  ep_rew nan  ep_len nan  kl 0.0164  sigma 0.59  36,486 sps
+upd    60  step   7864320  ep_rew nan  ep_len nan  kl 0.0202  sigma 0.60  37,261 sps
+[eval] success=0.08984375  placed=0.1171875  progress_mean=0.47217637300491333  progress_median=0.44668442010879517  died_jl=223  died_coll=208  died_ws=208  died_drift=8  seconds=3.9
+upd    70  step   9175040  ep_rew nan  ep_len nan  kl 0.0152  sigma 0.60  36,520 sps
+[eval] success=0.09375  placed=0.119140625  progress_mean=0.4812350273132324  progress_median=0.46326375007629395  died_jl=201  died_coll=203  died_ws=203  died_drift=15  seconds=3.8
+upd    80  step  10485760  ep_rew nan  ep_len nan  kl 0.0211  sigma 0.60  36,024 sps
+upd    90  step  11796480  ep_rew nan  ep_len nan  kl 0.0152  sigma 0.61  35,790 sps
+[eval] success=0.08984375  placed=0.12109375  progress_mean=0.48190587759017944  progress_median=0.45667505264282227  died_jl=215  died_coll=206  died_ws=206  died_drift=11  seconds=3.8
+upd   100  step  13107200  ep_rew nan  ep_len nan  kl 0.0147  sigma 0.61  35,225 sps
+[eval] success=0.1015625  placed=0.125  progress_mean=0.48501625657081604  progress_median=0.4602741301059723  died_jl=202  died_coll=218  died_ws=218  died_drift=6  seconds=3.8
+upd   110  step  14417920  ep_rew nan  ep_len nan  kl 0.0158  sigma 0.61  34,735 sps
+upd   120  step  15728640  ep_rew nan  ep_len nan  kl 0.0149  sigma 0.61  34,685 sps
+[eval] success=0.103515625  placed=0.12890625  progress_mean=0.48574069142341614  progress_median=0.4680408537387848  died_jl=200  died_coll=224  died_ws=224  died_drift=4  seconds=3.8
+upd   130  step  17039360  ep_rew nan  ep_len nan  kl 0.0153  sigma 0.61  34,368 sps
+[eval] success=0.109375  placed=0.134765625  progress_mean=0.4907321035861969  progress_median=0.4668080508708954  died_jl=215  died_coll=203  died_ws=203  died_drift=9  seconds=3.8
+upd   140  step  18350080  ep_rew nan  ep_len nan  kl 0.0150  sigma 0.61  34,068 sps
+upd   150  step  19660800  ep_rew nan  ep_len nan  kl 0.0118  sigma 0.60  34,065 sps
+[eval] success=0.10546875  placed=0.126953125  progress_mean=0.49210190773010254  progress_median=0.46904122829437256  died_jl=221  died_coll=195  died_ws=195  died_drift=9  seconds=3.8
+upd   160  step  20971520  ep_rew nan  ep_len nan  kl 0.0118  sigma 0.60  33,854 sps
+[eval] success=0.10546875  placed=0.12890625  progress_mean=0.4895130693912506  progress_median=0.46659427881240845  died_jl=200  died_coll=218  died_ws=218  died_drift=5  seconds=3.8
+upd   170  step  22282240  ep_rew nan  ep_len nan  kl 0.0132  sigma 0.59  33,640 sps
+upd   180  step  23592960  ep_rew nan  ep_len nan  kl 0.0145  sigma 0.59  33,666 sps
+[eval] success=0.1015625  placed=0.1328125  progress_mean=0.49544060230255127  progress_median=0.48181235790252686  died_jl=196  died_coll=224  died_ws=224  died_drift=10  seconds=3.8
+upd   190  step  24903680  ep_rew nan  ep_len nan  kl 0.0131  sigma 0.58  33,514 sps
+[eval] success=0.10546875  placed=0.130859375  progress_mean=0.4964584410190582  progress_median=0.4840279817581177  died_jl=204  died_coll=220  died_ws=220  died_drift=4  seconds=3.8
+upd   200  step  26214400  ep_rew nan  ep_len nan  kl 0.0130  sigma 0.58  33,355 sps
+upd   210  step  27525120  ep_rew nan  ep_len nan  kl 0.0094  sigma 0.57  33,384 sps
+[eval] success=0.109375  placed=0.142578125  progress_mean=0.500349760055542  progress_median=0.479809045791626  died_jl=203  died_coll=214  died_ws=214  died_drift=13  seconds=3.9
+upd   220  step  28835840  ep_rew nan  ep_len nan  kl 0.0092  sigma 0.57  33,258 sps
+[eval] success=0.10546875  placed=0.1328125  progress_mean=0.4912850856781006  progress_median=0.4698621332645416  died_jl=205  died_coll=202  died_ws=202  died_drift=12  seconds=3.8
+upd   230  step  30146560  ep_rew nan  ep_len nan  kl 0.0114  sigma 0.56  33,123 sps
+upd   240  step  31457280  ep_rew nan  ep_len nan  kl 0.0099  sigma 0.56  33,158 sps
+[eval] success=0.109375  placed=0.1328125  progress_mean=0.49487948417663574  progress_median=0.47159722447395325  died_jl=217  died_coll=184  died_ws=184  died_drift=7  seconds=3.8
+upd   250  step  32768000  ep_rew nan  ep_len nan  kl 0.0082  sigma 0.55  33,060 sps
+upd   260  step  34078720  ep_rew nan  ep_len nan  kl 0.0090  sigma 0.55  33,071 sps
+[eval] success=0.107421875  placed=0.130859375  progress_mean=0.4951343238353729  progress_median=0.46806800365448  died_jl=210  died_coll=193  died_ws=193  died_drift=5  seconds=3.8
+upd   270  step  35389440  ep_rew nan  ep_len nan  kl 0.0075  sigma 0.54  33,371 sps
+[eval] success=0.107421875  placed=0.1328125  progress_mean=0.4972479045391083  progress_median=0.4765738844871521  died_jl=194  died_coll=218  died_ws=218  died_drift=7  seconds=3.0
+upd   280  step  36700160  ep_rew nan  ep_len nan  kl 0.0063  sigma 0.54  33,787 sps
+upd   290  step  38010880  ep_rew nan  ep_len nan  kl 0.0050  sigma 0.54  34,565 sps
+[eval] success=0.111328125  placed=0.1328125  progress_mean=0.49627983570098877  progress_median=0.47551825642585754  died_jl=192  died_coll=212  died_ws=212  died_drift=8  seconds=1.9
+upd   300  step  39321600  ep_rew nan  ep_len nan  kl 0.0030  sigma 0.54  35,261 sps
+done in 18.7 min -> compose/runs/hard_spec_pen_line_cone

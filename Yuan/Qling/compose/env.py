@@ -73,6 +73,9 @@ class ComposeConfig:
     sph_gap_hi: float = 0.18
     floor_z: float = -0.46
     coll_scale: float = 0.10        # margin normalisation [m]
+    sph_v_lo: float = 0.05          # moving obstacles ('_dyn' families): speed range [m/s]
+    sph_v_hi: float = 0.25
+    obs_drift: bool = False         # observe each region margin's external drift rate (needed for moving obstacles)
     start_mode: str = 'wp0'         # trainer compatibility
     eps_cand: float = 0.0
     goal_eps: float = 0.05
@@ -110,6 +113,8 @@ class ComposeEnv:
         self.sph_c = torch.zeros((B, cfg.n_sph, 3), device=dev)
         self.sph_r = torch.zeros((B, cfg.n_sph), device=dev)
         self.sph_act = torch.zeros((B, cfg.n_sph), dtype=torch.bool, device=dev)
+        self.sph_v = torch.zeros((B, cfg.n_sph, 3), device=dev)
+        self.m_drift = torch.zeros((B, MAXR), device=dev)
         self.coll = ArmCollision(self.kin, dev)
         self.prog_type = torch.zeros(B, dtype=torch.long, device=dev)   # 0 linear (dir), 1 angle about axis through centre
         self.prog_dir = torch.zeros((B, 3), device=dev)
@@ -125,7 +130,7 @@ class ComposeEnv:
         self.L0 = torch.full((B,), cfg.L0, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
         self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + MAXR * (1 + 7) + 1 + 1
-                        + (MAXP if cfg.obs_curvature else 0))
+                        + (MAXP if cfg.obs_curvature else 0) + (MAXR if cfg.obs_drift else 0))
         self.act_dim = 8
 
     # ------------------------------------------------------------ kinematics
@@ -196,9 +201,10 @@ class ComposeEnv:
         if bool(self.reg_act[:, 1].any()):
             T = self.kin.link_transforms(self.q)
             x, _ = self._points(p, R, J)
-            mc, gc = self.coll.margin(T, self.sph_c, self.sph_r, self.sph_act, self.cfg.floor_z, extra=x)
+            mc, gc, dr = self.coll.margin(T, self.sph_c, self.sph_r, self.sph_act, self.cfg.floor_z, extra=x, sph_v=self.sph_v)
             m = m.clone(); gm = gm.clone()
             m[:, 1] = mc / self.cfg.coll_scale; gm[:, 1] = gc / self.cfg.coll_scale
+            self.m_drift = torch.zeros_like(m); self.m_drift[:, 1] = dr / self.cfg.coll_scale
         return m, gm
 
     def _projector(self, A):
@@ -251,7 +257,7 @@ class ComposeEnv:
             m = fam == fi
             if not m.any():
                 continue
-            has_obs = full.endswith('_obs')
+            has_obs = full.endswith('_obs') or full.endswith('_dyn')
             core = full[:-4] if has_obs else full
             name = core[:-5] if (core.endswith('_cone') and core != 'pen_line_cone') else core
             idx = m.nonzero().squeeze(1)
@@ -324,7 +330,9 @@ class ComposeEnv:
         x, _ = self._points(p, R, J, r_tool)
         sph_c = torch.zeros((n, cfg.n_sph, 3), device=dev); sph_r = torch.zeros((n, cfg.n_sph), device=dev)
         sph_act = torch.zeros((n, cfg.n_sph), dtype=torch.bool, device=dev)
-        obs_rows = torch.tensor([self.fam_names[int(f)].endswith('_obs') for f in fam], device=dev)
+        obs_rows = torch.tensor([self.fam_names[int(f)].endswith(('_obs', '_dyn')) for f in fam], device=dev)
+        dyn_rows = torch.tensor([self.fam_names[int(f)].endswith('_dyn') for f in fam], device=dev)
+        sph_v = torch.zeros((n, cfg.n_sph, 3), device=dev)
         if obs_rows.any():
             reg_act[:, 1] = obs_rows
             x0 = x[:, 0]
@@ -351,6 +359,13 @@ class ComposeEnv:
                 sph_c = torch.where(bad.view(-1, 1, 1), sph_c + 0.08 * self._unit(off_t), sph_c)
             mc, _ = self.coll.margin(T, sph_c, sph_r, sph_act, cfg.floor_z, extra=x)
             sph_act = sph_act & (mc >= 0.02).unsqueeze(1)
+            # moving obstacles: head towards a random point of the path (crossing it), random speed
+            if dyn_rows.any():
+                tgt = x0.unsqueeze(1) + (0.05 + 0.3 * torch.rand((n, cfg.n_sph, 1), generator=g).to(dev)) * cfg.L0 * tdir.unsqueeze(1)
+                tgt = tgt + 0.05 * torch.randn((n, cfg.n_sph, 3), generator=g).to(dev)
+                vdir = self._unit(tgt - sph_c)
+                spd = cfg.sph_v_lo + (cfg.sph_v_hi - cfg.sph_v_lo) * torch.rand((n, cfg.n_sph, 1), generator=g).to(dev)
+                sph_v = torch.where(dyn_rows.view(-1, 1, 1), vdir * spd, sph_v)
         # set reference points pass through the start points; sphere/cylinder centres
         s_pt = x.clone()
         s_pt = torch.where((eq_type >= 3).unsqueeze(-1), prog_c.unsqueeze(1).expand(-1, MAXP, -1), s_pt)
@@ -360,7 +375,7 @@ class ComposeEnv:
         for name_, val in (('fam', fam), ('q', q), ('r_tool', r_tool), ('p_act', p_act), ('eq_type', eq_type), ('s_pt', s_pt),
                            ('s_dir', s_dir), ('s_rad', s_rad), ('reg_act', reg_act), ('reg_pt', reg_pt), ('reg_c', reg_c),
                            ('reg_n', reg_n), ('reg_r', reg_r), ('prog_type', prog_type), ('prog_dir', prog_dir),
-                           ('prog_c', prog_c), ('prog_scale', prog_scale), ('sph_c', sph_c), ('sph_r', sph_r), ('sph_act', sph_act)):
+                           ('prog_c', prog_c), ('prog_scale', prog_scale), ('sph_c', sph_c), ('sph_r', sph_r), ('sph_act', sph_act), ('sph_v', sph_v)):
             getattr(self, name_)[rows] = val
         if not hasattr(self, 'prog_e1'):
             self.prog_e1 = torch.zeros((self.cfg.n_envs, 3), device=dev)
@@ -395,6 +410,8 @@ class ComposeEnv:
         parts += [pg_dir, rate, m_obs, (pgm * ract.unsqueeze(-1)).reshape(A.shape[0], -1),
                   (res.norm(dim=1) / cfg.drift_tol).unsqueeze(1),
                   ((self.phi - self.phi0) / cfg.L0).unsqueeze(1)]
+        if cfg.obs_drift:
+            parts.append((self.m_drift * ract).clamp(-5, 5))
         if cfg.obs_curvature:
             # direction of each point's motion under the projected progress velocity, and the normal
             # curvature of its set along that direction: 0 for planes/lines, 1/R on a sphere,
@@ -434,6 +451,7 @@ class ComposeEnv:
             _, Ap2 = self._projector(A2)
             q_new = (q_new - (Ap2 @ res2.unsqueeze(-1)).squeeze(-1)).clamp(self.lo, self.hi)
         frozen = self.succ_latch & active
+        self.sph_c = self.sph_c + cfg.dt * self.sph_v * (active & ~frozen).view(-1, 1, 1).float()
         q_new = torch.where((active & ~frozen).unsqueeze(1), q_new, self.q)
         self.q = q_new
         p, R, J = self._fk(self.q)

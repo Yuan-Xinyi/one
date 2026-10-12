@@ -1,0 +1,37 @@
+upd    10  step   1310720  ep_rew nan  ep_len nan  kl 0.0113  sigma 0.58  9,734 sps
+[eval] success=0.8125  placed=0.849609375  progress_mean=0.9193400144577026  progress_median=0.9778368473052979  died_jl=67  died_coll=0  died_ws=0  died_drift=0  seconds=9.6
+upd    20  step   2621440  ep_rew nan  ep_len nan  kl 0.0154  sigma 0.55  9,218 sps
+upd    30  step   3932160  ep_rew nan  ep_len nan  kl 0.0139  sigma 0.54  9,207 sps
+[eval] success=0.8203125  placed=0.853515625  progress_mean=0.9212964177131653  progress_median=0.9793445467948914  died_jl=70  died_coll=0  died_ws=0  died_drift=1  seconds=8.4
+upd    40  step   5242880  ep_rew nan  ep_len nan  kl 0.0105  sigma 0.53  9,408 sps
+[eval] success=0.8203125  placed=0.857421875  progress_mean=0.9217198491096497  progress_median=0.9781098365783691  died_jl=68  died_coll=0  died_ws=0  died_drift=0  seconds=10.0
+upd    50  step   6553600  ep_rew nan  ep_len nan  kl 0.0189  sigma 0.53  8,992 sps
+upd    60  step   7864320  ep_rew nan  ep_len nan  kl 0.0118  sigma 0.53  8,947 sps
+[eval] success=0.818359375  placed=0.859375  progress_mean=0.9226069450378418  progress_median=0.9809574484825134  died_jl=67  died_coll=0  died_ws=0  died_drift=0  seconds=8.5
+upd    70  step   9175040  ep_rew nan  ep_len nan  kl 0.0132  sigma 0.52  8,677 sps
+[eval] success=0.82421875  placed=0.859375  progress_mean=0.9243124127388  progress_median=0.9798632264137268  died_jl=71  died_coll=0  died_ws=0  died_drift=0  seconds=5.9
+upd    80  step  10485760  ep_rew nan  ep_len nan  kl 0.0107  sigma 0.52  8,940 sps
+upd    90  step  11796480  ep_rew nan  ep_len nan  kl 0.0113  sigma 0.53  9,241 sps
+[eval] success=0.833984375  placed=0.865234375  progress_mean=0.9241185784339905  progress_median=0.9797158241271973  died_jl=60  died_coll=0  died_ws=0  died_drift=2  seconds=5.9
+upd   100  step  13107200  ep_rew nan  ep_len nan  kl 0.0140  sigma 0.53  9,434 sps
+[eval] success=0.833984375  placed=0.8671875  progress_mean=0.9255068302154541  progress_median=0.980443000793457  died_jl=60  died_coll=0  died_ws=0  died_drift=1  seconds=5.8
+upd   110  step  14417920  ep_rew nan  ep_len nan  kl 0.0185  sigma 0.54  9,600 sps
+upd   120  step  15728640  ep_rew nan  ep_len nan  kl 0.0105  sigma 0.55  9,775 sps
+[eval] success=0.828125  placed=0.865234375  progress_mean=0.9257326722145081  progress_median=0.9800098538398743  died_jl=69  died_coll=0  died_ws=0  died_drift=0  seconds=5.8
+upd   130  step  17039360  ep_rew nan  ep_len nan  kl 0.0088  sigma 0.55  9,896 sps
+[eval] success=0.830078125  placed=0.865234375  progress_mean=0.9257116317749023  progress_median=0.9806659817695618  died_jl=66  died_coll=0  died_ws=0  died_drift=1  seconds=5.9
+upd   140  step  18350080  ep_rew nan  ep_len nan  kl 0.0100  sigma 0.55  10,002 sps
+upd   150  step  19660800  ep_rew nan  ep_len nan  kl 0.0127  sigma 0.56  10,126 sps
+[eval] success=0.833984375  placed=0.865234375  progress_mean=0.9248634576797485  progress_median=0.9799614548683167  died_jl=57  died_coll=0  died_ws=0  died_drift=1  seconds=5.9
+upd   160  step  20971520  ep_rew nan  ep_len nan  kl 0.0085  sigma 0.56  10,212 sps
+[eval] success=0.833984375  placed=0.869140625  progress_mean=0.9254041910171509  progress_median=0.9803756475448608  died_jl=64  died_coll=0  died_ws=0  died_drift=1  seconds=5.9
+upd   170  step  22282240  ep_rew nan  ep_len nan  kl 0.0088  sigma 0.56  10,292 sps
+upd   180  step  23592960  ep_rew nan  ep_len nan  kl 0.0092  sigma 0.56  10,419 sps
+[eval] success=0.830078125  placed=0.869140625  progress_mean=0.9238512516021729  progress_median=0.9774813055992126  died_jl=62  died_coll=0  died_ws=0  died_drift=1  seconds=5.9
+upd   190  step  24903680  ep_rew nan  ep_len nan  kl 0.0092  sigma 0.56  10,540 sps
+[eval] success=0.830078125  placed=0.865234375  progress_mean=0.9242234230041504  progress_median=0.9792101383209229  died_jl=69  died_coll=0  died_ws=0  died_drift=1  seconds=4.4
+upd   200  step  26214400  ep_rew nan  ep_len nan  kl 0.0064  sigma 0.56  10,741 sps
+upd   210  step  27525120  ep_rew nan  ep_len nan  kl 0.0053  sigma 0.56  10,942 sps
+[eval] success=0.826171875  placed=0.8671875  progress_mean=0.9248731136322021  progress_median=0.9798182249069214  died_jl=68  died_coll=0  died_ws=0  died_drift=3  seconds=4.3
+upd   220  step  28835840  ep_rew nan  ep_len nan  kl 0.0039  sigma 0.55  11,115 sps
+done in 44.2 min -> compose/runs/spec_brush_plane

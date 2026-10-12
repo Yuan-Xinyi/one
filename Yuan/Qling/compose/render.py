@@ -45,10 +45,13 @@ def main():
     elif eq_type[k0] == 2:    # line
         ossop.cylinder(spos=tuple(s_pt[k0] - 0.7 * s_dir[k0]), epos=tuple(s_pt[k0] + 0.7 * s_dir[k0]), radius=0.004, rgb=(0.15, 0.35, 0.85)).attach_to(scene)
     # obstacles
+    sph_objs = []
     if 'sph_act' in d.files:
-        for cc, rr, aa in zip(d['sph_c'], d['sph_r'], d['sph_act']):
+        sph_traj = d['sph_c'] if d['sph_c'].ndim == 3 else d['sph_c'][None].repeat(T, 0)      # (T,M,3)
+        for k, (rr, aa) in enumerate(zip(d['sph_r'], d['sph_act'])):
             if aa:
-                ossop.sphere(pos=tuple(cc), radius=float(rr), segments=24, rgb=(0.85, 0.55, 0.20), alpha=0.9).attach_to(scene)
+                o = ossop.sphere(pos=tuple(sph_traj[0, k]), radius=float(rr), segments=24, rgb=(0.85, 0.55, 0.20), alpha=0.9)
+                o.attach_to(scene); sph_objs.append((o, k))
     # progress arrow from the start
     ossop.arrow(spos=tuple(pts[0, k0]), epos=tuple(pts[0, k0] + 0.25 * prog_dir), shaft_radius=0.004, head_radius=0.01, head_length=0.02, rgb=(0.15, 0.65, 0.25)).attach_to(scene)
     links = []
@@ -69,6 +72,8 @@ def main():
             o.set_rotmat_pos(rotmat=Tl[i, :3, :3], pos=Tl[i, :3, 3])
         gripper.set_rotmat_pos(rotmat=Tl[7, :3, :3], pos=Tl[7, :3, 3])
         brush.set_rotmat_pos(rotmat=tool_T[t, :3, :3], pos=tool_T[t, :3, 3])
+        for o, k in sph_objs:
+            o.set_rotmat_pos(rotmat=np.eye(3), pos=sph_traj[min(t, len(sph_traj) - 1), k])
         for s, k in zip(dots, act):
             s.set_rotmat_pos(rotmat=np.eye(3), pos=pts[t, k])
         if t - last_trail >= 4 and n_out >= 10:

@@ -1,0 +1,33 @@
+== baseline margin
+pen_plane_obs  success 0.713  progress mean 0.866 median 1.000  deaths {'jl': 0, 'drift': 0, 'cone': 0, 'collision': 34, 'tol': 0}
+pen_line_obs   success 0.609  progress mean 0.795 median 1.000  deaths {'jl': 3, 'drift': 0, 'cone': 0, 'collision': 5, 'tol': 0}
+pen_line_cone_obs success 0.446  progress mean 0.689 median 0.880  deaths {'jl': 17, 'drift': 2, 'cone': 826, 'collision': 48, 'tol': 0}
+face_plane_obs success 0.435  progress mean 0.733 median 0.892  deaths {'jl': 3, 'drift': 0, 'cone': 0, 'collision': 26, 'tol': 0}
+brush_plane_obs success 0.683  progress mean 0.863 median 1.000  deaths {'jl': 1, 'drift': 0, 'cone': 0, 'collision': 16, 'tol': 0}
+brush_line_obs success 0.286  progress mean 0.628 median 0.686  deaths {'jl': 1, 'drift': 0, 'cone': 0, 'collision': 13, 'tol': 0}
+pen_sphere_obs success 0.804  progress mean 0.881 median 1.000  deaths {'jl': 0, 'drift': 1, 'cone': 0, 'collision': 41, 'tol': 0}
+pen_cylinder_obs success 0.746  progress mean 0.871 median 1.000  deaths {'jl': 1, 'drift': 0, 'cone': 0, 'collision': 38, 'tol': 0}
+brush_line_cone_obs success 0.392  progress mean 0.669 median 0.812  deaths {'jl': 23, 'drift': 3, 'cone': 186, 'collision': 53, 'tol': 0}
+MEAN success 0.568 progress 0.777
+== baseline progress
+pen_plane_obs  success 0.667  progress mean 0.809 median 1.000  deaths {'jl': 46, 'drift': 2, 'cone': 0, 'collision': 422, 'tol': 0}
+pen_line_obs   success 0.615  progress mean 0.805 median 1.000  deaths {'jl': 198, 'drift': 13, 'cone': 0, 'collision': 308, 'tol': 0}
+pen_line_cone_obs success 0.026  progress mean 0.351 median 0.290  deaths {'jl': 14, 'drift': 3, 'cone': 1842, 'collision': 139, 'tol': 0}
+face_plane_obs success 0.521  progress mean 0.720 median 1.000  deaths {'jl': 263, 'drift': 12, 'cone': 0, 'collision': 492, 'tol': 0}
+brush_plane_obs success 0.658  progress mean 0.807 median 1.000  deaths {'jl': 132, 'drift': 5, 'cone': 0, 'collision': 415, 'tol': 0}
+brush_line_obs success 0.504  progress mean 0.745 median 1.000  deaths {'jl': 329, 'drift': 37, 'cone': 0, 'collision': 299, 'tol': 0}
+pen_sphere_obs success 0.676  progress mean 0.801 median 1.000  deaths {'jl': 28, 'drift': 1, 'cone': 0, 'collision': 558, 'tol': 0}
+pen_cylinder_obs success 0.660  progress mean 0.803 median 1.000  deaths {'jl': 42, 'drift': 2, 'cone': 0, 'collision': 458, 'tol': 0}
+brush_line_cone_obs success 0.172  progress mean 0.488 median 0.400  deaths {'jl': 81, 'drift': 9, 'cone': 1347, 'collision': 224, 'tol': 0}
+MEAN success 0.500 progress 0.703
+== baseline progress --clip
+pen_plane_obs  success 0.794  progress mean 0.922 median 1.000  deaths {'jl': 76, 'drift': 2, 'cone': 0, 'collision': 26, 'tol': 0}
+pen_line_obs   success 0.695  progress mean 0.866 median 1.000  deaths {'jl': 232, 'drift': 14, 'cone': 0, 'collision': 12, 'tol': 0}
+pen_line_cone_obs success 0.490  progress mean 0.739 median 0.981  deaths {'jl': 114, 'drift': 7, 'cone': 217, 'collision': 33, 'tol': 0}
+face_plane_obs success 0.633  progress mean 0.848 median 1.000  deaths {'jl': 359, 'drift': 19, 'cone': 0, 'collision': 13, 'tol': 0}
+brush_plane_obs success 0.788  progress mean 0.928 median 1.000  deaths {'jl': 180, 'drift': 6, 'cone': 0, 'collision': 22, 'tol': 0}
+brush_line_obs success 0.563  progress mean 0.808 median 1.000  deaths {'jl': 370, 'drift': 42, 'cone': 0, 'collision': 7, 'tol': 0}
+pen_sphere_obs success 0.865  progress mean 0.938 median 1.000  deaths {'jl': 48, 'drift': 2, 'cone': 0, 'collision': 35, 'tol': 0}
+pen_cylinder_obs success 0.809  progress mean 0.923 median 1.000  deaths {'jl': 71, 'drift': 3, 'cone': 0, 'collision': 38, 'tol': 0}
+brush_line_cone_obs success 0.494  progress mean 0.752 median 0.980  deaths {'jl': 224, 'drift': 26, 'cone': 11, 'collision': 31, 'tol': 0}
+MEAN success 0.681 progress 0.858

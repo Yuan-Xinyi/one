@@ -1,0 +1,17 @@
+gen_dyn12 {'pen_plane_dyn': 0.708, 'pen_line_dyn': 0.545, 'pen_line_cone_dyn': 0.329, 'face_plane_dyn': 0.549, 'brush_plane_dyn': 0.693, 'brush_line_dyn': 0.382, 'pen_sphere_dyn': 0.754, 'pen_cylinder_dyn': 0.709, 'brush_line_cone_dyn': 0.263}
+spec_brush_line_dyn {'pen_plane_dyn': 0.629, 'pen_line_dyn': 0.532, 'pen_line_cone_dyn': 0.02, 'face_plane_dyn': 0.485, 'brush_plane_dyn': 0.621, 'brush_line_dyn': 0.416, 'pen_sphere_dyn': 0.635, 'pen_cylinder_dyn': 0.624, 'brush_line_cone_dyn': 0.146}
+spec_pen_sphere_dyn {'pen_plane_dyn': 0.762, 'pen_line_dyn': 0.549, 'pen_line_cone_dyn': 0.013, 'face_plane_dyn': 0.394, 'brush_plane_dyn': 0.71, 'brush_line_dyn': 0.165, 'pen_sphere_dyn': 0.839, 'pen_cylinder_dyn': 0.771, 'brush_line_cone_dyn': 0.022}
+gen_obs8 {'pen_plane_dyn': 0.725, 'pen_line_dyn': 0.523, 'pen_line_cone_dyn': 0.31, 'face_plane_dyn': 0.559, 'brush_plane_dyn': 0.71, 'brush_line_dyn': 0.361, 'pen_sphere_dyn': 0.786, 'pen_cylinder_dyn': 0.734, 'brush_line_cone_dyn': 0.25}
+| policy | pen_plane_dyn | pen_line_dyn | pen_line_cone_dyn | face_plane_dyn | brush_plane_dyn | brush_line_dyn | pen_sphere_dyn | pen_cylinder_dyn | brush_line_cone_dyn |
+|---|---|---|---|---|---|---|---|---|---|
+| gen_dyn12 | 0.708 / 0.83 | 0.545 / 0.70 | 0.329 / 0.54 | 0.549 / 0.73 | 0.693 / 0.83 | 0.382 / 0.60 | 0.754 / 0.83 | 0.709 / 0.84 | 0.263 / 0.50 |
+| spec_brush_line_dyn | 0.629 / 0.77 | 0.532 / 0.71 | 0.020 / 0.31 | 0.485 / 0.67 | 0.621 / 0.77 | 0.416 / 0.63 | 0.635 / 0.76 | 0.624 / 0.77 | 0.146 / 0.41 |
+| spec_pen_sphere_dyn | 0.762 / 0.86 | 0.549 / 0.68 | 0.013 / 0.19 | 0.394 / 0.72 | 0.710 / 0.86 | 0.165 / 0.56 | 0.839 / 0.89 | 0.771 / 0.87 | 0.022 / 0.27 |
+| gen_obs8 | 0.725 / 0.84 | 0.523 / 0.67 | 0.310 / 0.49 | 0.559 / 0.73 | 0.710 / 0.84 | 0.361 / 0.57 | 0.786 / 0.85 | 0.734 / 0.85 | 0.250 / 0.47 |
+| baseline_margin | 0.667 / 0.81 | 0.449 / 0.60 | 0.271 / 0.46 | 0.415 / 0.67 | 0.662 / 0.82 | 0.218 / 0.45 | 0.750 / 0.82 | 0.702 / 0.82 | 0.218 / 0.42 |
+| baseline_progress | 0.604 / 0.75 | 0.513 / 0.70 | 0.021 / 0.33 | 0.456 / 0.65 | 0.584 / 0.74 | 0.396 / 0.62 | 0.593 / 0.73 | 0.598 / 0.75 | 0.146 / 0.43 |
+| baseline_progress+clip | 0.761 / 0.89 | 0.646 / 0.82 | 0.384 / 0.62 | 0.600 / 0.81 | 0.763 / 0.91 | 0.541 / 0.78 | 0.836 / 0.91 | 0.778 / 0.90 | 0.428 / 0.67 |
+
+(success rate / mean progress ratio, 2048 held-out tasks per family, seed 4242)
+
+dyn table finished Mon Oct 12 09:03:21 PM JST 2026

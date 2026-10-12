@@ -1,0 +1,24 @@
+== escape steps 0
+  pen_plane_cone_band                      success 0.510  failures 1004: stalled >= 50% of steps 731, stalled 10-50% 99, mostly moving 174; failed-episode progress median 0.49
+  pen_plane_cone_obs_wall_band             success 0.456  failures 1114: stalled >= 50% of steps 801, stalled 10-50% 145, mostly moving 168; failed-episode progress median 0.44
+  brush_line_cone_obs_wall_band            success 0.511  failures 1001: stalled >= 50% of steps 751, stalled 10-50% 57, mostly moving 193; failed-episode progress median 0.49
+  face_plane_cone_obs_wall_band            success 0.560  failures 902: stalled >= 50% of steps 571, stalled 10-50% 238, mostly moving 93; failed-episode progress median 0.49
+  pen_plane_cone_obs                       success 0.660  failures 696: stalled >= 50% of steps 532, stalled 10-50% 78, mostly moving 86; failed-episode progress median 0.54
+  brush_line_cone_wall                     success 0.538  failures 947: stalled >= 50% of steps 701, stalled 10-50% 37, mostly moving 209; failed-episode progress median 0.56
+  pen_plane_cone_obs_wall_band_roll_ball   success 0.456  failures 1114: stalled >= 50% of steps 786, stalled 10-50% 148, mostly moving 180; failed-episode progress median 0.45
+== escape steps 4
+  pen_plane_cone_band                      success 0.599  failures 821: stalled >= 50% of steps 22, stalled 10-50% 282, mostly moving 517; failed-episode progress median 0.50
+  pen_plane_cone_obs_wall_band             success 0.544  failures 934: stalled >= 50% of steps 42, stalled 10-50% 301, mostly moving 591; failed-episode progress median 0.45
+  brush_line_cone_obs_wall_band            success 0.515  failures 993: stalled >= 50% of steps 6, stalled 10-50% 270, mostly moving 717; failed-episode progress median 0.47
+  face_plane_cone_obs_wall_band            success 0.566  failures 889: stalled >= 50% of steps 6, stalled 10-50% 251, mostly moving 632; failed-episode progress median 0.48
+  pen_plane_cone_obs                       success 0.671  failures 673: stalled >= 50% of steps 1, stalled 10-50% 135, mostly moving 537; failed-episode progress median 0.51
+  brush_line_cone_wall                     success 0.540  failures 942: stalled >= 50% of steps 4, stalled 10-50% 265, mostly moving 673; failed-episode progress median 0.53
+  pen_plane_cone_obs_wall_band_roll_ball   success 0.526  failures 971: stalled >= 50% of steps 38, stalled 10-50% 331, mostly moving 602; failed-episode progress median 0.44
+== escape steps 10
+  pen_plane_cone_band                      success 0.589  failures 841: stalled >= 50% of steps 23, stalled 10-50% 7, mostly moving 811; failed-episode progress median 0.47
+  pen_plane_cone_obs_wall_band             success 0.533  failures 956: stalled >= 50% of steps 40, stalled 10-50% 15, mostly moving 901; failed-episode progress median 0.41
+  brush_line_cone_obs_wall_band            success 0.508  failures 1007: stalled >= 50% of steps 9, stalled 10-50% 7, mostly moving 991; failed-episode progress median 0.45
+  face_plane_cone_obs_wall_band            success 0.561  failures 900: stalled >= 50% of steps 5, stalled 10-50% 7, mostly moving 888; failed-episode progress median 0.46
+  pen_plane_cone_obs                       success 0.670  failures 676: stalled >= 50% of steps 1, stalled 10-50% 0, mostly moving 675; failed-episode progress median 0.47
+  brush_line_cone_wall                     success 0.537  failures 948: stalled >= 50% of steps 5, stalled 10-50% 3, mostly moving 940; failed-episode progress median 0.49
+  pen_plane_cone_obs_wall_band_roll_ball   success 0.516  failures 992: stalled >= 50% of steps 44, stalled 10-50% 17, mostly moving 931; failed-episode progress median 0.40

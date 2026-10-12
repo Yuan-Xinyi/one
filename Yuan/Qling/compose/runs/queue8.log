@@ -1,0 +1,9 @@
+start ineq_topk_s1 22:28
+start ineq_clip_s1 22:29
+done ineq_clip_s1 23:01
+start spec_quad_topk 23:01
+done ineq_topk_s1 23:02
+start spec_quad_clip 23:02
+done spec_quad_topk 23:41
+done spec_quad_clip 23:41
+queue finished Mon Oct 12 11:41:56 PM JST 2026

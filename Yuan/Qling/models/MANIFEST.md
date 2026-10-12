@@ -22,4 +22,8 @@
 
 | compose_gen_train4.pt | 几何约束组合通才（xArm7，compose 环境：工具点落在面/线/球/柱 + 工具轴锥，策略只看投影矩阵/投影进度梯度/裕度）；训练族 笔/面、笔/线、笔/线+锥、面贴面 | 8 个基础族平均成功 0.743（零样本族与专家持平），5 个未见组合族 0.642（锥专家 0.642，裕度律 0.583，纯进度 0.066）；2048 任务/族 | compose / 68 / 8 |
 | compose_gen_all8.pt | 同上，8 族全训 | 与 gen_train4 相同水平 | compose / 68 / 8 |
-- compose 评测：`python -m compose.eval --ckpt models/compose_gen_train4.pt --config compose/configs/gen_train4.yaml`；解析基线 `--baseline margin|progress`。
+| compose_gen_obs8.pt | 同上 + 静态球障碍/地面碰撞通道（4 核 × 无/静态障碍） | 9 个 _obs 族 0.44–0.83（5 族零样本），均值 0.665；纯进度 + 裁剪 0.681 | compose / 70 / 8 |
+| compose_gen_dyn12.pt | 同上 + 运动球（4 核 × 无/静/动，观测裕度漂移） | 9 个 _dyn 族均值 0.548（纯进度 + 裁剪 0.637，裕度律 0.484） | compose / 72 / 8 |
+| compose_ineq_clip2_s.pt | **不等式组合推荐**：9 槽通用不等式通道（锥/滚转锥/球/地面/墙/平板/球内），按裕度排序取 4 个的观测 + 环境侧活动集裁剪 clip2（关节限位入裁剪、二阶检查、停住兜底）；训练 5 核 × {无, 锥, 障碍, 墙, 平板} 25 族 | 组均值 训练族 0.711 / 未见两两组合 0.636 / 三四通道 0.521 / 未见种类 0.658（纯进度 + clip2 0.712/0.646/0.547/0.674 同噪声；换种子差 ≤1 点） | compose / 88 / 8 |
+| compose_ineq_soft_s.pt | 同训练族，策略侧软最小值表示、不裁剪（策略侧表示里最稳） | 0.675 / 0.565 / 0.410 / 0.547（按种类分槽版未见种类只有 0.318） | compose / 61 / 8 |
+- compose 评测：`python -m compose.eval --ckpt models/compose_gen_train4.pt --config compose/configs/gen_train4.yaml`；解析基线 `--baseline margin|progress [--clip]`；不等式组合矩阵 `compose/eval_ineq.sh <names>`（配置 `compose/configs/<name>.yaml` 决定观测布局与裁剪）。

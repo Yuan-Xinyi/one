@@ -118,6 +118,8 @@ class ComposeConfig:
     clip_jl: bool = False           # also clip against the joint limits (margin (1 - |q_bar|) / jl_scale, one channel per joint)
     jl_scale: float = 0.10
     clip_passes: int = 2
+    obs_feedback: bool = False      # realised joint-speed ratio and realised progress of the last step (lets the policy notice a stall)
+    obs_preview: int = 0            # H > 0: roll the clipped progress law H steps ahead; observe progress gain ratio, min margin, final speed ratio
     clip_check: int = 0             # predictive check: halve the step (up to this many times) while the actual next margin < clip_margin / 2
     wall_gap_lo: float = 0.10       # wall: clearance of the first point's path at the start [m]
     wall_gap_hi: float = 0.22
@@ -189,7 +191,9 @@ class ComposeEnv:
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
         self.n_slots = dict(legacy=MAXR, typed=len(TYPED_ORDER), softmin=1, topk=cfg.ineq_k)[cfg.ineq_obs]
         self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
-                        + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0))
+                        + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0)
+                        + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0))
+        self.q_prev = self.q.clone(); self.phi_prev = self.phi.clone(); self.rho_prev = torch.ones(B, device=dev); self.rate_prev = torch.ones(B, device=dev)
         self.act_dim = 8
 
     # ------------------------------------------------------------ kinematics
@@ -565,6 +569,7 @@ class ComposeEnv:
         self.phi0[rows] = self._phi_of(x[:, 0], rows)
         self.phi[rows] = self.phi0[rows]
         self.steps[rows] = 0; self.done_persistent[rows] = False; self.succ_latch[rows] = False
+        self.q_prev[rows] = q; self.phi_prev[rows] = self.phi[rows]; self.rho_prev[rows] = 1.0; self.rate_prev[rows] = 1.0
 
     # ------------------------------------------------------------- obs/step
     def _obs(self):
@@ -606,8 +611,53 @@ class ComposeEnv:
             inv_r = 1.0 / self.s_rad.clamp_min(1e-3)
             kap = torch.where(self.eq_type == 3, inv_r, torch.where(self.eq_type == 4, (1 - ta ** 2) * inv_r, torch.zeros_like(inv_r)))
             parts.append(kap * cfg.L0 * self.p_act.float())
+        if cfg.obs_feedback:
+            ratio = ((self.q - self.q_prev).abs().amax(dim=1) / (cfg.dt * cfg.qd_max * self.rho_prev.clamp_min(0.05))).clamp(0, 1)
+            pfb = ((self.phi - self.phi_prev) / (cfg.dt * cfg.qd_max * self.rate_prev.clamp_min(1e-3))).clamp(-1, 1)
+            parts.append(torch.stack([ratio, pfb], 1))
+        if cfg.obs_preview > 0:
+            parts.append(self._preview(cfg.obs_preview, rate.squeeze(1)))
+        self.rate_prev = rate.squeeze(1).detach().clone()
         self._cache = (P, Ap, A, res, x0, mc, gc, dc)
         return torch.cat(parts, 1)
+
+    def _law_velocity(self, q):
+        """Clipped progress law at q (self.q must equal q): velocity (B,7) and the attainable rate |P grad Phi|."""
+        cfg = self.cfg
+        p, R, J = self._fk(q); x, Jx = self._points(p, R, J)
+        A, res = self._eq_rows(x, Jx); P, Ap = self._projector(A)
+        gphi, x0 = self._grad_phi(p, R, J)
+        pg = (P @ gphi.unsqueeze(-1)).squeeze(-1); rate = pg.norm(dim=1)
+        v = pg / rate.clamp_min(1e-6).unsqueeze(1) * cfg.qd_max
+        v = v - cfg.k_hold * (Ap @ res.unsqueeze(-1)).squeeze(-1)
+        mc, gc, dc, _ = self._channels(p, R, J)
+        v = self._clip(v, P, mc, gc, dc)
+        v = v / (v.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
+        return v, rate, mc, x0
+
+    def _preview(self, H, rate0):
+        """Roll the clipped progress law H steps ahead from the current state (obstacles move too):
+        (progress gain / attainable gain, min active margin, final speed ratio), (B,3)."""
+        cfg = self.cfg
+        q_save, sph_save = self.q, self.sph_c
+        q = self.q.clone(); sph = self.sph_c.clone()
+        phi_start = self.phi
+        mmin = torch.ones(q.shape[0], device=self.device); ratio = torch.ones_like(mmin)
+        for h in range(H):
+            self.q = q; self.sph_c = sph
+            v, rate, mc, x0 = self._law_velocity(q)
+            q_try = (q + cfg.dt * v).clamp(self.lo, self.hi)
+            self.q = q_try
+            p_t, R_t, J_t = self._fk(q_try); m_t, _, _, a_t = self._channels(p_t, R_t, J_t)
+            m_next = torch.where(a_t, m_t, torch.full_like(m_t, 9.0)).min(1).values
+            v = torch.where((m_next < 0.5 * cfg.clip_margin).unsqueeze(1), torch.zeros_like(v), v)
+            q = (q + cfg.dt * v).clamp(self.lo, self.hi); sph = sph + cfg.dt * self.sph_v
+            ratio = v.abs().amax(dim=1) / cfg.qd_max
+            mmin = torch.minimum(mmin, torch.where(self.ch_act, mc, torch.ones_like(mc)).min(1).values)
+        self.q = q; p, R, J = self._fk(q); x, _ = self._points(p, R, J)
+        gain = (self._phi_of(x[:, 0]) - phi_start) / (H * cfg.dt * cfg.qd_max * rate0.clamp_min(1e-3))
+        self.q = q_save; self.sph_c = sph_save
+        return torch.stack([gain.clamp(-1, 1), mmin.clamp(-1, 1), ratio], 1)
 
     def reset(self):
         self._sample_tasks(torch.arange(self.cfg.n_envs, device=self.device))
@@ -649,6 +699,7 @@ class ComposeEnv:
         frozen = self.succ_latch & active
         self.sph_c = self.sph_c + cfg.dt * self.sph_v * (active & ~frozen).view(-1, 1, 1).float()
         q_new = torch.where((active & ~frozen).unsqueeze(1), q_new, self.q)
+        self.q_prev = self.q; self.phi_prev = self.phi; self.rho_prev = rho
         self.q = q_new
         p, R, J = self._fk(self.q)
         x, Jx = self._points(p, R, J)

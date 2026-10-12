@@ -43,5 +43,6 @@ np.savez(args.out, q=Q, r_tool=env.r_tool[i].cpu().numpy(), p_act=env.p_act[i].c
          s_pt=env.s_pt[i].cpu().numpy(), s_dir=env.s_dir[i].cpu().numpy(), s_rad=env.s_rad[i].cpu().numpy(),
          reg_act=env.reg_act[i].cpu().numpy(), reg_n=env.reg_n[i].cpu().numpy(), reg_r=env.reg_r[i].cpu().numpy(),
          prog_dir=env.prog_dir[i].cpu().numpy(), prog_c=env.prog_c[i].cpu().numpy(), prog_type=int(env.prog_type[i]),
+         sph_c=env.sph_c[i].cpu().numpy(), sph_r=env.sph_r[i].cpu().numpy(), sph_act=env.sph_act[i].cpu().numpy(), floor_z=env.cfg.floor_z,
          L0=env.cfg.L0, tcp_offset=env.cfg.tcp_offset, dt=env.cfg.dt, family=args.family)
 print(f'recorded env {i}: {T} steps ({T * env.cfg.dt:.1f} s) -> {args.out}')

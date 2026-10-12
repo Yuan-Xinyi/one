@@ -44,6 +44,11 @@ def main():
         ossop.plane(pos=tuple(s_pt[k0]), normal=tuple(s_dir[k0]), size=(0.6, 0.6), thickness=0.002, rgb=(0.55, 0.70, 0.90), alpha=0.3).attach_to(scene)
     elif eq_type[k0] == 2:    # line
         ossop.cylinder(spos=tuple(s_pt[k0] - 0.7 * s_dir[k0]), epos=tuple(s_pt[k0] + 0.7 * s_dir[k0]), radius=0.004, rgb=(0.15, 0.35, 0.85)).attach_to(scene)
+    # obstacles
+    if 'sph_act' in d.files:
+        for cc, rr, aa in zip(d['sph_c'], d['sph_r'], d['sph_act']):
+            if aa:
+                ossop.sphere(pos=tuple(cc), radius=float(rr), segments=24, rgb=(0.85, 0.55, 0.20), alpha=0.9).attach_to(scene)
     # progress arrow from the start
     ossop.arrow(spos=tuple(pts[0, k0]), epos=tuple(pts[0, k0] + 0.25 * prog_dir), shaft_radius=0.004, head_radius=0.01, head_length=0.02, rgb=(0.15, 0.65, 0.25)).attach_to(scene)
     links = []

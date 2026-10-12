@@ -115,6 +115,10 @@ class ComposeConfig:
     clip_alpha: float = 10.0        # barrier rate [1/s]: g . v + drift >= -alpha (m - clip_margin)
     clip_margin: float = 0.05       # the clip keeps this much margin (normalised units) for the discretisation error
     clip_k: int = 4                 # channels (smallest margins) considered by the clip, 2 passes
+    clip_jl: bool = False           # also clip against the joint limits (margin (1 - |q_bar|) / jl_scale, one channel per joint)
+    jl_scale: float = 0.10
+    clip_passes: int = 2
+    clip_check: int = 0             # predictive check: halve the step (up to this many times) while the actual next margin < clip_margin / 2
     wall_gap_lo: float = 0.10       # wall: clearance of the first point's path at the start [m]
     wall_gap_hi: float = 0.22
     wall_deg_hi: float = 12.0       # wall: convergence angle towards the path
@@ -326,13 +330,20 @@ class ComposeEnv:
         margins (ascending, two passes) enforce g . v + d >= -alpha m by adding the
         smallest multiple of P g that achieves it."""
         cfg = self.cfg
-        mm = torch.where(self.ch_act, m, torch.full_like(m, 9.0))
+        act = self.ch_act
+        if cfg.clip_jl:
+            q_bar = 2 * (self.q - self.lo) / (self.hi - self.lo) - 1
+            m_jl = (1 - q_bar.abs()) / cfg.jl_scale
+            g_jl = torch.diag_embed(-torch.sign(q_bar) * 2 / (self.hi - self.lo)) / cfg.jl_scale
+            m = torch.cat([m, m_jl], 1); g = torch.cat([g, g_jl], 1); d = torch.cat([d, torch.zeros_like(m_jl)], 1)
+            act = torch.cat([act, torch.ones_like(m_jl, dtype=torch.bool)], 1)
+        mm = torch.where(act, m, torch.full_like(m, 9.0))
         order = mm.argsort(dim=1)[:, :cfg.clip_k]
         bi = torch.arange(v.shape[0], device=self.device)
-        for _ in range(2):
+        for _ in range(cfg.clip_passes):
             for j in range(cfg.clip_k):
                 k = order[:, j]
-                gk = g[bi, k]; mk = m[bi, k]; dk = d[bi, k]; ak = self.ch_act[bi, k]
+                gk = g[bi, k]; mk = m[bi, k]; dk = d[bi, k]; ak = act[bi, k]
                 pg = (P @ gk.unsqueeze(-1)).squeeze(-1)
                 den = (gk * pg).sum(-1)
                 viol = (gk * v).sum(-1) + dk + cfg.clip_alpha * (mk - cfg.clip_margin)
@@ -617,6 +628,14 @@ class ComposeEnv:
         if cfg.ineq_clip:
             v = self._clip(v, P, mc, gc, dc)
             v = v / (v.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)   # uniform scaling keeps the barrier conditions
+            for it in range(cfg.clip_check):     # second-order safety: the linear barrier misses the curvature of the margins
+                q_try = (self.q + cfg.dt * v).clamp(self.lo, self.hi)
+                q_save = self.q; self.q = q_try
+                p_t, R_t, J_t = self._fk(q_try); m_t, _, _, a_t = self._channels(p_t, R_t, J_t)
+                self.q = q_save
+                m_next = torch.where(a_t, m_t, torch.full_like(m_t, 9.0)).min(1).values
+                bad = (m_next < 0.5 * cfg.clip_margin).unsqueeze(1)
+                v = torch.where(bad, 0.5 * v if it < cfg.clip_check - 1 else torch.zeros_like(v), v)   # last resort: stand still
         else:
             v = v.clamp(-cfg.qd_max, cfg.qd_max)
         q_new = (self.q + cfg.dt * v).clamp(self.lo, self.hi)

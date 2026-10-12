@@ -11,7 +11,7 @@ B=""; for c in $CORES; do for t in cone_obs cone_wall cone_band obs_wall obs_ban
 C=""; for c in pen_plane brush_line; do for t in cone_obs_wall cone_obs_band cone_wall_band obs_wall_band cone_obs_wall_band; do C="$C ${c}_$t"; done; done
 D=""; for c in $CORES; do D="$D ${c}_roll ${c}_dyn"; done; for c in pen_plane brush_plane face_plane; do D="$D ${c}_ball"; done
 D="$D pen_plane_cone_roll brush_line_cone_roll pen_plane_obs_ball face_plane_obs_ball pen_plane_cone_obs_wall_band_roll_ball brush_line_cone_obs_wall_dyn_roll"
-BC=compose/configs/ineq_topk_s.yaml
+BC=${BC:-compose/configs/ineq_topk_s.yaml}
 run_group() {
   G=$1; shift
   eval FAMS=\$$G

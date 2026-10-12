@@ -66,12 +66,12 @@ fams = ['pen_plane_cone', 'pen_plane_obs', 'pen_plane_wall', 'pen_plane_band', '
         'pen_plane_cone_obs_wall_band', 'brush_line_cone', 'brush_line_obs_wall', 'brush_line_cone_obs_wall', 'brush_line_cone_obs_wall_band',
         'face_plane_cone_obs_wall_band']
 print('\n2. near-active channels (m < %.1f) along clipped progress-law trajectories, 512 tasks per family' % EPS)
-print('| family | null dim | states k>=1 | k>=2 | mean k (k>=1) | wedge P(w=0 | k>=2) | dead end P(w_phi=0 | k>=1) | Wendel k=2 / 3 / 4 |')
+print('| family | null dim | states k>=1 | k>=2 | mean k (k>=1) | wedge P(w=0 \\| k>=2) | dead end: states / episodes | Wendel k=2 / 3 / 4 |')
 print('|---|---|---|---|---|---|---|---|')
 for fam in fams:
     env = ComposeEnv(ComposeConfig(n_envs=512, seed=4242, families=[fam], ineq_obs='topk', obs_drift=True, ineq_clip=True))
     env.gen.manual_seed(4242); obs = env.reset()
-    ks = []; w0 = []; wphi0 = []; nd = None
+    ks = []; w0 = []; wphi0 = []; nd = None; hit = torch.zeros(512, dtype=torch.bool, device=dev)
     with torch.no_grad():
         for t in range(env.cfg.max_steps):
             P, Ap, A, res, x0, mc, gc, dc = env._cache
@@ -85,12 +85,12 @@ for fam in fams:
             p, R, J = env._fk(env.q); gphi, _ = env._grad_phi(p, R, J)
             dphi = (P @ gphi.unsqueeze(-1)).squeeze(-1); dphi = dphi / dphi.norm(dim=1, keepdim=True).clamp_min(1e-6)
             w = width(gh); wp = width(torch.cat([gh, dphi.unsqueeze(1)], 1))
-            ks.append(k[alive]); w0.append((w < 0.05)[alive & (k >= 2)]); wphi0.append((wp < 0.05)[alive & (k >= 1)])
+            ks.append(k[alive]); w0.append((w < 0.05)[alive & (k >= 2)]); wphi0.append((wp < 0.05)[alive & (k >= 1)]); hit |= (wp < 0.05) & (k >= 1) & alive
             a = torch.cat([dphi / dphi.abs().amax(dim=1, keepdim=True).clamp_min(1e-6), torch.ones((512, 1), device=dev)], 1)
             obs, r, term, trunc, info = env.step(a, auto_reset=False)
             if env.done_persistent.all():
                 break
     ks = torch.cat(ks).float(); w0 = torch.cat(w0).float(); wphi0 = torch.cat(wphi0).float()
     print(f'| {fam} | {nd} | {(ks >= 1).float().mean():.2f} | {(ks >= 2).float().mean():.2f} | {ks[ks >= 1].mean() if (ks >= 1).any() else 0:.2f} | '
-          f'{w0.mean() if w0.numel() else float("nan"):.3f} | {wphi0.mean() if wphi0.numel() else float("nan"):.3f} | '
+          f'{w0.mean() if w0.numel() else float("nan"):.3f} | {wphi0.mean() if wphi0.numel() else float("nan"):.3f} / {hit.float().mean():.3f} | '
           f'{wendel(2, nd):.2f} / {wendel(3, nd):.2f} / {wendel(4, nd):.2f} |', flush=True)

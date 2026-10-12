@@ -33,7 +33,7 @@ for fam in args.families:
         ag.load_state_dict(torch.load(args.ckpt, map_location=dev)); ag.eval()
     env.gen.manual_seed(args.seed)
     obs = env.reset()
-    deaths = dict(jl=0, drift=0, region=0); succ = torch.zeros(args.n, dtype=torch.bool, device=dev)
+    deaths = dict(jl=0, drift=0, cone=0, collision=0); succ = torch.zeros(args.n, dtype=torch.bool, device=dev)
     with torch.no_grad():
         for t in range(env.cfg.max_steps):
             if ag is not None:
@@ -57,7 +57,7 @@ for fam in args.families:
                 a = torch.cat([d / d.abs().amax(dim=1, keepdim=True).clamp_min(1e-6), torch.ones((args.n, 1), device=dev)], 1)
             obs, r, term, trunc, info = env.step(a, auto_reset=False)
             succ |= info['success']
-            deaths['jl'] += int(info['died_jl'].sum()); deaths['drift'] += int(info['died_drift'].sum()); deaths['region'] += int(info['died_coll'].sum())
+            deaths['jl'] += int(info['died_jl'].sum()); deaths['drift'] += int(info['died_drift'].sum()); deaths['cone'] += int(info['died_ws'].sum()); deaths['collision'] += int(info['died_coll'].sum())
             if env.done_persistent.all():
                 break
     prog = info['progress'].clamp(max=1.0)

@@ -29,10 +29,12 @@ from drag.ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.kinematics.batched_chain_kin import BatchedChainKinematics  # noqa: E402
 from .constraint import skew  # noqa: E402
+from .collision import ArmCollision  # noqa: E402
 
 FAMILIES = ('pen_plane', 'pen_line', 'pen_line_cone', 'pen_sphere', 'pen_cylinder',
             'brush_plane', 'brush_line', 'face_plane')
 COMPOSED = ('pen_plane_cone', 'brush_plane_cone', 'brush_line_cone', 'pen_sphere_cone', 'pen_cylinder_cone')   # unseen compositions
+# suffix '_obs' adds the collision channel (spheres beside the path + floor); suffixes combine: 'brush_line_cone_obs'
 MAXP = 3            # tool points per task
 MAXR = 2            # region (inequality) slots
 
@@ -63,6 +65,14 @@ class ComposeConfig:
     obs_projector: bool = True
     obs_rows: bool = False          # raw constraint rows instead of (or in addition to) the projector
     obs_curvature: bool = False     # normal curvature of each point's set along the projected progress direction (x L0)
+    # collision channel (families with the '_obs' suffix): 1-2 spheres beside the progress path + the floor
+    n_sph: int = 2
+    sph_r_lo: float = 0.05
+    sph_r_hi: float = 0.10
+    sph_gap_lo: float = 0.06        # clearance of the sphere surface from the straight tool path
+    sph_gap_hi: float = 0.18
+    floor_z: float = -0.46
+    coll_scale: float = 0.10        # margin normalisation [m]
     start_mode: str = 'wp0'         # trainer compatibility
     eps_cand: float = 0.0
     goal_eps: float = 0.05
@@ -97,6 +107,10 @@ class ComposeEnv:
         self.reg_c = torch.zeros((B, MAXR, 3), device=dev)          # disc centre
         self.reg_n = torch.zeros((B, MAXR, 3), device=dev)          # disc normal
         self.reg_r = torch.zeros((B, MAXR), device=dev)             # disc radius
+        self.sph_c = torch.zeros((B, cfg.n_sph, 3), device=dev)
+        self.sph_r = torch.zeros((B, cfg.n_sph), device=dev)
+        self.sph_act = torch.zeros((B, cfg.n_sph), dtype=torch.bool, device=dev)
+        self.coll = ArmCollision(self.kin, dev)
         self.prog_type = torch.zeros(B, dtype=torch.long, device=dev)   # 0 linear (dir), 1 angle about axis through centre
         self.prog_dir = torch.zeros((B, 3), device=dev)
         self.prog_c = torch.zeros((B, 3), device=dev)
@@ -178,6 +192,13 @@ class ComposeEnv:
         m = (c - self.reg_r) / (1 - self.reg_r).clamp_min(1e-6)
         g3 = torch.cross(u, n, dim=-1) / (1 - self.reg_r).clamp_min(1e-6).unsqueeze(-1)   # dm/dt = n.(w x u) = w.(u x n)
         gm = (g3.unsqueeze(-2) @ J[:, None, 3:, :]).squeeze(-2)
+        # slot 1: collision margin (capsules + tool points vs spheres and the floor), in units of coll_scale
+        if bool(self.reg_act[:, 1].any()):
+            T = self.kin.link_transforms(self.q)
+            x, _ = self._points(p, R, J)
+            mc, gc = self.coll.margin(T, self.sph_c, self.sph_r, self.sph_act, self.cfg.floor_z, extra=x)
+            m = m.clone(); gm = gm.clone()
+            m[:, 1] = mc / self.cfg.coll_scale; gm[:, 1] = gc / self.cfg.coll_scale
         return m, gm
 
     def _projector(self, A):
@@ -230,7 +251,9 @@ class ComposeEnv:
             m = fam == fi
             if not m.any():
                 continue
-            name = full[:-5] if (full.endswith('_cone') and full != 'pen_line_cone') else full
+            has_obs = full.endswith('_obs')
+            core = full[:-4] if has_obs else full
+            name = core[:-5] if (core.endswith('_cone') and core != 'pen_line_cone') else core
             idx = m.nonzero().squeeze(1)
             k = idx.shape[0]
             Ri = R[idx]
@@ -266,7 +289,7 @@ class ComposeEnv:
                 s_dir[idx] = ddir.unsqueeze(1).expand(-1, MAXP, -1)
                 sgn = torch.where(torch.rand((k,), generator=g).to(dev) < 0.5, -1.0, 1.0).to(dev)
                 prog_dir[idx] = ddir * sgn.unsqueeze(1)
-            if full.endswith('_cone'):
+            if core.endswith('_cone'):
                 reg_act[idx, 0] = True
                 reg_pt[idx, 0] = torch.tensor([0, 0, -1.0], device=dev)            # tool axis (unit, tool frame)
                 axis_w = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([0, 0, -1.0], device=dev)))
@@ -297,8 +320,38 @@ class ComposeEnv:
                 prog_c[idx] = centre
                 prog_dir[idx] = torch.where(along.unsqueeze(1), ax, ax)
                 prog_scale[idx] = torch.where(along, torch.ones_like(rad), rad)
-        # set reference points pass through the start points; sphere/cylinder centres
+        # obstacles: spheres beside the straight progress path of the first tool point, floor always (for _obs families)
         x, _ = self._points(p, R, J, r_tool)
+        sph_c = torch.zeros((n, cfg.n_sph, 3), device=dev); sph_r = torch.zeros((n, cfg.n_sph), device=dev)
+        sph_act = torch.zeros((n, cfg.n_sph), dtype=torch.bool, device=dev)
+        obs_rows = torch.tensor([self.fam_names[int(f)].endswith('_obs') for f in fam], device=dev)
+        if obs_rows.any():
+            reg_act[:, 1] = obs_rows
+            x0 = x[:, 0]
+            # straight-path direction for the first point: linear progress uses prog_dir; angular uses the tangent
+            tdir = torch.where((prog_type == 1).unsqueeze(1), self._unit(torch.cross(prog_dir, x0 - prog_c, dim=-1)), prog_dir)
+            for k in range(cfg.n_sph):
+                on = obs_rows & ((torch.rand((n,), generator=g).to(dev) < 0.5) | (k == 0))
+                s_ = 0.1 + 0.2 * torch.rand((n,), generator=g).to(dev)
+                rr = cfg.sph_r_lo + (cfg.sph_r_hi - cfg.sph_r_lo) * torch.rand((n,), generator=g).to(dev)
+                uu = torch.randn((n, 3), generator=g).to(dev); uu = self._unit(uu - (uu * tdir).sum(-1, keepdim=True) * tdir)
+                hh = rr + cfg.sph_gap_lo + (cfg.sph_gap_hi - cfg.sph_gap_lo) * torch.rand((n,), generator=g).to(dev)
+                sph_c[:, k] = x0 + s_.unsqueeze(1) * tdir * cfg.L0 + hh.unsqueeze(1) * uu
+                sph_r[:, k] = rr; sph_act[:, k] = on
+            # the arm must start clear of the spheres: push offending spheres outwards, then drop them
+            T = self.kin.link_transforms(q)
+            for _ in range(3):
+                mc, _ = self.coll.margin(T, sph_c, sph_r, sph_act, cfg.floor_z, extra=x)
+                bad = (mc < 0.02) & obs_rows
+                if not bad.any():
+                    break
+                # move every active sphere of a bad row further from the path along its own offset
+                off = sph_c - x[:, :1]
+                off_t = off - (off * tdir.unsqueeze(1)).sum(-1, keepdim=True) * tdir.unsqueeze(1)
+                sph_c = torch.where(bad.view(-1, 1, 1), sph_c + 0.08 * self._unit(off_t), sph_c)
+            mc, _ = self.coll.margin(T, sph_c, sph_r, sph_act, cfg.floor_z, extra=x)
+            sph_act = sph_act & (mc >= 0.02).unsqueeze(1)
+        # set reference points pass through the start points; sphere/cylinder centres
         s_pt = x.clone()
         s_pt = torch.where((eq_type >= 3).unsqueeze(-1), prog_c.unsqueeze(1).expand(-1, MAXP, -1), s_pt)
         # progress frame for angular progress
@@ -307,7 +360,7 @@ class ComposeEnv:
         for name_, val in (('fam', fam), ('q', q), ('r_tool', r_tool), ('p_act', p_act), ('eq_type', eq_type), ('s_pt', s_pt),
                            ('s_dir', s_dir), ('s_rad', s_rad), ('reg_act', reg_act), ('reg_pt', reg_pt), ('reg_c', reg_c),
                            ('reg_n', reg_n), ('reg_r', reg_r), ('prog_type', prog_type), ('prog_dir', prog_dir),
-                           ('prog_c', prog_c), ('prog_scale', prog_scale)):
+                           ('prog_c', prog_c), ('prog_scale', prog_scale), ('sph_c', sph_c), ('sph_r', sph_r), ('sph_act', sph_act)):
             getattr(self, name_)[rows] = val
         if not hasattr(self, 'prog_e1'):
             self.prog_e1 = torch.zeros((self.cfg.n_envs, 3), device=dev)
@@ -331,7 +384,7 @@ class ComposeEnv:
         pgm = (P.unsqueeze(1) @ gm.unsqueeze(-1)).squeeze(-1)
         pgm = pgm / pgm.norm(dim=-1, keepdim=True).clamp_min(1e-6)
         ract = self.reg_act.float()
-        m_obs = torch.where(self.reg_act, m, torch.ones_like(m))
+        m_obs = torch.where(self.reg_act, m.clamp(-1, 1), torch.ones_like(m))
         q_bar = 2 * (self.q - self.lo) / (self.hi - self.lo) - 1
         iu = torch.triu_indices(7, 7, device=self.device)
         parts = [q_bar, 1 - q_bar.abs()]
@@ -391,6 +444,7 @@ class ComposeEnv:
         died_jl = (q_bar.abs() > 1 - cfg.jl_margin_death).any(1)
         died_drift = res_new.norm(dim=1) > cfg.drift_tol
         died_reg = (self.reg_act & (m < 0)).any(1)
+        died_cone = self.reg_act[:, 0] & (m[:, 0] < 0); died_obs = self.reg_act[:, 1] & (m[:, 1] < 0)
         died = (died_jl | died_drift | died_reg) & active & ~frozen
         phi_old = self.phi
         self.phi = self._phi_of(x[:, 0])
@@ -405,7 +459,7 @@ class ComposeEnv:
         trunc = (self.steps >= cfg.max_steps) & active
         self.done_persistent |= term | trunc
         info = dict(success=self.succ_latch & active, died_jl=died_jl & active & ~frozen,
-                    died_coll=died_reg & active & ~frozen, died_ws=died_reg & active & ~frozen,
+                    died_coll=died_obs & active & ~frozen, died_ws=died_cone & active & ~frozen,
                     died_drift=died_drift & active & ~frozen, fam=self.fam,
                     progress=(self.phi - self.phi0) / cfg.L0)
         obs_pre = self._obs()                      # observation at the terminal state, before any reset

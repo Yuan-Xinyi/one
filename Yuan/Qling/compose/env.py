@@ -15,8 +15,22 @@ Deaths: a joint at its limit, a region margin below zero (tolerance left),
 constraint drift above tolerance.  Success: progress reaches L0.
 
 Families (how the sets are placed through the tool points at the start):
-  pen_plane, pen_line, pen_line_cone, pen_sphere, pen_cylinder,
-  brush_plane, brush_line, face_plane.
+  cores pen_plane, pen_line, pen_sphere, pen_cylinder, brush_plane, brush_line,
+  face_plane, followed by any inequality tags:
+  _cone (tool axis within a cone), _obs (1-2 spheres beside the path + floor),
+  _dyn (moving spheres), _wall (a half-space beside the path, converging on it),
+  _band (a slab of half-width r around the straight path of the first point),
+  _roll (a cone on the tool x axis), _ball (the first point inside a ball around the path).
+  'pen_line_cone' is pen_line + cone.
+
+Inequality channels are generic (margin m >= 0, joint-space gradient, external
+drift); the policy sees them through one of four representations (ineq_obs):
+  legacy  : two typed slots (cone, collision) -- the layout of the first checkpoints
+  typed   : one slot per constraint type (cone, collision, wall, band, roll, ball)
+  softmin : one aggregate slot (softmin of all active margins)
+  topk    : the K smallest margins, sorted, type-agnostic
+and optionally the environment clips the commanded velocity against the near-active
+channels (ineq_clip: g . v + drift >= -alpha m, sequentially, inside the null space).
 """
 from __future__ import annotations
 
@@ -34,9 +48,27 @@ from .collision import ArmCollision  # noqa: E402
 FAMILIES = ('pen_plane', 'pen_line', 'pen_line_cone', 'pen_sphere', 'pen_cylinder',
             'brush_plane', 'brush_line', 'face_plane')
 COMPOSED = ('pen_plane_cone', 'brush_plane_cone', 'brush_line_cone', 'pen_sphere_cone', 'pen_cylinder_cone')   # unseen compositions
-# suffix '_obs' adds the collision channel (spheres beside the path + floor); suffixes combine: 'brush_line_cone_obs'
+CORES = ('pen_plane', 'pen_line', 'pen_sphere', 'pen_cylinder', 'brush_plane', 'brush_line', 'face_plane')
+TAGS = ('cone', 'obs', 'dyn', 'wall', 'band', 'roll', 'ball')
 MAXP = 3            # tool points per task
-MAXR = 2            # region (inequality) slots
+MAXR = 2            # legacy region slots (cone, collision)
+# generic inequality channel slots
+CH_CONE, CH_ROLL, CH_SPH0, CH_SPH1, CH_FLOOR, CH_WALL, CH_BANDP, CH_BANDM, CH_BALL = range(9)
+NCH = 9
+CH_GROUPS = dict(cone=(CH_CONE,), coll=(CH_SPH0, CH_SPH1, CH_FLOOR), wall=(CH_WALL,), band=(CH_BANDP, CH_BANDM),
+                 roll=(CH_ROLL,), ball=(CH_BALL,))
+TYPED_ORDER = ('cone', 'coll', 'wall', 'band', 'roll', 'ball')
+
+
+def parse_family(full):
+    """'brush_line_cone_obs' -> ('brush_line', {'cone', 'obs'})."""
+    toks = full.split('_'); tags = set()
+    while len(toks) > 2 and toks[-1] in TAGS:
+        tags.add(toks.pop())
+    core = '_'.join(toks)
+    if core not in CORES:
+        raise ValueError(f'unknown family {full}')
+    return core, tags
 
 
 @dataclass
@@ -76,6 +108,20 @@ class ComposeConfig:
     sph_v_lo: float = 0.05          # moving obstacles ('_dyn' families): speed range [m/s]
     sph_v_hi: float = 0.25
     obs_drift: bool = False         # observe each region margin's external drift rate (needed for moving obstacles)
+    ineq_obs: str = 'legacy'        # inequality representation: legacy | typed | softmin | topk
+    ineq_k: int = 4                 # slots of the topk representation
+    ineq_tau: float = 0.05          # softmin temperature (margin units)
+    ineq_clip: bool = False         # environment-side clipping of the commanded velocity against near-active channels
+    clip_alpha: float = 10.0        # barrier rate [1/s]: g . v + drift >= -alpha (m - clip_margin)
+    clip_margin: float = 0.05       # the clip keeps this much margin (normalised units) for the discretisation error
+    clip_k: int = 4                 # channels (smallest margins) considered by the clip, 2 passes
+    wall_gap_lo: float = 0.10       # wall: clearance of the first point's path at the start [m]
+    wall_gap_hi: float = 0.22
+    wall_deg_hi: float = 12.0       # wall: convergence angle towards the path
+    band_r_lo: float = 0.02         # band half-width [m]
+    band_r_hi: float = 0.08
+    ball_extra_lo: float = 0.02     # ball radius = L0/2 + extra
+    ball_extra_hi: float = 0.06
     start_mode: str = 'wp0'         # trainer compatibility
     eps_cand: float = 0.0
     goal_eps: float = 0.05
@@ -94,8 +140,11 @@ class ComposeEnv:
         self.gen = torch.Generator(device='cpu').manual_seed(cfg.seed)
         B = cfg.n_envs
         self.fam_names = list(cfg.families)
+        self.fam_parsed = [parse_family(f) for f in self.fam_names]
+        self.fam_tag = torch.tensor([[t in tags for t in TAGS] for _, tags in self.fam_parsed], dtype=torch.bool, device=dev).view(-1, len(TAGS))
         w = torch.tensor(cfg.family_weights if cfg.family_weights else [1.0] * len(self.fam_names))
         self.fam_w = w / w.sum()
+        assert cfg.n_sph == 2 and cfg.ineq_obs in ('legacy', 'typed', 'softmin', 'topk')
         # per-env task description
         self.q = torch.zeros((B, 7), device=dev)
         self.fam = torch.zeros(B, dtype=torch.long, device=dev)
@@ -115,6 +164,11 @@ class ComposeEnv:
         self.sph_act = torch.zeros((B, cfg.n_sph), dtype=torch.bool, device=dev)
         self.sph_v = torch.zeros((B, cfg.n_sph, 3), device=dev)
         self.m_drift = torch.zeros((B, MAXR), device=dev)
+        # generic inequality channels
+        self.ch_act = torch.zeros((B, NCH), dtype=torch.bool, device=dev)
+        self.ch_a = torch.zeros((B, NCH, 3), device=dev)             # cone/roll: tool-frame direction; wall: normal; band: +-e
+        self.ch_c = torch.zeros((B, NCH, 3), device=dev)             # cone/roll: world axis; wall point; band start; ball centre
+        self.ch_r = torch.zeros((B, NCH), device=dev)                # cone/roll: cos(theta); band half-width; ball radius
         self.coll = ArmCollision(self.kin, dev)
         self.prog_type = torch.zeros(B, dtype=torch.long, device=dev)   # 0 linear (dir), 1 angle about axis through centre
         self.prog_dir = torch.zeros((B, 3), device=dev)
@@ -129,8 +183,9 @@ class ComposeEnv:
         # trainer compatibility
         self.L0 = torch.full((B,), cfg.L0, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
-        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + MAXR * (1 + 7) + 1 + 1
-                        + (MAXP if cfg.obs_curvature else 0) + (MAXR if cfg.obs_drift else 0))
+        self.n_slots = dict(legacy=MAXR, typed=len(TYPED_ORDER), softmin=1, topk=cfg.ineq_k)[cfg.ineq_obs]
+        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
+                        + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0))
         self.act_dim = 8
 
     # ------------------------------------------------------------ kinematics
@@ -186,26 +241,104 @@ class ComposeEnv:
         res[:, :, 0] = R1 * act1.float(); res[:, :, 1] = R2 * act2.float()
         return A.reshape(B, 3 * MAXP, 7), res.reshape(B, 3 * MAXP)
 
-    def _regions(self, p, R, J):
-        """Cone margins (B,MAXR) and their joint-space gradients (B,MAXR,7):
-        the tool direction reg_pt (tool frame, unit) must stay within the cone
-        of axis reg_n and cos(half-angle) reg_r:  m = u . n - cos(theta),
-        normalised by 1 - cos(theta).  u_dot = omega x u -> grad = (n x u)^T J_w."""
-        u = torch.einsum('bij,bkj->bki', R, self.reg_pt)                       # (B,MAXR,3) world direction
-        n = self.reg_n
-        c = (u * n).sum(-1)
-        m = (c - self.reg_r) / (1 - self.reg_r).clamp_min(1e-6)
-        g3 = torch.cross(u, n, dim=-1) / (1 - self.reg_r).clamp_min(1e-6).unsqueeze(-1)   # dm/dt = n.(w x u) = w.(u x n)
-        gm = (g3.unsqueeze(-2) @ J[:, None, 3:, :]).squeeze(-2)
-        # slot 1: collision margin (capsules + tool points vs spheres and the floor), in units of coll_scale
-        if bool(self.reg_act[:, 1].any()):
+    def _channels(self, p, R, J):
+        """All inequality channels at the current state: margins m (B,NCH), joint-space
+        gradients g (B,NCH,7), external drift rates d (B,NCH) and the active mask.
+        Inactive channels: m = 1, g = 0.  Cone-type margins are normalised by their
+        tolerance (1 - cos theta); distance-type margins by coll_scale."""
+        cfg = self.cfg; B = p.shape[0]; dev = self.device
+        act = self.ch_act
+        m = torch.ones((B, NCH), device=dev); g = torch.zeros((B, NCH, 7), device=dev); d = torch.zeros((B, NCH), device=dev)
+        x, Jx = self._points(p, R, J)
+        # cones (tool direction ch_a within the cone of world axis ch_c, cos ch_r): m = (u.n - c)/(1-c), grad = (u x n)^T J_w
+        for k in (CH_CONE, CH_ROLL):
+            u = torch.einsum('bij,bj->bi', R, self.ch_a[:, k]); n = self.ch_c[:, k]; c = self.ch_r[:, k]
+            sc = (1 - c).clamp_min(1e-6)
+            m[:, k] = ((u * n).sum(-1) - c) / sc
+            g[:, k] = (torch.cross(u, n, dim=-1).unsqueeze(1) @ J[:, 3:, :]).squeeze(1) / sc.unsqueeze(1)
+        # obstacles: spheres and the floor (arm capsules + tool points), wall (half-space)
+        if bool(act[:, [CH_SPH0, CH_SPH1, CH_FLOOR, CH_WALL]].any()):
             T = self.kin.link_transforms(self.q)
-            x, _ = self._points(p, R, J)
-            mc, gc, dr = self.coll.margin(T, self.sph_c, self.sph_r, self.sph_act, self.cfg.floor_z, extra=x, sph_v=self.sph_v)
-            m = m.clone(); gm = gm.clone()
-            m[:, 1] = mc / self.cfg.coll_scale; gm[:, 1] = gc / self.cfg.coll_scale
-            self.m_drift = torch.zeros_like(m); self.m_drift[:, 1] = dr / self.cfg.coll_scale
-        return m, gm
+            ms, gs, ds, mf, gf = self.coll.per_margins(T, self.sph_c, self.sph_r, self.sph_act, cfg.floor_z, extra=x, sph_v=self.sph_v)
+            m[:, CH_SPH0:CH_SPH1 + 1] = ms / cfg.coll_scale; g[:, CH_SPH0:CH_SPH1 + 1] = gs / cfg.coll_scale; d[:, CH_SPH0:CH_SPH1 + 1] = ds / cfg.coll_scale
+            m[:, CH_FLOOR] = mf / cfg.coll_scale; g[:, CH_FLOOR] = gf / cfg.coll_scale
+            mw, gw = self.coll.halfspace(T, self.ch_c[:, CH_WALL], self.ch_a[:, CH_WALL], extra=x)
+            m[:, CH_WALL] = mw / cfg.coll_scale; g[:, CH_WALL] = gw / cfg.coll_scale
+        # band: r - (x0 - c) . a for a = +e, -e ; ball: R - |x0 - c|
+        x0, J0 = x[:, 0], Jx[:, 0]
+        for k in (CH_BANDP, CH_BANDM):
+            m[:, k] = (self.ch_r[:, k] - ((x0 - self.ch_c[:, k]) * self.ch_a[:, k]).sum(-1)) / cfg.coll_scale
+            g[:, k] = -(self.ch_a[:, k].unsqueeze(1) @ J0).squeeze(1) / cfg.coll_scale
+        rb = x0 - self.ch_c[:, CH_BALL]
+        m[:, CH_BALL] = (self.ch_r[:, CH_BALL] - rb.norm(dim=-1)) / cfg.coll_scale
+        g[:, CH_BALL] = -(self._unit(rb).unsqueeze(1) @ J0).squeeze(1) / cfg.coll_scale
+        m = torch.where(act, m, torch.ones_like(m)); g = g * act.unsqueeze(-1).float(); d = d * act.float()
+        return m, g, d, act
+
+    def _regions(self, p, R, J):
+        """Legacy interface: margins and gradients of the two typed slots (cone, collision);
+        also sets self.m_drift (B,MAXR)."""
+        m, g, d, act = self._channels(p, R, J)
+        mo, go, do, ao = self._slots(m, g, d, act, 'legacy')
+        self.m_drift = do
+        return mo, go
+
+    @staticmethod
+    def _group_min(m, g, d, act, idx):
+        """Minimum over the channels idx (tuple): margin, gradient, drift and active flag."""
+        mm = torch.where(act[:, idx], m[:, idx], torch.full_like(m[:, idx], 9.0))
+        mn, k = mm.min(dim=1)
+        bi = torch.arange(m.shape[0], device=m.device)
+        kk = torch.tensor(idx, device=m.device)[k]
+        a = act[:, idx].any(1)
+        return torch.where(a, mn, torch.ones_like(mn)), g[bi, kk] * a.unsqueeze(-1).float(), d[bi, kk] * a.float(), a
+
+    def _slots(self, m, g, d, act, mode):
+        """Map the channels to observation slots: (m (B,S), g (B,S,7), drift (B,S), act (B,S))."""
+        if mode == 'legacy':
+            keys = ('cone', 'coll')
+        elif mode == 'typed':
+            keys = TYPED_ORDER
+        else:
+            keys = None
+        if keys is not None:
+            outs = [self._group_min(m, g, d, act, CH_GROUPS[k]) for k in keys]
+            return tuple(torch.stack([o[i] for o in outs], 1) for i in range(4))
+        if mode == 'softmin':
+            tau = self.cfg.ineq_tau
+            mm = torch.where(act, m, torch.full_like(m, 9.0))
+            w = torch.softmax(-mm / tau, dim=1) * act.float()
+            w = w / w.sum(1, keepdim=True).clamp_min(1e-9)
+            a = act.any(1)
+            ms = -tau * torch.logsumexp(-mm / tau, dim=1)
+            return (torch.where(a, ms, torch.ones_like(ms)).unsqueeze(1), (w.unsqueeze(-1) * g).sum(1, keepdim=True),
+                    (w * d).sum(1, keepdim=True), a.unsqueeze(1))
+        # topk: the K smallest margins, ascending
+        K = self.cfg.ineq_k
+        mm = torch.where(act, m, torch.full_like(m, 9.0))
+        ms, k = mm.sort(dim=1)
+        k = k[:, :K]; bi = torch.arange(m.shape[0], device=m.device).view(-1, 1)
+        a = act[bi, k]
+        return torch.where(a, ms[:, :K], torch.ones_like(ms[:, :K])), g[bi, k], d[bi, k], a
+
+    def _clip(self, v, P, m, g, d):
+        """Barrier clip inside the null space: for the clip_k channels with the smallest
+        margins (ascending, two passes) enforce g . v + d >= -alpha m by adding the
+        smallest multiple of P g that achieves it."""
+        cfg = self.cfg
+        mm = torch.where(self.ch_act, m, torch.full_like(m, 9.0))
+        order = mm.argsort(dim=1)[:, :cfg.clip_k]
+        bi = torch.arange(v.shape[0], device=self.device)
+        for _ in range(2):
+            for j in range(cfg.clip_k):
+                k = order[:, j]
+                gk = g[bi, k]; mk = m[bi, k]; dk = d[bi, k]; ak = self.ch_act[bi, k]
+                pg = (P @ gk.unsqueeze(-1)).squeeze(-1)
+                den = (gk * pg).sum(-1)
+                viol = (gk * v).sum(-1) + dk + cfg.clip_alpha * (mk - cfg.clip_margin)
+                lam = torch.where(ak & (viol < 0) & (den > 1e-6), -viol / den.clamp_min(1e-6), torch.zeros_like(viol))
+                v = v + lam.unsqueeze(1) * pg
+        return v
 
     def _projector(self, A):
         """P = I - A^+ A for the active rows (damped least squares), (B,7,7)."""
@@ -251,15 +384,17 @@ class ComposeEnv:
         reg_c = torch.zeros((n, MAXR, 3), device=dev); reg_n = torch.zeros((n, MAXR, 3), device=dev); reg_r = torch.zeros((n, MAXR), device=dev)
         prog_type = torch.zeros(n, dtype=torch.long, device=dev); prog_dir = torch.zeros((n, 3), device=dev)
         prog_c = torch.zeros((n, 3), device=dev); prog_scale = torch.ones(n, device=dev)
+        ch_act = torch.zeros((n, NCH), dtype=torch.bool, device=dev); ch_a = torch.zeros((n, NCH, 3), device=dev)
+        ch_c = torch.zeros((n, NCH, 3), device=dev); ch_r = torch.zeros((n, NCH), device=dev)
+        tagrows = self.fam_tag[fam]                                   # (n, len(TAGS))
+        tag = {t: tagrows[:, i] for i, t in enumerate(TAGS)}
         rnd = self._unit(torch.randn((n, 4, 3), generator=g).to(dev))
         h = cfg.brush_half
         for fi, full in enumerate(self.fam_names):
             m = fam == fi
             if not m.any():
                 continue
-            has_obs = full.endswith('_obs') or full.endswith('_dyn')
-            core = full[:-4] if has_obs else full
-            name = core[:-5] if (core.endswith('_cone') and core != 'pen_line_cone') else core
+            name, tags = self.fam_parsed[fi]
             idx = m.nonzero().squeeze(1)
             k = idx.shape[0]
             Ri = R[idx]
@@ -288,23 +423,26 @@ class ComposeEnv:
                 # progress: a direction inside the plane
                 dd = ddir - (ddir * s_dir[idx, 0]).sum(-1, keepdim=True) * s_dir[idx, 0]
                 prog_dir[idx] = self._unit(dd)
-            if name in ('pen_line', 'pen_line_cone', 'brush_line'):   # (name has the _cone suffix stripped except for pen_line_cone)
+            if name in ('pen_line', 'brush_line'):
                 eq_type[idx] = torch.where(p_act[idx], torch.full_like(eq_type[idx], 2), eq_type[idx])
                 if name == 'brush_line':
                     ddir = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([1.0, 0, 0], device=dev)))
                 s_dir[idx] = ddir.unsqueeze(1).expand(-1, MAXP, -1)
                 sgn = torch.where(torch.rand((k,), generator=g).to(dev) < 0.5, -1.0, 1.0).to(dev)
                 prog_dir[idx] = ddir * sgn.unsqueeze(1)
-            if core.endswith('_cone'):
-                reg_act[idx, 0] = True
-                reg_pt[idx, 0] = torch.tensor([0, 0, -1.0], device=dev)            # tool axis (unit, tool frame)
-                axis_w = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([0, 0, -1.0], device=dev)))
+            for tname, slot, tdir_tool in (('cone', CH_CONE, (0, 0, -1.0)), ('roll', CH_ROLL, (1.0, 0, 0))):
+                if tname not in tags:
+                    continue
+                tool_dir = torch.tensor(tdir_tool, device=dev)
+                axis_w = self._unit(torch.einsum('bij,j->bi', Ri, tool_dir))
                 # cone axis = current axis tilted by a random fraction of the tolerance so the start is not centred
                 th = math.radians(cfg.cone_deg_lo) + (math.radians(cfg.cone_deg_hi) - math.radians(cfg.cone_deg_lo)) * torch.rand((k,), generator=g).to(dev)
                 tilt = th * 0.5 * torch.rand((k,), generator=g).to(dev)
                 perp = self._unit(torch.cross(axis_w, rnd[idx, 2], dim=-1))
                 cax = self._unit(axis_w * torch.cos(tilt).unsqueeze(1) + perp * torch.sin(tilt).unsqueeze(1))
-                reg_n[idx, 0] = cax; reg_r[idx, 0] = torch.cos(th)
+                ch_act[idx, slot] = True; ch_a[idx, slot] = tool_dir; ch_c[idx, slot] = cax; ch_r[idx, slot] = torch.cos(th)
+                if slot == CH_CONE:      # legacy slot 0
+                    reg_act[idx, 0] = True; reg_pt[idx, 0] = tool_dir; reg_n[idx, 0] = cax; reg_r[idx, 0] = torch.cos(th)
             if name == 'pen_sphere':
                 p_act[idx, 0] = True; eq_type[idx, 0] = 3
                 rad = cfg.sphere_r_lo + (cfg.sphere_r_hi - cfg.sphere_r_lo) * torch.rand((k,), generator=g).to(dev)
@@ -330,14 +468,15 @@ class ComposeEnv:
         x, _ = self._points(p, R, J, r_tool)
         sph_c = torch.zeros((n, cfg.n_sph, 3), device=dev); sph_r = torch.zeros((n, cfg.n_sph), device=dev)
         sph_act = torch.zeros((n, cfg.n_sph), dtype=torch.bool, device=dev)
-        obs_rows = torch.tensor([self.fam_names[int(f)].endswith(('_obs', '_dyn')) for f in fam], device=dev)
-        dyn_rows = torch.tensor([self.fam_names[int(f)].endswith('_dyn') for f in fam], device=dev)
+        obs_rows = tag['obs'] | tag['dyn']
+        dyn_rows = tag['dyn']
         sph_v = torch.zeros((n, cfg.n_sph, 3), device=dev)
+        x0 = x[:, 0]
+        # straight-path direction for the first point: linear progress uses prog_dir; angular uses the tangent
+        tdir = torch.where((prog_type == 1).unsqueeze(1), self._unit(torch.cross(prog_dir, x0 - prog_c, dim=-1)), prog_dir)
+        T = self.kin.link_transforms(q)
         if obs_rows.any():
             reg_act[:, 1] = obs_rows
-            x0 = x[:, 0]
-            # straight-path direction for the first point: linear progress uses prog_dir; angular uses the tangent
-            tdir = torch.where((prog_type == 1).unsqueeze(1), self._unit(torch.cross(prog_dir, x0 - prog_c, dim=-1)), prog_dir)
             for k in range(cfg.n_sph):
                 on = obs_rows & ((torch.rand((n,), generator=g).to(dev) < 0.5) | (k == 0))
                 s_ = 0.1 + 0.2 * torch.rand((n,), generator=g).to(dev)
@@ -347,7 +486,6 @@ class ComposeEnv:
                 sph_c[:, k] = x0 + s_.unsqueeze(1) * tdir * cfg.L0 + hh.unsqueeze(1) * uu
                 sph_r[:, k] = rr; sph_act[:, k] = on
             # the arm must start clear of the spheres: push offending spheres outwards, then drop them
-            T = self.kin.link_transforms(q)
             for _ in range(3):
                 mc, _ = self.coll.margin(T, sph_c, sph_r, sph_act, cfg.floor_z, extra=x)
                 bad = (mc < 0.02) & obs_rows
@@ -366,6 +504,38 @@ class ComposeEnv:
                 vdir = self._unit(tgt - sph_c)
                 spd = cfg.sph_v_lo + (cfg.sph_v_hi - cfg.sph_v_lo) * torch.rand((n, cfg.n_sph, 1), generator=g).to(dev)
                 sph_v = torch.where(dyn_rows.view(-1, 1, 1), vdir * spd, sph_v)
+        ch_act[:, CH_SPH0] = sph_act[:, 0]; ch_act[:, CH_SPH1] = sph_act[:, 1]
+        ch_act[:, CH_FLOOR] = obs_rows | tag['wall']
+        # wall: half-space beside the path of the first point, converging on it at angle beta
+        if tag['wall'].any():
+            uu = rnd[:, 3]; uu = self._unit(uu - (uu * tdir).sum(-1, keepdim=True) * tdir)
+            h = cfg.wall_gap_lo + (cfg.wall_gap_hi - cfg.wall_gap_lo) * torch.rand((n,), generator=g).to(dev)
+            beta = math.radians(cfg.wall_deg_hi) * torch.rand((n,), generator=g).to(dev)
+            beta = torch.minimum(beta, torch.atan((h - 0.03).clamp_min(0.0) / cfg.L0))       # the path keeps >= 3 cm at the end
+            nw = -torch.cos(beta).unsqueeze(1) * uu - torch.sin(beta).unsqueeze(1) * tdir
+            cw = x0 + h.unsqueeze(1) * uu
+            for _ in range(6):
+                mw, _ = self.coll.halfspace(T, cw, nw, extra=x)
+                bad = (mw < 0.02) & tag['wall']
+                if not bad.any():
+                    break
+                cw = torch.where(bad.unsqueeze(1), cw + 0.05 * uu, cw)
+            mw, _ = self.coll.halfspace(T, cw, nw, extra=x)
+            ok = tag['wall'] & (mw >= 0.02)
+            ch_act[:, CH_WALL] = ok; ch_a[:, CH_WALL] = nw; ch_c[:, CH_WALL] = cw
+        # band: slab |(x0 - start) . e| <= r around the straight path, e in the plane for plane cores
+        if tag['band'].any():
+            e = self._unit(torch.randn((n, 3), generator=g).to(dev))
+            e = torch.where((eq_type[:, 0] == 1).unsqueeze(1), torch.cross(s_dir[:, 0], tdir, dim=-1), e)
+            e = torch.where((prog_type == 1).unsqueeze(1), prog_dir, e)
+            e = self._unit(e - (e * tdir).sum(-1, keepdim=True) * tdir)
+            rb = cfg.band_r_lo + (cfg.band_r_hi - cfg.band_r_lo) * torch.rand((n,), generator=g).to(dev)
+            for slot, sg in ((CH_BANDP, 1.0), (CH_BANDM, -1.0)):
+                ch_act[:, slot] = tag['band']; ch_a[:, slot] = sg * e; ch_c[:, slot] = x0; ch_r[:, slot] = rb
+        # ball: the first point inside a ball around the midpoint of the straight path (linear progress only)
+        if tag['ball'].any():
+            ex = cfg.ball_extra_lo + (cfg.ball_extra_hi - cfg.ball_extra_lo) * torch.rand((n,), generator=g).to(dev)
+            ch_act[:, CH_BALL] = tag['ball'] & (prog_type == 0); ch_c[:, CH_BALL] = x0 + 0.5 * cfg.L0 * tdir; ch_r[:, CH_BALL] = 0.5 * cfg.L0 + ex
         # set reference points pass through the start points; sphere/cylinder centres
         s_pt = x.clone()
         s_pt = torch.where((eq_type >= 3).unsqueeze(-1), prog_c.unsqueeze(1).expand(-1, MAXP, -1), s_pt)
@@ -375,7 +545,8 @@ class ComposeEnv:
         for name_, val in (('fam', fam), ('q', q), ('r_tool', r_tool), ('p_act', p_act), ('eq_type', eq_type), ('s_pt', s_pt),
                            ('s_dir', s_dir), ('s_rad', s_rad), ('reg_act', reg_act), ('reg_pt', reg_pt), ('reg_c', reg_c),
                            ('reg_n', reg_n), ('reg_r', reg_r), ('prog_type', prog_type), ('prog_dir', prog_dir),
-                           ('prog_c', prog_c), ('prog_scale', prog_scale), ('sph_c', sph_c), ('sph_r', sph_r), ('sph_act', sph_act), ('sph_v', sph_v)):
+                           ('prog_c', prog_c), ('prog_scale', prog_scale), ('sph_c', sph_c), ('sph_r', sph_r), ('sph_act', sph_act), ('sph_v', sph_v),
+                           ('ch_act', ch_act), ('ch_a', ch_a), ('ch_c', ch_c), ('ch_r', ch_r)):
             getattr(self, name_)[rows] = val
         if not hasattr(self, 'prog_e1'):
             self.prog_e1 = torch.zeros((self.cfg.n_envs, 3), device=dev)
@@ -395,11 +566,13 @@ class ComposeEnv:
         pg = (P @ gphi.unsqueeze(-1)).squeeze(-1)
         rate = pg.norm(dim=1, keepdim=True)
         pg_dir = pg / rate.clamp_min(1e-6)
-        m, gm = self._regions(p, R, J)
+        mc, gc, dc, ac = self._channels(p, R, J)
+        m, gm, dm, am = self._slots(mc, gc, dc, ac, cfg.ineq_obs)
+        self.m_drift = dm
         pgm = (P.unsqueeze(1) @ gm.unsqueeze(-1)).squeeze(-1)
         pgm = pgm / pgm.norm(dim=-1, keepdim=True).clamp_min(1e-6)
-        ract = self.reg_act.float()
-        m_obs = torch.where(self.reg_act, m.clamp(-1, 1), torch.ones_like(m))
+        ract = am.float()
+        m_obs = torch.where(am, m.clamp(-1, 1), torch.ones_like(m))
         q_bar = 2 * (self.q - self.lo) / (self.hi - self.lo) - 1
         iu = torch.triu_indices(7, 7, device=self.device)
         parts = [q_bar, 1 - q_bar.abs()]
@@ -422,7 +595,7 @@ class ComposeEnv:
             inv_r = 1.0 / self.s_rad.clamp_min(1e-3)
             kap = torch.where(self.eq_type == 3, inv_r, torch.where(self.eq_type == 4, (1 - ta ** 2) * inv_r, torch.zeros_like(inv_r)))
             parts.append(kap * cfg.L0 * self.p_act.float())
-        self._cache = (P, Ap, A, res, x0)
+        self._cache = (P, Ap, A, res, x0, mc, gc, dc)
         return torch.cat(parts, 1)
 
     def reset(self):
@@ -433,7 +606,7 @@ class ComposeEnv:
         cfg = self.cfg; B = cfg.n_envs
         a = actions.clamp(-1, 1).to(self.device)
         active = ~self.done_persistent
-        P, Ap, A, res, x0 = self._cache
+        P, Ap, A, res, x0, mc, gc, dc = self._cache
         u = a[:, :7]
         xi = u / u.norm(dim=1, keepdim=True).clamp_min(1e-6)
         rho = 0.5 * (a[:, 7] + 1)
@@ -441,7 +614,11 @@ class ComposeEnv:
         v = v / v.norm(dim=1, keepdim=True).clamp_min(1e-6) * (rho * cfg.qd_max).unsqueeze(1)
         # hold the constraint: cancel the residual through the rows' pseudo-inverse
         v = v - cfg.k_hold * (Ap @ res.unsqueeze(-1)).squeeze(-1)
-        v = v.clamp(-cfg.qd_max, cfg.qd_max)
+        if cfg.ineq_clip:
+            v = self._clip(v, P, mc, gc, dc)
+            v = v / (v.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)   # uniform scaling keeps the barrier conditions
+        else:
+            v = v.clamp(-cfg.qd_max, cfg.qd_max)
         q_new = (self.q + cfg.dt * v).clamp(self.lo, self.hi)
         # Newton projection back onto the constraint set (removes the second-order drift of the Euler step)
         for _ in range(2):
@@ -457,12 +634,14 @@ class ComposeEnv:
         p, R, J = self._fk(self.q)
         x, Jx = self._points(p, R, J)
         _, res_new = self._eq_rows(x, Jx)
-        m, _ = self._regions(p, R, J)
+        m, _, _, act = self._channels(p, R, J)
         q_bar = 2 * (self.q - self.lo) / (self.hi - self.lo) - 1
         died_jl = (q_bar.abs() > 1 - cfg.jl_margin_death).any(1)
         died_drift = res_new.norm(dim=1) > cfg.drift_tol
-        died_reg = (self.reg_act & (m < 0)).any(1)
-        died_cone = self.reg_act[:, 0] & (m[:, 0] < 0); died_obs = self.reg_act[:, 1] & (m[:, 1] < 0)
+        viol = act & (m < 0)
+        died_reg = viol.any(1)
+        died_cone = viol[:, [CH_CONE, CH_ROLL]].any(1); died_obs = viol[:, [CH_SPH0, CH_SPH1, CH_FLOOR, CH_WALL]].any(1)
+        died_tol = viol[:, [CH_BANDP, CH_BANDM, CH_BALL]].any(1)
         died = (died_jl | died_drift | died_reg) & active & ~frozen
         phi_old = self.phi
         self.phi = self._phi_of(x[:, 0])
@@ -477,7 +656,7 @@ class ComposeEnv:
         trunc = (self.steps >= cfg.max_steps) & active
         self.done_persistent |= term | trunc
         info = dict(success=self.succ_latch & active, died_jl=died_jl & active & ~frozen,
-                    died_coll=died_obs & active & ~frozen, died_ws=died_cone & active & ~frozen,
+                    died_coll=died_obs & active & ~frozen, died_ws=died_cone & active & ~frozen, died_tol=died_tol & active & ~frozen,
                     died_drift=died_drift & active & ~frozen, fam=self.fam,
                     progress=(self.phi - self.phi0) / cfg.L0)
         obs_pre = self._obs()                      # observation at the terminal state, before any reset

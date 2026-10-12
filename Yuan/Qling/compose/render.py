@@ -52,6 +52,23 @@ def main():
             if aa:
                 o = ossop.sphere(pos=tuple(sph_traj[0, k]), radius=float(rr), segments=24, rgb=(0.85, 0.55, 0.20), alpha=0.9)
                 o.attach_to(scene); sph_objs.append((o, k))
+    # inequality channels: cone axis (arrow at the start tip), wall (patch), band (two rails), ball (translucent sphere)
+    if 'ch_act' in d.files:
+        ca, cc, cr, cact = d['ch_a'], d['ch_c'], d['ch_r'], d['ch_act']
+        CH_CONE, CH_ROLL, CH_WALL, CH_BANDP, CH_BANDM, CH_BALL = 0, 1, 5, 6, 7, 8
+        for k in (CH_CONE, CH_ROLL):
+            if cact[k]:
+                ax = -cc[k] if k == CH_CONE else cc[k]
+                ossop.arrow(spos=tuple(pts[0, k0]), epos=tuple(pts[0, k0] + 0.18 * ax), shaft_radius=0.003, head_radius=0.008, head_length=0.016, rgb=(0.3, 0.5, 0.95)).attach_to(scene)
+        if cact[CH_WALL]:
+            ossop.plane(pos=tuple(cc[CH_WALL]), normal=tuple(ca[CH_WALL]), size=(0.7, 0.7), thickness=0.003, rgb=(0.80, 0.35, 0.30), alpha=0.35).attach_to(scene)
+        if cact[CH_BANDP]:
+            e = ca[CH_BANDP]; r = float(cr[CH_BANDP]); tdir = prog_dir / (np.linalg.norm(prog_dir) + 1e-9)
+            for sg in (1.0, -1.0):
+                c0 = cc[CH_BANDP] + sg * r * e
+                ossop.cylinder(spos=tuple(c0 - 0.1 * tdir), epos=tuple(c0 + 0.55 * tdir), radius=0.003, rgb=(0.55, 0.25, 0.75)).attach_to(scene)
+        if cact[CH_BALL]:
+            ossop.sphere(pos=tuple(cc[CH_BALL]), radius=float(cr[CH_BALL]), segments=32, rgb=(0.55, 0.25, 0.75), alpha=0.18).attach_to(scene)
     # progress arrow from the start
     ossop.arrow(spos=tuple(pts[0, k0]), epos=tuple(pts[0, k0] + 0.25 * prog_dir), shaft_radius=0.004, head_radius=0.01, head_length=0.02, rgb=(0.15, 0.65, 0.25)).attach_to(scene)
     links = []

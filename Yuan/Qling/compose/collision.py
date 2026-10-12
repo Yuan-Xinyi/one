@@ -77,6 +77,39 @@ class ArmCollision:
         drift = torch.where(is_sph, -(n_k * v_k).sum(-1), torch.zeros_like(m))
         return m, g, drift
 
+    def per_margins(self, T, sph_c, sph_r, sph_act, floor_z, extra=None, sph_v=None):
+        """Per-obstacle margins: spheres (B,M) with gradients (B,M,7) and drifts
+        (B,M) (= -(n . v_sphere) of the closest pair, 0 when sph_v is None),
+        and the floor margin (B,) with its gradient (B,7).  Inactive spheres
+        get margin 9 and zero gradient."""
+        pts, link, rad, J = self.points(T, extra)
+        B, Np = pts.shape[:2]; M = sph_c.shape[1]
+        d = pts.unsqueeze(2) - sph_c.unsqueeze(1)                                                  # (B,Np,M,3)
+        dist = d.norm(dim=-1) - sph_r.unsqueeze(1) - rad.view(1, -1, 1)                            # (B,Np,M)
+        nrm = d / d.norm(dim=-1, keepdim=True).clamp_min(1e-9)
+        ms, k = dist.min(dim=1)                                                                    # (B,M)
+        bi = torch.arange(B, device=self.dev).view(-1, 1); mi = torch.arange(M, device=self.dev).view(1, -1)
+        n_k = nrm[bi, k, mi]                                                                       # (B,M,3)
+        J_k = J[bi, k]                                                                             # (B,M,3,7)
+        gs = (n_k.unsqueeze(-2) @ J_k).squeeze(-2)                                                 # (B,M,7)
+        ds = -(n_k * sph_v).sum(-1) if sph_v is not None else torch.zeros_like(ms)
+        ms = torch.where(sph_act, ms, torch.full_like(ms, 9.0))
+        gs = gs * sph_act.unsqueeze(-1).float(); ds = ds * sph_act.float()
+        dfl = pts[..., 2] - floor_z - rad.view(1, -1)                                               # (B,Np)
+        mf, kf = dfl.min(dim=1)
+        gf = J[torch.arange(B, device=self.dev), kf][:, 2, :]                                      # n = e_z
+        return ms, gs, ds, mf, gf
+
+    def halfspace(self, T, c, n, extra=None):
+        """Margin (B,) of all points against the half-space (x - c) . n >= 0
+        (c, n (B,3), n unit) and its gradient (B,7)."""
+        pts, link, rad, J = self.points(T, extra)
+        B = pts.shape[0]
+        dd = ((pts - c.unsqueeze(1)) * n.unsqueeze(1)).sum(-1) - rad.view(1, -1)                   # (B,Np)
+        m, k = dd.min(dim=1)
+        g = (n.unsqueeze(1) @ J[torch.arange(B, device=self.dev), k]).squeeze(1)
+        return m, g
+
 
 if __name__ == '__main__':
     # checks: point Jacobian of the flange vs kin.fk_jac; margin gradient vs finite differences
@@ -104,3 +137,12 @@ if __name__ == '__main__':
         m2, _ = col.margin(kin.link_transforms(q + dq), sph_c, sph_r, act, -0.46)
         g_fd[:, j] = (m2 - m) / eps
     print('margins', m.numpy().round(3), ' gradient error vs finite differences', float((g - g_fd).abs().max()))
+    ms, gs, ds, mf, gf = col.per_margins(T, sph_c, sph_r, act, -0.46)
+    print('per-sphere min vs joint min', float((torch.minimum(ms.min(1).values, mf) - m).abs().max()))
+    c = torch.tensor([[0.2, 0.3, 0.1]], dtype=torch.float64).expand(4, -1); nn = torch.tensor([[-0.6, -0.8, 0.0]], dtype=torch.float64).expand(4, -1)
+    mh, gh = col.halfspace(T, c, nn); gh_fd = torch.zeros_like(gh)
+    for j in range(7):
+        dq = torch.zeros_like(q); dq[:, j] = eps
+        m2, _ = col.halfspace(kin.link_transforms(q + dq), c, nn)
+        gh_fd[:, j] = (m2 - mh) / eps
+    print('half-space margins', mh.numpy().round(3), ' gradient error', float((gh - gh_fd).abs().max()))

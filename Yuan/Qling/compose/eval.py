@@ -20,6 +20,8 @@ ap.add_argument('--n', type=int, default=2048)
 ap.add_argument('--seed', type=int, default=4242)
 ap.add_argument('--k_margin', type=float, default=1.0)
 ap.add_argument('--lookahead', type=float, default=0.5, help='margin law: use m + lookahead * external drift [s]')
+ap.add_argument('--clip', action='store_true', help='environment-side barrier clip (ineq_clip) at deployment')
+ap.add_argument('--ineq_obs', default=None, help='override the inequality representation of the env (baselines)')
 args = ap.parse_args()
 dev = 'cuda'
 cfg_path = args.config or 'compose/configs/gen_all8.yaml'
@@ -28,30 +30,34 @@ ag = None
 rows = []
 for fam in args.families:
     kw2 = dict(kw, n_envs=args.n, seed=args.seed, families=[fam])
+    if args.clip:
+        kw2['ineq_clip'] = True
+    if args.ineq_obs:
+        kw2['ineq_obs'] = args.ineq_obs
     env = ComposeEnv(ComposeConfig(**kw2))
     if ag is None and args.ckpt:
         ag = Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5, squashed_entropy=True).to(dev)
         ag.load_state_dict(torch.load(args.ckpt, map_location=dev)); ag.eval()
     env.gen.manual_seed(args.seed)
     obs = env.reset()
-    deaths = dict(jl=0, drift=0, cone=0, collision=0); succ = torch.zeros(args.n, dtype=torch.bool, device=dev)
+    deaths = dict(jl=0, drift=0, cone=0, collision=0, tol=0); succ = torch.zeros(args.n, dtype=torch.bool, device=dev)
     with torch.no_grad():
         for t in range(env.cfg.max_steps):
             if ag is not None:
                 a = ag.actor_mean(obs)
             else:
                 # analytic law in the null space: unit progress direction (+ margin ascent), full speed
-                P, Ap, A, res, x0 = env._cache
+                P, Ap, A, res, x0 = env._cache[:5]
                 p, R, J = env._fk(env.q); gphi, _ = env._grad_phi(p, R, J)
                 d = (P @ gphi.unsqueeze(-1)).squeeze(-1)
                 if args.baseline == 'margin':
                     q_bar = 2 * (env.q - env.lo) / (env.hi - env.lo) - 1
                     m_jl = 1 - q_bar.abs(); g_jl = torch.diag_embed(-torch.sign(q_bar) * 2 / (env.hi - env.lo))
-                    mr, gmr = env._regions(p, R, J)
+                    mr, gmr, dr, ract = env._channels(p, R, J)
                     tau = 0.1
-                    mr_eff = mr + args.lookahead * env.m_drift
-                    ms = torch.cat([m_jl, torch.where(env.reg_act, mr_eff, torch.ones_like(mr))], 1)
-                    gs = torch.cat([g_jl, torch.where(env.reg_act.unsqueeze(-1), gmr, torch.zeros_like(gmr))], 1)
+                    mr_eff = mr + args.lookahead * dr
+                    ms = torch.cat([m_jl, torch.where(ract, mr_eff, torch.ones_like(mr))], 1)
+                    gs = torch.cat([g_jl, torch.where(ract.unsqueeze(-1), gmr, torch.zeros_like(gmr))], 1)
                     w = torch.softmax(-ms / tau, dim=1)
                     g_soft = (w.unsqueeze(-1) * gs).sum(1)
                     g_soft = (P @ g_soft.unsqueeze(-1)).squeeze(-1)
@@ -59,7 +65,7 @@ for fam in args.families:
                 a = torch.cat([d / d.abs().amax(dim=1, keepdim=True).clamp_min(1e-6), torch.ones((args.n, 1), device=dev)], 1)
             obs, r, term, trunc, info = env.step(a, auto_reset=False)
             succ |= info['success']
-            deaths['jl'] += int(info['died_jl'].sum()); deaths['drift'] += int(info['died_drift'].sum()); deaths['cone'] += int(info['died_ws'].sum()); deaths['collision'] += int(info['died_coll'].sum())
+            deaths['jl'] += int(info['died_jl'].sum()); deaths['drift'] += int(info['died_drift'].sum()); deaths['cone'] += int(info['died_ws'].sum()); deaths['collision'] += int(info['died_coll'].sum()); deaths['tol'] += int(info['died_tol'].sum())
             if env.done_persistent.all():
                 break
     prog = info['progress'].clamp(max=1.0)

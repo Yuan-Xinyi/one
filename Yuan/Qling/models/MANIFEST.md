@@ -26,5 +26,7 @@
 | compose_gen_dyn12.pt | 同上 + 运动球（4 核 × 无/静/动，观测裕度漂移） | 9 个 _dyn 族均值 0.548（纯进度 + 裁剪 0.637，裕度律 0.484） | compose / 72 / 8 |
 | compose_ineq_clip2_s.pt | **不等式组合推荐**：9 槽通用不等式通道（锥/滚转锥/球/地面/墙/平板/球内），按裕度排序取 4 个的观测 + 环境侧活动集裁剪 clip2（关节限位入裁剪、二阶检查、停住兜底）；训练 5 核 × {无, 锥, 障碍, 墙, 平板} 25 族 | 组均值 训练族 0.711 / 未见两两组合 0.636 / 三四通道 0.521 / 未见种类 0.658（纯进度 + clip2 0.712/0.646/0.547/0.674 同噪声；换种子差 ≤1 点） | compose / 88 / 8 |
 | compose_ineq_fb_b.pt | clip2 之上加停住察觉观测（上一步实际速度比、实际进度比），训练覆盖全部两两/三三/四四组合 80 族，80M | 0.716 / 0.657 / 0.571 / 0.677（纯进度 + clip2 0.712/0.646/0.547/0.674；三四通道组高 2.4 点，笔/面四通道族高 5–6 点）；预览观测版 pv_b 同成绩、3 倍训练代价 | compose / 90 / 8 |
+| compose_lp_clip.pt | 长路径设定（论文关节游走基准，compose/longpath.py）：接口策略，训练与部署都裁剪，100M 步，宽 1024 | jw100 xarm7 真值起点：S 90.0 / R 95.7 / p10 99.4（论文旗舰记录 87.0 / 95.7 / 88.9；裕度律 + 裁剪 97.0 / 99.1）；零样本加障碍 61、墙 79 | longpath / 147 / 8 |
+| compose_lp_nclip.pt | 同上，不裁剪训练 | S 77.0 / R 90.9；部署时加裁剪 94.0 / 97.9 | longpath / 147 / 8 |
 | compose_ineq_soft_s.pt | 同训练族，策略侧软最小值表示、不裁剪（策略侧表示里最稳） | 0.675 / 0.565 / 0.410 / 0.547（按种类分槽版未见种类只有 0.318） | compose / 61 / 8 |
 - compose 评测：`python -m compose.eval --ckpt models/compose_gen_train4.pt --config compose/configs/gen_train4.yaml`；解析基线 `--baseline margin|progress [--clip]`；不等式组合矩阵 `compose/eval_ineq.sh <names>`（配置 `compose/configs/<name>.yaml` 决定观测布局与裁剪）。

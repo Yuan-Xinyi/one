@@ -1,0 +1,23 @@
+## --ckpt compose/runs/lp_nclip/agent_final.pt --config compose/configs/lp_nclip.yaml
+compose/runs/lp_nclip/agent_final.pt  tags []: S 77.0%  R mean 90.9%  R p10 61.2%  stroke mean 1.643  terms {'none': 77, 'cone': 3, 'jl': 20}
+## --ckpt compose/runs/lp_nclip/agent_final.pt --config compose/configs/lp_nclip.yaml --tags obs
+compose/runs/lp_nclip/agent_final.pt  tags ['obs']: S 52.0%  R mean 72.6%  R p10 21.9%  stroke mean 1.364  terms {'none': 52, 'cone': 12, 'jl': 15, 'lateral': 21}
+## --ckpt compose/runs/lp_nclip/agent_final.pt --config compose/configs/lp_nclip.yaml --tags wall
+compose/runs/lp_nclip/agent_final.pt  tags ['wall']: S 67.0%  R mean 85.0%  R p10 38.3%  stroke mean 1.551  terms {'none': 67, 'cone': 1, 'jl': 19, 'collision': 1, 'lateral': 12}
+## --ckpt compose/runs/lp_nclip/agent_final.pt --config compose/configs/lp_nclip.yaml --tags roll
+compose/runs/lp_nclip/agent_final.pt  tags ['roll']: S 1.0%  R mean 23.3%  R p10 2.6%  stroke mean 0.405  terms {'none': 1, 'cone': 9, 'jl': 8, 'lateral': 82}
+## --ckpt compose/runs/lp_nclip/agent_final.pt --config compose/configs/lp_nclip.yaml --tags obs wall roll
+compose/runs/lp_nclip/agent_final.pt  tags ['obs', 'wall', 'roll']: S 1.0%  R mean 20.0%  R p10 2.8%  stroke mean 0.349  terms {'none': 1, 'cone': 10, 'jl': 7, 'lateral': 82}
+## --ckpt compose/runs/lp_clip/agent_final.pt --config compose/configs/lp_clip.yaml
+compose/runs/lp_clip/agent_final.pt  tags []: S 90.0%  R mean 95.7%  R p10 99.4%  stroke mean 1.771  terms {'none': 90, 'cone': 8, 'jl': 1, 'collision': 1}
+## --ckpt compose/runs/lp_clip/agent_final.pt --config compose/configs/lp_clip.yaml --tags obs
+compose/runs/lp_clip/agent_final.pt  tags ['obs']: S 61.0%  R mean 78.5%  R p10 26.6%  stroke mean 1.482  terms {'none': 61, 'cone': 15, 'jl': 2, 'collision': 1, 'lateral': 21}
+## --ckpt compose/runs/lp_clip/agent_final.pt --config compose/configs/lp_clip.yaml --tags wall
+compose/runs/lp_clip/agent_final.pt  tags ['wall']: S 79.0%  R mean 90.7%  R p10 44.1%  stroke mean 1.682  terms {'none': 79, 'cone': 7, 'jl': 2, 'lateral': 12}
+## --ckpt compose/runs/lp_clip/agent_final.pt --config compose/configs/lp_clip.yaml --tags roll
+compose/runs/lp_clip/agent_final.pt  tags ['roll']: S 9.0%  R mean 42.3%  R p10 11.7%  stroke mean 0.743  terms {'none': 9, 'cone': 29, 'jl': 1, 'lateral': 61}
+## --ckpt compose/runs/lp_clip/agent_final.pt --config compose/configs/lp_clip.yaml --tags obs wall roll
+compose/runs/lp_clip/agent_final.pt  tags ['obs', 'wall', 'roll']: S 5.0%  R mean 35.3%  R p10 12.6%  stroke mean 0.632  terms {'none': 5, 'cone': 27, 'lateral': 68}
+## --ckpt compose/runs/lp_nclip/agent_final.pt --config compose/configs/lp_nclip.yaml --clip
+compose/runs/lp_nclip/agent_final.pt  tags []: S 94.0%  R mean 97.9%  R p10 100.0%  stroke mean 1.794  terms {'none': 94, 'cone': 3, 'jl': 2, 'collision': 1}
+lp policies done Tue Oct 13 06:40:27 PM JST 2026

@@ -48,7 +48,8 @@ from .collision import ArmCollision  # noqa: E402
 FAMILIES = ('pen_plane', 'pen_line', 'pen_line_cone', 'pen_sphere', 'pen_cylinder',
             'brush_plane', 'brush_line', 'face_plane')
 COMPOSED = ('pen_plane_cone', 'brush_plane_cone', 'brush_line_cone', 'pen_sphere_cone', 'pen_cylinder_cone')   # unseen compositions
-CORES = ('pen_plane', 'pen_line', 'pen_sphere', 'pen_cylinder', 'brush_plane', 'brush_line', 'face_plane')
+CORES = ('pen_plane', 'pen_line', 'pen_planes', 'pen_sphere', 'pen_cylinder', 'brush_plane', 'brush_line', 'face_plane')
+# pen_planes: the pen tip on TWO planes through it (two plane rows on the same point) -- the line built explicitly as a composition
 TAGS = ('cone', 'obs', 'dyn', 'wall', 'band', 'roll', 'ball')
 MAXP = 3            # tool points per task
 MAXR = 2            # legacy region slots (cone, collision)
@@ -463,6 +464,18 @@ class ComposeEnv:
                 # progress: a direction inside the plane
                 dd = ddir - (ddir * s_dir[idx, 0]).sum(-1, keepdim=True) * s_dir[idx, 0]
                 prog_dir[idx] = self._unit(dd)
+            if name == 'pen_planes':
+                # same tool point in slots 0 and 1, two independent planes through it; progress along their intersection
+                p_act[idx, 0] = True; p_act[idx, 1] = True
+                eq_type[idx, 0] = 1; eq_type[idx, 1] = 1
+                n1 = nrm
+                n2 = self._unit(torch.cross(n1, rnd[idx, 3], dim=-1))          # perpendicular to n1 (independent planes)
+                tilt = (torch.rand((k,), generator=g).to(dev) * 2 - 1) * 1.0   # make the dihedral angle random (30-150 deg)
+                n2 = self._unit(n2 * torch.cos(tilt).unsqueeze(1) + n1 * torch.sin(tilt).unsqueeze(1))
+                s_dir[idx, 0] = n1; s_dir[idx, 1] = n2
+                ldir = self._unit(torch.cross(n1, n2, dim=-1))
+                sgn = torch.where(torch.rand((k,), generator=g).to(dev) < 0.5, -1.0, 1.0).to(dev)
+                prog_dir[idx] = ldir * sgn.unsqueeze(1)
             if name in ('pen_line', 'brush_line'):
                 eq_type[idx] = torch.where(p_act[idx], torch.full_like(eq_type[idx], 2), eq_type[idx])
                 if name == 'brush_line':

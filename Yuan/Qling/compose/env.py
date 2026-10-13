@@ -118,6 +118,8 @@ class ComposeConfig:
     clip_jl: bool = False           # also clip against the joint limits (margin (1 - |q_bar|) / jl_scale, one channel per joint)
     jl_scale: float = 0.10
     clip_passes: int = 2
+    clip_mode: str = 'seq'          # seq: sequential one-sided corrections; hildreth: dual coordinate ascent of the QP min|v - v_cmd|^2 s.t. g_i.v >= b_i (all channels)
+    cone_margin: str = 'cos'        # cos: (u.n - cos th)/(1 - cos th);  angle: (th - angle(u, n))/th (linear near the boundary)
     obs_feedback: bool = False      # realised joint-speed ratio and realised progress of the last step (lets the policy notice a stall)
     obs_preview: int = 0            # H > 0: roll the clipped progress law H steps ahead; observe progress gain ratio, min margin, final speed ratio
     clip_check: int = 0             # predictive check: halve the step (up to this many times) while the actual next margin < clip_margin / 2
@@ -261,9 +263,17 @@ class ComposeEnv:
         # cones (tool direction ch_a within the cone of world axis ch_c, cos ch_r): m = (u.n - c)/(1-c), grad = (u x n)^T J_w
         for k in (CH_CONE, CH_ROLL):
             u = torch.einsum('bij,bj->bi', R, self.ch_a[:, k]); n = self.ch_c[:, k]; c = self.ch_r[:, k]
-            sc = (1 - c).clamp_min(1e-6)
-            m[:, k] = ((u * n).sum(-1) - c) / sc
-            g[:, k] = (torch.cross(u, n, dim=-1).unsqueeze(1) @ J[:, 3:, :]).squeeze(1) / sc.unsqueeze(1)
+            cu = (u * n).sum(-1); uxn = torch.cross(u, n, dim=-1)
+            if cfg.cone_margin == 'angle':
+                th = torch.acos(c.clamp(-1, 1)).clamp_min(1e-6)
+                ang = torch.acos(cu.clamp(-1 + 1e-7, 1 - 1e-7))
+                m[:, k] = (th - ang) / th
+                # d ang/dt = -(u x n) . w / sin(ang)
+                g[:, k] = (uxn.unsqueeze(1) @ J[:, 3:, :]).squeeze(1) / (torch.sin(ang).clamp_min(math.sin(math.radians(0.5))) * th).unsqueeze(1)
+            else:
+                sc = (1 - c).clamp_min(1e-6)
+                m[:, k] = (cu - c) / sc
+                g[:, k] = (uxn.unsqueeze(1) @ J[:, 3:, :]).squeeze(1) / sc.unsqueeze(1)
         # obstacles: spheres and the floor (arm capsules + tool points), wall (half-space)
         if bool(act[:, [CH_SPH0, CH_SPH1, CH_FLOOR, CH_WALL]].any()):
             T = self.kin.link_transforms(self.q)
@@ -341,6 +351,21 @@ class ComposeEnv:
             g_jl = torch.diag_embed(-torch.sign(q_bar) * 2 / (self.hi - self.lo)) / cfg.jl_scale
             m = torch.cat([m, m_jl], 1); g = torch.cat([g, g_jl], 1); d = torch.cat([d, torch.zeros_like(m_jl)], 1)
             act = torch.cat([act, torch.ones_like(m_jl, dtype=torch.bool)], 1)
+        if cfg.clip_mode == 'hildreth':
+            # QP: min |v - v_cmd|^2 over v = v_cmd + sum_i lam_i P g_i, lam >= 0, s.t. g_i.v + d_i >= -alpha (m_i - m_safe);
+            # Hildreth's dual coordinate ascent (cyclic, multipliers may decrease again), all channels
+            B, K = m.shape
+            pg = (P.unsqueeze(1) @ g.unsqueeze(-1)).squeeze(-1)                         # (B,K,7)
+            den = (g * pg).sum(-1).clamp_min(1e-6); ok = act & ((g * pg).sum(-1) > 1e-6)
+            lam = torch.zeros((B, K), device=self.device)
+            b = -(cfg.clip_alpha * (m - cfg.clip_margin) + d)
+            for _ in range(cfg.clip_passes):
+                for i in range(K):
+                    r = b[:, i] - (g[:, i] * v).sum(-1)                                  # residual of constraint i
+                    dl = torch.where(ok[:, i], (r / den[:, i]).clamp_min(-lam[:, i]), torch.zeros_like(r))
+                    lam[:, i] = lam[:, i] + dl
+                    v = v + dl.unsqueeze(1) * pg[:, i]
+            return v
         mm = torch.where(act, m, torch.full_like(m, 9.0))
         order = mm.argsort(dim=1)[:, :cfg.clip_k]
         bi = torch.arange(v.shape[0], device=self.device)

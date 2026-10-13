@@ -5,6 +5,7 @@ cd /home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan
 PY=/home/lqin/miniconda3/envs/one/bin/python
 N=${N:-2048}
 SUF=${SUF:-}
+GROUPS_RUN=${GROUPS_RUN:-ABCD}
 CORES="pen_plane pen_line brush_plane brush_line face_plane"
 A=""; for c in $CORES; do A="$A $c"; for t in cone obs wall band; do A="$A ${c}_$t"; done; done
 B=""; for c in $CORES; do for t in cone_obs cone_wall cone_band obs_wall obs_band wall_band; do B="$B ${c}_$t"; done; done
@@ -20,7 +21,9 @@ run_group() {
   echo "== group $G done $(date '+%H:%M')"
 }
 # two groups at a time (each evaluation process takes ~2 GB)
-( run_group A "$@"; run_group C "$@" ) &
-( run_group B "$@"; run_group D "$@" ) &
+for G in A B C D; do
+  case "$GROUPS_RUN" in *$G*) run_group $G "$@" & ;; esac
+  sleep 5
+done
 wait
 echo "eval_ineq finished $(date)"

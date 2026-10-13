@@ -38,12 +38,24 @@ def main():
     builtins.base = base; scene = base.scene
     ossop.box(pos=(0.0, 0.0, -PED - 0.02), half_extents=(2.5, 2.5, 0.02), rgb=(0.86, 0.85, 0.82)).attach_to(scene)
     ossop.box(pos=(0.0, 0.0, -PED / 2), half_extents=(0.16, 0.16, PED / 2), rgb=(0.35, 0.36, 0.34)).attach_to(scene)
-    # target set through the first active point
+    # target sets: every distinct (set type, reference point, direction) among the active points
     k0 = act[0]
-    if eq_type[k0] == 1:      # plane patch
-        ossop.plane(pos=tuple(s_pt[k0]), normal=tuple(s_dir[k0]), size=(0.6, 0.6), thickness=0.002, rgb=(0.55, 0.70, 0.90), alpha=0.3).attach_to(scene)
-    elif eq_type[k0] == 2:    # line
-        ossop.cylinder(spos=tuple(s_pt[k0] - 0.7 * s_dir[k0]), epos=tuple(s_pt[k0] + 0.7 * s_dir[k0]), radius=0.004, rgb=(0.15, 0.35, 0.85)).attach_to(scene)
+    drawn = []
+    s_rad = d['s_rad'] if 's_rad' in d.files else np.zeros(len(act))
+    for k in act:
+        key = (int(eq_type[k]), tuple(np.round(s_pt[k], 3)), tuple(np.round(np.abs(s_dir[k]), 3)))
+        if key in drawn:
+            continue
+        drawn.append(key)
+        if eq_type[k] == 1:      # plane patch (alternate tints for several planes)
+            tint = [(0.55, 0.70, 0.90), (0.90, 0.75, 0.45), (0.60, 0.85, 0.60)][len(drawn) % 3]
+            ossop.plane(pos=tuple(s_pt[k]), normal=tuple(s_dir[k]), size=(0.6, 0.6), thickness=0.002, rgb=tint, alpha=0.3).attach_to(scene)
+        elif eq_type[k] == 2:    # line
+            ossop.cylinder(spos=tuple(s_pt[k] - 0.7 * s_dir[k]), epos=tuple(s_pt[k] + 0.7 * s_dir[k]), radius=0.004, rgb=(0.15, 0.35, 0.85)).attach_to(scene)
+        elif eq_type[k] == 3:    # sphere
+            ossop.sphere(pos=tuple(s_pt[k]), radius=float(s_rad[k]), segments=32, rgb=(0.55, 0.70, 0.90), alpha=0.25).attach_to(scene)
+        elif eq_type[k] == 4:    # cylinder
+            ossop.cylinder(spos=tuple(s_pt[k] - 0.5 * s_dir[k]), epos=tuple(s_pt[k] + 0.5 * s_dir[k]), radius=float(s_rad[k]), rgb=(0.55, 0.70, 0.90), alpha=0.25).attach_to(scene)
     # obstacles
     sph_objs = []
     if 'sph_act' in d.files:

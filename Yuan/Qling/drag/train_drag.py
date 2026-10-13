@@ -46,6 +46,7 @@ from .slab_path_env import SlabPathEnv, SlabPathConfig
 from .slab_manifold_env import SlabManifoldEnv, SlabManifoldConfig
 from .plate3d_env import Plate3DEnv, Plate3DConfig
 from compose.env import ComposeEnv, ComposeConfig
+from compose.longpath import LongPathEnv, LongPathConfig
 from .ijrr_root import add_ijrr_path
 add_ijrr_path()
 from Yuan.IJRR.stage2_traj.ppo import PPOConfig, train  # noqa: E402
@@ -69,7 +70,7 @@ ENV_KINDS = {'drag': Nova2DragEnv, 'container': ContainerDragEnv,
 def _cfg_cls(kind):
     return {'slab_path': SlabPathConfig,
             'slab_manifold': SlabManifoldConfig,
-            'plate3d': Plate3DConfig, 'compose': ComposeConfig}.get(kind, DragEnvConfig)
+            'plate3d': Plate3DConfig, 'compose': ComposeConfig, 'longpath': LongPathConfig}.get(kind, DragEnvConfig)
 
 
 def build_env(kind, cfg_obj, sc_kwargs):
@@ -81,6 +82,8 @@ def build_env(kind, cfg_obj, sc_kwargs):
         return Plate3DEnv(cfg_obj)
     if kind == 'compose':
         return ComposeEnv(cfg_obj)
+    if kind == 'longpath':
+        return LongPathEnv(cfg_obj)
     cls = ENV_KINDS[kind]
     if kind in ('drag', 'bottle', 'bottle_slope', 'bottle_hill',
                 'bottle_terrain', 'bottle_terrain_fixeda',
@@ -116,7 +119,7 @@ def make_eval_fn(env_kwargs, n_envs, seed, device, kind='drag',
     kw = dict(env_kwargs)
     # eval always from the true task start, never mid-curriculum
     kw.update(n_envs=n_envs, seed=seed, start_mode='wp0')
-    if kind in ('slab_path', 'slab_manifold', 'plate3d', 'compose'):
+    if kind in ('slab_path', 'slab_manifold', 'plate3d', 'compose', 'longpath'):
         kw['eps_cand'] = 0.0         # eval picks are pure argmax
     cfg_cls = _cfg_cls(kind)
     eval_env = build_env(kind, cfg_cls(**kw), sc_kwargs)
@@ -193,7 +196,7 @@ def main():
     kind = cfg['env'].pop('kind', 'drag')
     # 'scenario' is the container line's ContainerScenario kwargs; for
     # the manifold env it is a plain string field and must stay
-    sc_kwargs = (None if kind in ('slab_path', 'slab_manifold', 'plate3d', 'compose')
+    sc_kwargs = (None if kind in ('slab_path', 'slab_manifold', 'plate3d', 'compose', 'longpath')
                  else cfg['env'].pop('scenario', None))
     cfg_cls = _cfg_cls(kind)
     env = build_env(kind, cfg_cls(**cfg['env']), sc_kwargs)

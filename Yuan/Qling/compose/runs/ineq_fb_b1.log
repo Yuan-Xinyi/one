@@ -1,0 +1,101 @@
+upd    10  step   1310720  ep_rew nan  ep_len nan  kl 0.0139  sigma 0.58  18,689 sps
+[eval] success=0.63671875  placed=0.689453125  progress_mean=0.8281317949295044  progress_median=0.9794179797172546  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.5
+upd    20  step   2621440  ep_rew nan  ep_len nan  kl 0.0192  sigma 0.56  17,902 sps
+upd    30  step   3932160  ep_rew nan  ep_len nan  kl 0.0173  sigma 0.55  19,361 sps
+[eval] success=0.654296875  placed=0.69140625  progress_mean=0.8311418890953064  progress_median=0.9772439002990723  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.2
+upd    40  step   5242880  ep_rew nan  ep_len nan  kl 0.0219  sigma 0.54  19,948 sps
+[eval] success=0.646484375  placed=0.685546875  progress_mean=0.8260352611541748  progress_median=0.9766114950180054  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.7
+upd    50  step   6553600  ep_rew nan  ep_len nan  kl 0.0219  sigma 0.55  20,557 sps
+upd    60  step   7864320  ep_rew nan  ep_len nan  kl 0.0203  sigma 0.55  21,443 sps
+[eval] success=0.650390625  placed=0.6953125  progress_mean=0.8314721584320068  progress_median=0.9757196307182312  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.0
+upd    70  step   9175040  ep_rew nan  ep_len nan  kl 0.0206  sigma 0.56  21,617 sps
+[eval] success=0.646484375  placed=0.689453125  progress_mean=0.8275147676467896  progress_median=0.9767425060272217  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=9.4
+upd    80  step  10485760  ep_rew nan  ep_len nan  kl 0.0190  sigma 0.56  21,586 sps
+upd    90  step  11796480  ep_rew nan  ep_len nan  kl 0.0202  sigma 0.57  22,140 sps
+[eval] success=0.65234375  placed=0.689453125  progress_mean=0.8301283121109009  progress_median=0.973791241645813  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=8.8
+upd   100  step  13107200  ep_rew nan  ep_len nan  kl 0.0184  sigma 0.58  21,934 sps
+[eval] success=0.65234375  placed=0.697265625  progress_mean=0.8335132598876953  progress_median=0.9734076857566833  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=9.7
+upd   110  step  14417920  ep_rew nan  ep_len nan  kl 0.0189  sigma 0.59  21,923 sps
+upd   120  step  15728640  ep_rew nan  ep_len nan  kl 0.0206  sigma 0.60  22,108 sps
+[eval] success=0.650390625  placed=0.693359375  progress_mean=0.8353080153465271  progress_median=0.9727856516838074  died_jl=0  died_coll=0  died_ws=1  died_drift=0  seconds=10.1
+upd   130  step  17039360  ep_rew nan  ep_len nan  kl 0.0161  sigma 0.61  21,912 sps
+[eval] success=0.65234375  placed=0.693359375  progress_mean=0.8268386721611023  progress_median=0.9755468964576721  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.4
+upd   140  step  18350080  ep_rew nan  ep_len nan  kl 0.0205  sigma 0.62  21,843 sps
+upd   150  step  19660800  ep_rew nan  ep_len nan  kl 0.0169  sigma 0.63  21,939 sps
+[eval] success=0.64453125  placed=0.6875  progress_mean=0.8318631649017334  progress_median=0.9749076962471008  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.9
+upd   160  step  20971520  ep_rew nan  ep_len nan  kl 0.0171  sigma 0.63  21,840 sps
+[eval] success=0.6484375  placed=0.697265625  progress_mean=0.8264578580856323  progress_median=0.9713683128356934  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=11.0
+upd   170  step  22282240  ep_rew nan  ep_len nan  kl 0.0200  sigma 0.65  21,712 sps
+upd   180  step  23592960  ep_rew nan  ep_len nan  kl 0.0156  sigma 0.65  21,721 sps
+[eval] success=0.64453125  placed=0.693359375  progress_mean=0.8306772708892822  progress_median=0.9713534116744995  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.7
+upd   190  step  24903680  ep_rew nan  ep_len nan  kl 0.0193  sigma 0.66  21,647 sps
+[eval] success=0.66015625  placed=0.697265625  progress_mean=0.831264317035675  progress_median=0.9714994430541992  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.0
+upd   200  step  26214400  ep_rew nan  ep_len nan  kl 0.0146  sigma 0.67  21,446 sps
+upd   210  step  27525120  ep_rew nan  ep_len nan  kl 0.0159  sigma 0.67  21,529 sps
+[eval] success=0.658203125  placed=0.69921875  progress_mean=0.8330576419830322  progress_median=0.9718803763389587  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.5
+upd   220  step  28835840  ep_rew nan  ep_len nan  kl 0.0217  sigma 0.68  21,401 sps
+[eval] success=0.662109375  placed=0.70703125  progress_mean=0.8344172239303589  progress_median=0.9740564227104187  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.7
+upd   230  step  30146560  ep_rew nan  ep_len nan  kl 0.0141  sigma 0.68  21,219 sps
+upd   240  step  31457280  ep_rew nan  ep_len nan  kl 0.0178  sigma 0.68  21,303 sps
+[eval] success=0.654296875  placed=0.6875  progress_mean=0.826171338558197  progress_median=0.9700528979301453  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.4
+upd   250  step  32768000  ep_rew nan  ep_len nan  kl 0.0152  sigma 0.68  21,115 sps
+upd   260  step  34078720  ep_rew nan  ep_len nan  kl 0.0145  sigma 0.68  21,152 sps
+[eval] success=0.65625  placed=0.701171875  progress_mean=0.832877516746521  progress_median=0.9735239148139954  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.0
+upd   270  step  35389440  ep_rew nan  ep_len nan  kl 0.0202  sigma 0.69  21,021 sps
+[eval] success=0.65625  placed=0.708984375  progress_mean=0.8339328765869141  progress_median=0.9699333310127258  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.6
+upd   280  step  36700160  ep_rew nan  ep_len nan  kl 0.0143  sigma 0.69  20,888 sps
+upd   290  step  38010880  ep_rew nan  ep_len nan  kl 0.0178  sigma 0.69  20,927 sps
+[eval] success=0.654296875  placed=0.70703125  progress_mean=0.835478663444519  progress_median=0.9709917902946472  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=9.8
+upd   300  step  39321600  ep_rew nan  ep_len nan  kl 0.0138  sigma 0.70  20,771 sps
+[eval] success=0.654296875  placed=0.693359375  progress_mean=0.8306974768638611  progress_median=0.9690634608268738  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.8
+upd   310  step  40632320  ep_rew nan  ep_len nan  kl 0.0138  sigma 0.69  20,679 sps
+upd   320  step  41943040  ep_rew nan  ep_len nan  kl 0.0205  sigma 0.70  20,698 sps
+[eval] success=0.6640625  placed=0.701171875  progress_mean=0.8318282961845398  progress_median=0.9703630208969116  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.4
+upd   330  step  43253760  ep_rew nan  ep_len nan  kl 0.0121  sigma 0.70  20,561 sps
+[eval] success=0.662109375  placed=0.69921875  progress_mean=0.8334668874740601  progress_median=0.9707881212234497  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.6
+upd   340  step  44564480  ep_rew nan  ep_len nan  kl 0.0160  sigma 0.69  20,456 sps
+upd   350  step  45875200  ep_rew nan  ep_len nan  kl 0.0121  sigma 0.69  20,442 sps
+[eval] success=0.662109375  placed=0.708984375  progress_mean=0.8330491185188293  progress_median=0.9672394394874573  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.9
+upd   360  step  47185920  ep_rew nan  ep_len nan  kl 0.0134  sigma 0.69  20,341 sps
+[eval] success=0.650390625  placed=0.69140625  progress_mean=0.8254379034042358  progress_median=0.9685146808624268  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.4
+upd   370  step  48496640  ep_rew nan  ep_len nan  kl 0.0204  sigma 0.70  20,244 sps
+upd   380  step  49807360  ep_rew nan  ep_len nan  kl 0.0114  sigma 0.70  20,220 sps
+[eval] success=0.65625  placed=0.708984375  progress_mean=0.8362407684326172  progress_median=0.972076952457428  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.5
+upd   390  step  51118080  ep_rew nan  ep_len nan  kl 0.0138  sigma 0.69  20,093 sps
+[eval] success=0.658203125  placed=0.708984375  progress_mean=0.8348562121391296  progress_median=0.9706149697303772  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.0
+upd   400  step  52428800  ep_rew nan  ep_len nan  kl 0.0105  sigma 0.69  19,967 sps
+upd   410  step  53739520  ep_rew nan  ep_len nan  kl 0.0112  sigma 0.69  19,965 sps
+[eval] success=0.669921875  placed=0.7109375  progress_mean=0.8332005739212036  progress_median=0.9719717502593994  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.5
+upd   420  step  55050240  ep_rew nan  ep_len nan  kl 0.0194  sigma 0.69  19,875 sps
+[eval] success=0.666015625  placed=0.716796875  progress_mean=0.8301741480827332  progress_median=0.9680429697036743  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=9.6
+upd   430  step  56360960  ep_rew nan  ep_len nan  kl 0.0103  sigma 0.69  19,780 sps
+upd   440  step  57671680  ep_rew nan  ep_len nan  kl 0.0119  sigma 0.68  19,764 sps
+[eval] success=0.6640625  placed=0.708984375  progress_mean=0.8302850723266602  progress_median=0.9708172678947449  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.5
+upd   450  step  58982400  ep_rew nan  ep_len nan  kl 0.0088  sigma 0.68  19,675 sps
+[eval] success=0.66015625  placed=0.701171875  progress_mean=0.8314858675003052  progress_median=0.9686198830604553  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.6
+upd   460  step  60293120  ep_rew nan  ep_len nan  kl 0.0088  sigma 0.68  19,585 sps
+upd   470  step  61603840  ep_rew nan  ep_len nan  kl 0.0149  sigma 0.67  19,568 sps
+[eval] success=0.66796875  placed=0.708984375  progress_mean=0.8357561826705933  progress_median=0.9710949659347534  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=9.1
+upd   480  step  62914560  ep_rew nan  ep_len nan  kl 0.0079  sigma 0.67  19,472 sps
+[eval] success=0.66015625  placed=0.70703125  progress_mean=0.8293829560279846  progress_median=0.9663351774215698  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=9.5
+upd   490  step  64225280  ep_rew nan  ep_len nan  kl 0.0089  sigma 0.66  19,395 sps
+upd   500  step  65536000  ep_rew nan  ep_len nan  kl 0.0068  sigma 0.66  19,377 sps
+[eval] success=0.666015625  placed=0.712890625  progress_mean=0.8378960490226746  progress_median=0.9729453921318054  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=9.8
+upd   510  step  66846720  ep_rew nan  ep_len nan  kl 0.0067  sigma 0.65  19,304 sps
+[eval] success=0.66015625  placed=0.7109375  progress_mean=0.8351989388465881  progress_median=0.9683781862258911  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.3
+upd   520  step  68157440  ep_rew nan  ep_len nan  kl 0.0108  sigma 0.65  19,234 sps
+upd   530  step  69468160  ep_rew nan  ep_len nan  kl 0.0053  sigma 0.65  19,212 sps
+[eval] success=0.658203125  placed=0.703125  progress_mean=0.8339203596115112  progress_median=0.9692140817642212  died_jl=1  died_coll=0  died_ws=0  died_drift=0  seconds=10.0
+upd   540  step  70778880  ep_rew nan  ep_len nan  kl 0.0062  sigma 0.64  19,149 sps
+upd   550  step  72089600  ep_rew nan  ep_len nan  kl 0.0044  sigma 0.64  19,129 sps
+[eval] success=0.6640625  placed=0.712890625  progress_mean=0.8391393423080444  progress_median=0.9677958488464355  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.6
+upd   560  step  73400320  ep_rew nan  ep_len nan  kl 0.0040  sigma 0.64  19,063 sps
+[eval] success=0.669921875  placed=0.71484375  progress_mean=0.839590311050415  progress_median=0.9685869216918945  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.8
+upd   570  step  74711040  ep_rew nan  ep_len nan  kl 0.0063  sigma 0.63  19,008 sps
+upd   580  step  76021760  ep_rew nan  ep_len nan  kl 0.0027  sigma 0.63  18,993 sps
+[eval] success=0.66015625  placed=0.708984375  progress_mean=0.8375794887542725  progress_median=0.9687596559524536  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.3
+upd   590  step  77332480  ep_rew nan  ep_len nan  kl 0.0023  sigma 0.63  18,937 sps
+[eval] success=0.662109375  placed=0.70703125  progress_mean=0.8396133184432983  progress_median=0.9685223698616028  died_jl=0  died_coll=0  died_ws=0  died_drift=0  seconds=10.5
+upd   600  step  78643200  ep_rew nan  ep_len nan  kl 0.0012  sigma 0.63  18,863 sps
+upd   610  step  79953920  ep_rew nan  ep_len nan  kl 0.0001  sigma 0.63  18,847 sps
+done in 70.7 min -> compose/runs/ineq_fb_b1

@@ -1,0 +1,43 @@
+## --law margin --clip --clip_check 0
+law margin + clip  tags []: S 76.0%  R mean 85.4%  R p10 28.0%  stroke mean 1.572  terms {'none': 76, 'cone': 1, 'jl': 1, 'lateral': 22}
+## --law margin --clip --clip_passes 2
+law margin + clip  tags []: S 97.0%  R mean 99.1%  R p10 100.0%  stroke mean 1.824  terms {'none': 97, 'cone': 1, 'jl': 2}
+## --law margin --clip --amp_cap 0.87
+law margin + clip  tags []: S 97.0%  R mean 99.1%  R p10 100.0%  stroke mean 1.826  terms {'none': 97, 'cone': 1, 'jl': 1, 'collision': 1}
+## --law margin --amp_cap 0.87
+law margin  tags []: S 96.0%  R mean 98.7%  R p10 100.0%  stroke mean 1.820  terms {'none': 96, 'cone': 2, 'jl': 1, 'collision': 1}
+## --law margin --clip --k_margin 0.5
+law margin + clip  tags []: S 96.0%  R mean 98.9%  R p10 100.0%  stroke mean 1.820  terms {'none': 96, 'cone': 1, 'jl': 3}
+## --law task --clip --clip_check 0
+law task + clip  tags []: S 34.0%  R mean 66.8%  R p10 15.9%  stroke mean 1.282  terms {'none': 34, 'cone': 64, 'jl': 1, 'collision': 1}
+## --law margin --clip --tags obs
+law margin + clip  tags ['obs']: S 71.0%  R mean 83.9%  R p10 33.1%  stroke mean 1.556  terms {'none': 71, 'cone': 3, 'jl': 3, 'lateral': 23}
+## --law margin --tags obs
+law margin  tags ['obs']: S 31.0%  R mean 56.5%  R p10 9.5%  stroke mean 1.081  terms {'none': 31, 'cone': 23, 'jl': 1, 'collision': 1, 'lateral': 44}
+## --law task --clip --tags obs
+law task + clip  tags ['obs']: S 14.0%  R mean 50.3%  R p10 13.1%  stroke mean 0.971  terms {'none': 14, 'cone': 61, 'jl': 2, 'collision': 1, 'lateral': 22}
+## --law margin --clip --tags wall
+law margin + clip  tags ['wall']: S 82.0%  R mean 91.1%  R p10 52.5%  stroke mean 1.680  terms {'none': 82, 'cone': 6, 'jl': 1, 'lateral': 11}
+## --law margin --tags wall
+law margin  tags ['wall']: S 42.0%  R mean 66.7%  R p10 11.0%  stroke mean 1.252  terms {'none': 42, 'cone': 18, 'jl': 2, 'collision': 1, 'lateral': 37}
+## --law task --clip --tags wall
+law task + clip  tags ['wall']: S 21.0%  R mean 57.5%  R p10 14.0%  stroke mean 1.112  terms {'none': 21, 'cone': 69, 'jl': 2, 'collision': 1, 'lateral': 7}
+## --law margin --clip --tags roll
+law margin + clip  tags ['roll']: S 22.0%  R mean 60.9%  R p10 22.8%  stroke mean 1.091  terms {'none': 22, 'cone': 28, 'lateral': 50}
+## --law margin --tags roll
+law margin  tags ['roll']: S 4.0%  R mean 25.8%  R p10 4.2%  stroke mean 0.461  terms {'none': 4, 'cone': 21, 'lateral': 75}
+## --law task --clip --tags roll
+law task + clip  tags ['roll']: S 3.0%  R mean 40.4%  R p10 13.8%  stroke mean 0.733  terms {'none': 3, 'cone': 48, 'jl': 1, 'lateral': 48}
+## --law margin --clip --tags obs wall
+law margin + clip  tags ['obs', 'wall']: S 55.0%  R mean 73.9%  R p10 24.0%  stroke mean 1.341  terms {'none': 55, 'cone': 5, 'jl': 3, 'lateral': 37}
+## --law margin --tags obs wall
+law margin  tags ['obs', 'wall']: S 22.0%  R mean 47.8%  R p10 7.5%  stroke mean 0.899  terms {'none': 22, 'cone': 15, 'jl': 1, 'collision': 1, 'lateral': 61}
+## --law task --clip --tags obs wall
+law task + clip  tags ['obs', 'wall']: S 10.0%  R mean 46.3%  R p10 13.1%  stroke mean 0.880  terms {'none': 10, 'cone': 55, 'jl': 2, 'collision': 1, 'lateral': 32}
+## --law margin --clip --tags obs wall roll
+law margin + clip  tags ['obs', 'wall', 'roll']: S 10.0%  R mean 45.2%  R p10 16.7%  stroke mean 0.795  terms {'none': 10, 'cone': 25, 'lateral': 65}
+## --law margin --tags obs wall roll
+law margin  tags ['obs', 'wall', 'roll']: S 2.0%  R mean 20.6%  R p10 3.7%  stroke mean 0.372  terms {'none': 2, 'cone': 21, 'lateral': 77}
+## --law task --clip --tags obs wall roll
+law task + clip  tags ['obs', 'wall', 'roll']: S 2.0%  R mean 31.7%  R p10 12.3%  stroke mean 0.577  terms {'none': 2, 'cone': 34, 'jl': 1, 'lateral': 63}
+lp laws done

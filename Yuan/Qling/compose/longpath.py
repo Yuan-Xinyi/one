@@ -77,6 +77,7 @@ class LongPathConfig:
     clip_passes: int = 6
     clip_jl: bool = True
     jl_scale: float = 0.10
+    clip_drift: bool = False        # include the cone axis' motion along the path (external drift) in the clip condition
     clip_check: int = 3
     coll_scale: float = 0.05
     # test-time compositions
@@ -248,6 +249,7 @@ class LongPathEnv:
         else:
             dn = (cu2 - cu) / cfg.dt / (1 - self.cos_cone).clamp_min(1e-6)
         d = d.clone(); d[:, CH_CONE] = d[:, CH_CONE] + dn
+        d_ext = torch.zeros_like(d); d_ext[:, CH_CONE] = dn
         # topk slots by margin
         K = cfg.ineq_k
         mm = torch.where(act, m, torch.full_like(m, 9.0)); ms, k = mm.sort(dim=1); k = k[:, :K]
@@ -270,7 +272,7 @@ class LongPathEnv:
         parts += [(self.cone_deg_b / 30.0).unsqueeze(1), (self.arc / self.L_task.clamp_min(1e-3)).clamp(max=1.5).unsqueeze(1)]
         if cfg.obs_prev_action:
             parts += [(self.prev_null / self.qd_lim).clamp(-1, 1), self.prev_rho.unsqueeze(1)]
-        self._cache = (P, qdot_task, m, g, d, act)
+        self._cache = (P, qdot_task, m, g, d, act); self._d_ext = d_ext
         return torch.cat(parts, 1)
 
     # ------------------------------------------------------------ clip
@@ -283,12 +285,15 @@ class LongPathEnv:
             m_jl = (1 - q_bar.abs()) / cfg.jl_scale
             g_jl = torch.diag_embed(-torch.sign(q_bar) / self.q_half) / cfg.jl_scale
             m = torch.cat([m, m_jl], 1); g = torch.cat([g, g_jl], 1); act = torch.cat([act, torch.ones_like(m_jl, dtype=torch.bool)], 1)
+            d = None if d is None else torch.cat([d, torch.zeros_like(m_jl)], 1)
         v = qdot_task + qnull
         B, K = m.shape
         pg = (P.unsqueeze(1) @ g.unsqueeze(-1)).squeeze(-1)
         den = (g * pg).sum(-1); ok = act & (den > 1e-6); den = den.clamp_min(1e-6)
         lam = torch.zeros((B, K), device=self.device)
         b = -cfg.clip_alpha * (m - cfg.clip_margin)
+        if cfg.clip_drift and d is not None:
+            b = b - d
         for _ in range(cfg.clip_passes):
             for i in range(K):
                 r = b[:, i] - (g[:, i] * v).sum(-1)
@@ -425,7 +430,7 @@ class LongPathEnv:
             alpha = self._alpha(qdot_task, xi)
             qnull = (rho * alpha).unsqueeze(1) * xi
             if cfg.ineq_clip:
-                qnull = self._clip(qnull, P, qdot_task, m, g, d if sub == 0 else torch.zeros_like(m), act)
+                qnull = self._clip(qnull, P, qdot_task, m, g, self._d_ext if sub == 0 else torch.zeros_like(m), act)
                 nn = qnull.norm(dim=1); xi2 = qnull / nn.clamp_min(1e-9).unsqueeze(1)
                 qnull = torch.minimum(nn, self._alpha(qdot_task, xi2)).unsqueeze(1) * xi2
                 for it in range(cfg.clip_check):

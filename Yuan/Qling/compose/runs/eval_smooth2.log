@@ -1,0 +1,16 @@
+paper flagship (recorded)                    success 0.87 | reversals 0.033 /joint/s | roughness 0.224 | mean |qdot| 0.102 rad/s
+paper classical null-space law (recorded)    success 0.05 | reversals 0.000 /joint/s | roughness 0.110 | mean |qdot| 0.037 rad/s
+our policy, trained and run with correction  success 0.90 | reversals 2.443 /joint/s | roughness 1.002 | mean |qdot| 0.434 rad/s
+our policy (trained with correction), run without success 0.20 | reversals 2.190 /joint/s | roughness 0.902 | mean |qdot| 0.490 rad/s
+our policy, trained and run without correction success 0.77 | reversals 2.349 /joint/s | roughness 0.945 | mean |qdot| 0.396 rad/s
+our policy (trained without), run with correction success 0.94 | reversals 2.334 /joint/s | roughness 0.933 | mean |qdot| 0.392 rad/s
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+task motion only (null space still)          success 0.02 | reversals 0.000 /joint/s | roughness 0.056 | mean |qdot| 0.100 rad/s
+lp_smooth_long tags ()         success 0.83  R 94.9% | reversals 0.738 | roughness 0.571 | mean |qdot| 0.223
+lp_smooth_long tags ('obs',)   success 0.63  R 79.7% | reversals 0.805 | roughness 0.577 | mean |qdot| 0.235
+lp_smooth_long tags ('wall',)  success 0.65  R 83.6% | reversals 0.811 | roughness 0.571 | mean |qdot| 0.229
+lp_smooth_c  tags ()         success 0.77  R 92.1% | reversals 0.415 | roughness 0.461 | mean |qdot| 0.189
+lp_smooth_c  tags ('obs',)   success 0.54  R 75.4% | reversals 0.480 | roughness 0.498 | mean |qdot| 0.200
+lp_smooth_c  tags ('wall',)  success 0.56  R 78.9% | reversals 0.464 | roughness 0.475 | mean |qdot| 0.193
+smooth eval 2 done Thu Oct 15 03:10:58 AM JST 2026

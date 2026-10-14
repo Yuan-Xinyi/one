@@ -68,6 +68,8 @@ class LongPathConfig:
     ineq_k: int = 4
     obs_preview: bool = True
     obs_task: bool = True           # qdot_task / qd_limit
+    obs_prev_action: bool = False   # previous executed null-space motion (/ qd_limit) and speed ratio (8)
+    w_rate: float = 0.0             # penalty weight on the change of the executed null-space motion between steps
     cone_margin: str = 'angle'
     ineq_clip: bool = False
     clip_alpha: float = 10.0
@@ -131,7 +133,9 @@ class LongPathEnv:
         self.L0 = self.L_task
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = self.L_task
         K = cfg.ineq_k
-        self.obs_dim = (7 + 7 + 28 + (7 if cfg.obs_task else 0) + K * (1 + 7 + 1) + (6 * len(PREVIEW_DS) if cfg.obs_preview else 0) + 1 + 1)
+        self.obs_dim = (7 + 7 + 28 + (7 if cfg.obs_task else 0) + K * (1 + 7 + 1) + (6 * len(PREVIEW_DS) if cfg.obs_preview else 0) + 1 + 1
+                        + (8 if cfg.obs_prev_action else 0))
+        self.prev_null = torch.zeros((B, self.n), device=dev); self.prev_rho = torch.zeros(B, device=dev)
         self.act_dim = 8
         # sphere-collision bookkeeping: per sphere the link it is fixed to
         self.sph_link = self.coll.link_indices
@@ -264,6 +268,8 @@ class LongPathEnv:
                 a, _, c = self._path(self.arc + dl); Pk.append(a); nk.append(c)
             parts.append(preview_features(Pt, t_s, n_s, torch.stack(Pk, 1), torch.stack(nk, 1)))
         parts += [(self.cone_deg_b / 30.0).unsqueeze(1), (self.arc / self.L_task.clamp_min(1e-3)).clamp(max=1.5).unsqueeze(1)]
+        if cfg.obs_prev_action:
+            parts += [(self.prev_null / self.qd_lim).clamp(-1, 1), self.prev_rho.unsqueeze(1)]
         self._cache = (P, qdot_task, m, g, d, act)
         return torch.cat(parts, 1)
 
@@ -372,6 +378,7 @@ class LongPathEnv:
 
     def _reset_state(self, rows):
         self.arc[rows] = 0.0; self.stroke[rows] = 0.0; self.steps[rows] = 0
+        self.prev_null[rows] = 0.0; self.prev_rho[rows] = 0.0
         self.done_persistent[rows] = False; self.succ_latch[rows] = False; self.term[rows] = -1
         self.goal_xy[rows, 0] = self.L_task[rows]
 
@@ -431,6 +438,11 @@ class LongPathEnv:
                     qnull = torch.where(bad, 0.5 * qnull, qnull)
             qdot = qdot_task + qnull
             q_new = torch.where(active.unsqueeze(1), self.q + cfg.dt * qdot, self.q)
+            null_exec = torch.where(active.unsqueeze(1), (q_new - self.q) / cfg.dt - qdot_task, torch.zeros_like(qnull))
+            if cfg.w_rate > 0:
+                pen = cfg.w_rate * ((null_exec - self.prev_null) / self.qd_lim).pow(2).sum(1)
+                reward = reward - torch.where(active, pen, torch.zeros_like(pen))
+            self.prev_null = null_exec; self.prev_rho = torch.where(active, rho, torch.zeros_like(rho))
             p2, R2, J2, _, T2 = self.kin.tcp_fk_jac_links(q_new)
             coll = self.coll.min_margin(T2) < 0.0
             jl = ((q_new < self.lo) | (q_new > self.hi)).any(1)

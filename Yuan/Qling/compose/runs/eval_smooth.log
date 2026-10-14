@@ -1,0 +1,19 @@
+paper flagship (recorded)                    success 0.87 | reversals 0.033 /joint/s | roughness 0.224 | mean |qdot| 0.102 rad/s
+paper classical null-space law (recorded)    success 0.05 | reversals 0.000 /joint/s | roughness 0.110 | mean |qdot| 0.037 rad/s
+our policy, trained and run with correction  success 0.90 | reversals 2.443 /joint/s | roughness 1.002 | mean |qdot| 0.434 rad/s
+our policy (trained with correction), run without success 0.20 | reversals 2.190 /joint/s | roughness 0.902 | mean |qdot| 0.490 rad/s
+our policy, trained and run without correction success 0.77 | reversals 2.349 /joint/s | roughness 0.945 | mean |qdot| 0.396 rad/s
+our policy (trained without), run with correction success 0.94 | reversals 2.334 /joint/s | roughness 0.933 | mean |qdot| 0.392 rad/s
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+task motion only (null space still)          success 0.02 | reversals 0.000 /joint/s | roughness 0.056 | mean |qdot| 0.100 rad/s
+lp_smooth_a  tags ()         success 0.88  R 96.8% | reversals 0.807 | roughness 0.560 | mean |qdot| 0.238
+lp_smooth_a  tags ('obs',)   success 0.59  R 77.7% | reversals 0.792 | roughness 0.566 | mean |qdot| 0.248
+lp_smooth_a  tags ('wall',)  success 0.67  R 85.1% | reversals 0.859 | roughness 0.578 | mean |qdot| 0.246
+lp_smooth_b  tags ()         success 0.63  R 86.2% | reversals 0.243 | roughness 0.403 | mean |qdot| 0.159
+lp_smooth_b  tags ('obs',)   success 0.44  R 72.3% | reversals 0.308 | roughness 0.425 | mean |qdot| 0.163
+lp_smooth_b  tags ('wall',)  success 0.45  R 73.7% | reversals 0.247 | roughness 0.404 | mean |qdot| 0.159
+lp_clip      tags ()         success 0.90  R 95.7% | reversals 2.443 | roughness 1.002 | mean |qdot| 0.434
+lp_clip      tags ('obs',)   success 0.60  R 76.0% | reversals 2.347 | roughness 0.937 | mean |qdot| 0.467
+lp_clip      tags ('wall',)  success 0.68  R 83.2% | reversals 2.373 | roughness 0.969 | mean |qdot| 0.441
+smooth eval done Wed Oct 14 11:20:43 PM JST 2026

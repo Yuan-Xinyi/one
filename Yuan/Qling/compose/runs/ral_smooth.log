@@ -1,0 +1,13 @@
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+xarm7    margin+clip cap0.3 lp0.8 S  99.0%  R  99.6%  p10 100.0%  terms {'none': 99, 'jl': 1}  | reversals 0.704 roughness 0.525 mean|qdot| 0.179
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+fr3      margin+clip cap0.3 lp0.8 S 100.0%  R 100.0%  p10 100.0%  terms {'none': 100}  | reversals 0.398 roughness 0.494 mean|qdot| 0.140
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+cobotta  margin+clip cap0.3 lp0.8 S 100.0%  R 100.0%  p10 100.0%  terms {'none': 100}  | reversals 0.000 roughness 0.265 mean|qdot| 0.060
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+luna     margin+clip cap0.3 lp0.8 S 100.0%  R 100.0%  p10 100.0%  terms {'none': 100}  | reversals 1.678 roughness 0.834 mean|qdot| 0.105
+ral smooth done Wed Oct 14 09:56:56 PM JST 2026

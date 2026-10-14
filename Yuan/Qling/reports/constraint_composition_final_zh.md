@@ -81,3 +81,8 @@
 5. 对论文的直接影响：缺一条最差裕度上升基线，补上后它追平旗舰。
 
 推荐配置：短任务 `compose/configs/ineq_clip2_s.yaml`（最终裁剪参数见 §4）；长路径 `compose/configs/lp_clip.yaml`；解析律 `compose/eval.py --baseline margin --clip`、`compose/eval_longpath.py --law margin --clip`。检查点 `models/compose_ineq_fb_b.pt`、`models/compose_lp_clip.pt`。
+
+
+## 8. 补记：长路径轨迹的抖动（10-14）
+
+接口策略在基准上的关节轨迹比论文旗舰抖得多（每关节每秒速度反向 2.44 次对 0.03 次，平均零空间速度 0.43 对 0.10 弧度/秒；`compose/study_smooth.py`）。不是修正层造成的（去掉修正反向次数不变），也不是解析律的问题（裕度上升律 1.38 次，更平滑）；原因是奖励只有进度、零空间运动无代价、策略无上一步动作观测、每 50 ms 独立决策。部署时对零空间指令做低通（系数 0.8）：反向 0.37、成功 87%；裕度上升律压幅值 0.15 + 低通：反向 0.04、成功 91%，比旗舰更平滑（`compose/study_smooth_fix.py`）。平滑与成功率有取舍。

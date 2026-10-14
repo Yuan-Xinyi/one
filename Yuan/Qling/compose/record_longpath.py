@@ -10,6 +10,9 @@ from Yuan.IJRR.stage2_traj.ppo import Agent  # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument('--ckpt', required=True); ap.add_argument('--config', required=True); ap.add_argument('--out', required=True)
 ap.add_argument('--task', type=int, default=-1, help='-1: the successful task whose length is closest to the median')
+ap.add_argument('--lowpass', type=float, default=0.0, help='exponential low-pass on the commanded null-space motion (0 = off)')
+ap.add_argument('--rho_cap', type=float, default=1.0, help='cap on the speed ratio of the null-space motion')
+ap.add_argument('--law', default=None, choices=[None, 'margin'], help='use the margin-ascent law instead of the checkpoint')
 args = ap.parse_args()
 dev = 'cuda'; SUB = 2; GRID = 1001
 y = yaml.safe_load(open(args.config)); kw = dict(y['env']); kw.pop('kind', None)
@@ -19,10 +22,22 @@ env = LongPathEnv(LongPathConfig(**dict(kw, n_envs=N, dt=0.05 / SUB, sub=SUB, ta
 ag = Agent(env.obs_dim, env.act_dim, hidden_dim=y['ppo']['hidden_dim'], init_log_std=-0.5, squashed_entropy=True).to(dev)
 ag.load_state_dict(torch.load(args.ckpt, map_location=dev)); ag.eval()
 obs = env.set_tasks(jw['q0'], jw['pts'], jw['tan'], jw['nrm'], jw['L'], max_steps=max_cmd)
-qs = [env.q.clone()]; t_end = torch.full((N,), -1, device=dev)
+qs = [env.q.clone()]; t_end = torch.full((N,), -1, device=dev); prev = torch.zeros((N, 7), device=dev)
 with torch.no_grad():
     for t in range(max_cmd):
-        obs, r, te, tr, info = env.step(ag.actor_mean(obs), auto_reset=False)
+        P = env._cache[0]
+        if args.law == 'margin':
+            _, qdot_task, m, g, d, act = env._cache
+            q_bar = (env.q - env.q_mid) / env.q_half
+            ms = torch.cat([1 - q_bar.abs(), torch.where(act, m, torch.ones_like(m))], 1)
+            gs = torch.cat([torch.diag_embed(-torch.sign(q_bar) / env.q_half), g * act.unsqueeze(-1).float()], 1)
+            w = torch.softmax(-ms / 0.1, dim=1); u = (P @ (w.unsqueeze(-1) * gs).sum(1).unsqueeze(-1)).squeeze(-1); rho = torch.ones(N, device=dev)
+        else:
+            a = ag.actor_mean(obs); u = (P @ a[:, :7].unsqueeze(-1)).squeeze(-1); rho = 0.5 * (a[:, 7] + 1)
+        u = u / u.norm(dim=1, keepdim=True).clamp_min(1e-9) * rho.clamp(max=args.rho_cap).unsqueeze(1)
+        u = args.lowpass * prev + (1 - args.lowpass) * u; prev = u
+        a = torch.cat([u / u.abs().amax(dim=1, keepdim=True).clamp_min(1e-9), 2 * u.norm(dim=1, keepdim=True).clamp(max=1) - 1], 1)
+        obs, r, te, tr, info = env.step(a, auto_reset=False)
         qs.append(env.q.clone())
         new = env.succ_latch & (t_end < 0); t_end[new] = t + 1
         if bool((env.done_persistent | env.succ_latch).all()):

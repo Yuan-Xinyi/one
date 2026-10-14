@@ -1,0 +1,61 @@
+paper flagship (recorded)                    success 0.87 | reversals 0.033 /joint/s | roughness 0.224 | mean |qdot| 0.102 rad/s
+paper classical null-space law (recorded)    success 0.05 | reversals 0.000 /joint/s | roughness 0.110 | mean |qdot| 0.037 rad/s
+our policy, trained and run with correction  success 0.90 | reversals 2.443 /joint/s | roughness 1.002 | mean |qdot| 0.434 rad/s
+our policy (trained with correction), run without success 0.20 | reversals 2.190 /joint/s | roughness 0.902 | mean |qdot| 0.490 rad/s
+our policy, trained and run without correction success 0.77 | reversals 2.349 /joint/s | roughness 0.945 | mean |qdot| 0.396 rad/s
+our policy (trained without), run with correction success 0.94 | reversals 2.334 /joint/s | roughness 0.933 | mean |qdot| 0.392 rad/s
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+task motion only (null space still)          success 0.02 | reversals 0.000 /joint/s | roughness 0.056 | mean |qdot| 0.100 rad/s
+xarm7: recorded flagship S 87.0 R 95.7 p10 88.9; classical 5.0/44.5; w(q) 3.0/41.8
+xarm7    flagship       S  87.0%  R  95.6%  p10  88.9%  terms {'none': 87, 'cone': 6, 'jl': 7}  | reversals 0.097 roughness 0.219 mean|qdot| 0.302
+xarm7    flagship+clip  S  95.0%  R  98.9%  p10 100.0%  terms {'none': 95, 'cone': 3, 'jl': 2}  | reversals 0.098 roughness 0.220 mean|qdot| 0.303
+xarm7    margin         S  65.0%  R  82.6%  p10  20.0%  terms {'none': 65, 'collision': 1, 'jl': 6, 'lateral': 28}  | reversals 0.830 roughness 0.964 mean|qdot| 0.242
+xarm7    margin+clip    S  98.0%  R  99.4%  p10 100.0%  terms {'none': 98, 'cone': 1, 'jl': 1}  | reversals 1.292 roughness 1.114 mean|qdot| 0.275
+xarm7    task           S   2.0%  R  40.9%  p10  12.7%  terms {'none': 2, 'collision': 2, 'cone': 76, 'jl': 20}  | reversals 0.000 roughness 0.056 mean|qdot| 0.100
+paper flagship (recorded)                    success 0.87 | reversals 0.033 /joint/s | roughness 0.224 | mean |qdot| 0.102 rad/s
+paper classical null-space law (recorded)    success 0.05 | reversals 0.000 /joint/s | roughness 0.110 | mean |qdot| 0.037 rad/s
+our policy, trained and run with correction  success 0.90 | reversals 2.443 /joint/s | roughness 1.002 | mean |qdot| 0.434 rad/s
+our policy (trained with correction), run without success 0.20 | reversals 2.190 /joint/s | roughness 0.902 | mean |qdot| 0.490 rad/s
+our policy, trained and run without correction success 0.77 | reversals 2.349 /joint/s | roughness 0.945 | mean |qdot| 0.396 rad/s
+our policy (trained without), run with correction success 0.94 | reversals 2.334 /joint/s | roughness 0.933 | mean |qdot| 0.392 rad/s
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+task motion only (null space still)          success 0.02 | reversals 0.000 /joint/s | roughness 0.056 | mean |qdot| 0.100 rad/s
+fr3: recorded flagship S 95.0 R 98.1 p10 100.0; classical 19.0/55.2; w(q) 14.0/52.6
+fr3      flagship       S  95.0%  R  98.1%  p10 100.0%  terms {'none': 95, 'cone': 2, 'jl': 3}  | reversals 0.093 roughness 0.208 mean|qdot| 0.275
+fr3      flagship+clip  S  96.0%  R  99.6%  p10 100.0%  terms {'none': 96, 'cone': 4}  | reversals 0.090 roughness 0.208 mean|qdot| 0.276
+fr3      margin         S  94.0%  R  96.6%  p10 100.0%  terms {'none': 94, 'cone': 2, 'jl': 1, 'lateral': 3}  | reversals 0.789 roughness 0.912 mean|qdot| 0.178
+fr3      margin+clip    S  98.0%  R  99.0%  p10 100.0%  terms {'none': 98, 'cone': 1, 'jl': 1}  | reversals 0.916 roughness 0.996 mean|qdot| 0.193
+fr3      task           S  11.0%  R  50.0%  p10  14.5%  terms {'none': 11, 'collision': 2, 'cone': 72, 'jl': 15}  | reversals 0.000 roughness 0.059 mean|qdot| 0.083
+paper flagship (recorded)                    success 0.87 | reversals 0.033 /joint/s | roughness 0.224 | mean |qdot| 0.102 rad/s
+paper classical null-space law (recorded)    success 0.05 | reversals 0.000 /joint/s | roughness 0.110 | mean |qdot| 0.037 rad/s
+our policy, trained and run with correction  success 0.90 | reversals 2.443 /joint/s | roughness 1.002 | mean |qdot| 0.434 rad/s
+our policy (trained with correction), run without success 0.20 | reversals 2.190 /joint/s | roughness 0.902 | mean |qdot| 0.490 rad/s
+our policy, trained and run without correction success 0.77 | reversals 2.349 /joint/s | roughness 0.945 | mean |qdot| 0.396 rad/s
+our policy (trained without), run with correction success 0.94 | reversals 2.334 /joint/s | roughness 0.933 | mean |qdot| 0.392 rad/s
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+task motion only (null space still)          success 0.02 | reversals 0.000 /joint/s | roughness 0.056 | mean |qdot| 0.100 rad/s
+cobotta: recorded flagship S 87.0 R 94.6 p10 82.6; classical 17.0/59.4; w(q) 9.0/50.2
+cobotta  flagship       S  87.0%  R  94.6%  p10  82.6%  terms {'none': 87, 'cone': 11, 'jl': 2}  | reversals 0.000 roughness 0.072 mean|qdot| 0.103
+cobotta  flagship+clip  S  94.0%  R  98.3%  p10 100.0%  terms {'none': 94, 'cone': 4, 'jl': 2}  | reversals 0.000 roughness 0.072 mean|qdot| 0.104
+cobotta  margin         S  99.0%  R  99.8%  p10 100.0%  terms {'none': 99, 'cone': 1}  | reversals 0.572 roughness 0.924 mean|qdot| 0.077
+cobotta  margin+clip    S  99.0%  R  99.8%  p10 100.0%  terms {'none': 99, 'cone': 1}  | reversals 0.552 roughness 0.920 mean|qdot| 0.078
+cobotta  task           S  10.0%  R  51.3%  p10  16.0%  terms {'none': 10, 'collision': 3, 'cone': 73, 'jl': 14}  | reversals 0.000 roughness 0.018 mean|qdot| 0.042
+paper flagship (recorded)                    success 0.87 | reversals 0.033 /joint/s | roughness 0.224 | mean |qdot| 0.102 rad/s
+paper classical null-space law (recorded)    success 0.05 | reversals 0.000 /joint/s | roughness 0.110 | mean |qdot| 0.037 rad/s
+our policy, trained and run with correction  success 0.90 | reversals 2.443 /joint/s | roughness 1.002 | mean |qdot| 0.434 rad/s
+our policy (trained with correction), run without success 0.20 | reversals 2.190 /joint/s | roughness 0.902 | mean |qdot| 0.490 rad/s
+our policy, trained and run without correction success 0.77 | reversals 2.349 /joint/s | roughness 0.945 | mean |qdot| 0.396 rad/s
+our policy (trained without), run with correction success 0.94 | reversals 2.334 /joint/s | roughness 0.933 | mean |qdot| 0.392 rad/s
+margin law with correction                   success 0.97 | reversals 1.382 /joint/s | roughness 0.913 | mean |qdot| 0.325 rad/s
+margin law without correction                success 0.52 | reversals 0.963 /joint/s | roughness 0.766 | mean |qdot| 0.330 rad/s
+task motion only (null space still)          success 0.02 | reversals 0.000 /joint/s | roughness 0.056 | mean |qdot| 0.100 rad/s
+luna: recorded flagship S 93.0 R 97.8 p10 100.0; classical 4.0/34.4; w(q) 0.0/23.9
+luna     flagship       S  93.0%  R  97.7%  p10 100.0%  terms {'none': 93, 'collision': 4, 'cone': 3}  | reversals 0.100 roughness 0.241 mean|qdot| 0.175
+luna     flagship+clip  S  98.0%  R  99.5%  p10 100.0%  terms {'none': 98, 'collision': 2}  | reversals 0.108 roughness 0.242 mean|qdot| 0.176
+luna     margin         S   1.0%  R  12.8%  p10   1.0%  terms {'none': 1, 'collision': 6, 'cone': 4, 'jl': 24, 'lateral': 65}  | reversals 4.471 roughness 1.342 mean|qdot| 0.288
+luna     margin+clip    S  97.0%  R  99.7%  p10 100.0%  terms {'none': 97, 'collision': 2, 'lateral': 1}  | reversals 7.792 roughness 1.617 mean|qdot| 0.378
+luna     task           S   4.0%  R  41.6%  p10  17.3%  terms {'none': 4, 'collision': 24, 'cone': 49, 'jl': 23}  | reversals 0.000 roughness 0.049 mean|qdot| 0.036
+ral matrix done Wed Oct 14 09:39:57 PM JST 2026

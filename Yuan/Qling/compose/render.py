@@ -33,7 +33,11 @@ def main():
     pts = np.stack([tool_T[:, :3, 3] + tool_T[:, :3, :3] @ r for r in r_tool], 1)       # (T,MAXP,3)
     act = np.where(p_act)[0]
     centroid = pts[:, act[0]].mean(0)
-    cam = tuple(centroid + np.array([0.9, -1.1, 0.55])); look = tuple(centroid - np.array([0, 0, 0.03]))
+    cs = float(d['cam_scale']) if 'cam_scale' in d.files else 1.0
+    if 'path_pts' in d.files:
+        centroid = 0.5 * (d['path_pts'].min(0) + d['path_pts'].max(0))
+    cdir = np.asarray(d['cam_dir'], float) if 'cam_dir' in d.files else np.array([0.9, -1.1, 0.55])
+    cam = tuple(centroid + cs * cdir); look = tuple(centroid - np.array([0, 0, 0.03]))
     base = ovw.World(cam_pos=cam, cam_lookat_pos=look, win_size=(1280, 720))
     builtins.base = base; scene = base.scene
     ossop.box(pos=(0.0, 0.0, -PED - 0.02), half_extents=(2.5, 2.5, 0.02), rgb=(0.86, 0.85, 0.82)).attach_to(scene)
@@ -43,7 +47,11 @@ def main():
     drawn = []
     s_rad = d['s_rad'] if 's_rad' in d.files else np.zeros(len(act))
     for k in act:
-        key = (int(eq_type[k]), tuple(np.round(s_pt[k], 3)), tuple(np.round(np.abs(s_dir[k]), 3)))
+        if eq_type[k] == 1:      # a plane is identified by its normal and offset, not by the point it was placed through
+            nk = s_dir[k] / (np.linalg.norm(s_dir[k]) + 1e-12); sg = 1.0 if nk[np.argmax(np.abs(nk))] > 0 else -1.0
+            key = (1, tuple(np.round(sg * nk, 3)), round(float(sg * nk @ s_pt[k]), 3))
+        else:
+            key = (int(eq_type[k]), tuple(np.round(s_pt[k], 3)), tuple(np.round(np.abs(s_dir[k]), 3)))
         if key in drawn:
             continue
         drawn.append(key)
@@ -56,6 +64,13 @@ def main():
             ossop.sphere(pos=tuple(s_pt[k]), radius=float(s_rad[k]), segments=32, rgb=(0.55, 0.70, 0.90), alpha=0.25).attach_to(scene)
         elif eq_type[k] == 4:    # cylinder
             ossop.cylinder(spos=tuple(s_pt[k] - 0.5 * s_dir[k]), epos=tuple(s_pt[k] + 0.5 * s_dir[k]), radius=float(s_rad[k]), rgb=(0.55, 0.70, 0.90), alpha=0.25).attach_to(scene)
+    # a path (long-path tasks): polyline every 2 cm, cone axes every 20 cm
+    if 'path_pts' in d.files:
+        P = d['path_pts']; Nn = d['path_nrm']
+        for i in range(0, len(P) - 2, 2):
+            ossop.cylinder(spos=tuple(P[i]), epos=tuple(P[min(i + 2, len(P) - 1)]), radius=0.003, rgb=(0.15, 0.35, 0.85)).attach_to(scene)
+        for i in range(0, len(P), 20):
+            ossop.arrow(spos=tuple(P[i]), epos=tuple(P[i] - 0.06 * Nn[i]), shaft_radius=0.0015, head_radius=0.005, head_length=0.01, rgb=(0.3, 0.5, 0.95)).attach_to(scene)
     # obstacles
     sph_objs = []
     if 'sph_act' in d.files:
@@ -88,7 +103,11 @@ def main():
         o = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname), rgb=(0.72, 0.72, 0.74)); o.attach_to(scene); links.append(o)
     gripper = Rtq2F85(); gripper.set_jaw_width(0.03); gripper.attach_to(scene)
     half_edge = float(np.abs(r_tool[act]).max()) if len(act) > 1 else 0.012
-    brush = ossop.box(pos=(0, 0, 0), half_extents=(max(half_edge, 0.012), 0.012, 0.006), rgb=(0.45, 0.30, 0.18)); brush.attach_to(scene)
+    if len(act) >= 3:      # a plate held by the gripper: three points on its face
+        brush = ossop.box(pos=(0, 0, 0), half_extents=(half_edge * 1.1, half_edge * 1.1, 0.004), rgb=(0.45, 0.30, 0.18))
+    else:
+        brush = ossop.box(pos=(0, 0, 0), half_extents=(max(half_edge, 0.012), 0.012, 0.006), rgb=(0.45, 0.30, 0.18))
+    brush.attach_to(scene)
     dots = [ossop.sphere(pos=(0, 0, 0), radius=0.009, rgb=(0.85, 0.15, 0.15)) for _ in act]
     for s in dots:
         s.attach_to(scene)

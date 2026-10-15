@@ -21,8 +21,10 @@ ap = argparse.ArgumentParser(); ap.add_argument('--robot', default='xarm7'); ap.
 ap.add_argument('--alpha', type=float, default=10.0); ap.add_argument('--m_safe', type=float, default=0.10); ap.add_argument('--passes', type=int, default=6)
 ap.add_argument('--rho_cap', type=float, default=1.0, help='amplitude cap of the margin law (fraction of the attainable null-space speed)')
 ap.add_argument('--lowpass', type=float, default=0.0, help='exponential low-pass on the commanded null-space motion (margin law only)')
+ap.add_argument('--trace', default='', help='save per-control-step q, margins, tool point and axis of every method to this npz')
 ap.add_argument('--tau', type=float, default=0.1); ap.add_argument('--coll_scale', type=float, default=0.05); ap.add_argument('--jl_scale', type=float, default=0.10)
 args = ap.parse_args()
+TR = {}
 dev = 'cuda'; SUB = 2; MAX_LEN = 10.0; STEP = 0.01; GRID = int(round(MAX_LEN / STEP)) + 1
 y = yaml.safe_load(open(f'{SLF}/emg/stage2_traj/{CFG[args.robot]}')); keys = {f.name for f in dataclasses.fields(EnvConfig)}
 kw = {k: v for k, v in y['env'].items() if k in keys}
@@ -89,7 +91,7 @@ def run(method):
         ag.load_state_dict(torch.load(f'{SLF}/runs/flagship_{args.robot}/agent.pt', map_location=dev)); ag.eval()
     clip = method.endswith('+clip')
     stroke = torch.zeros(N, device=dev); term = torch.full((N,), -1, dtype=torch.long, device=dev); arc_prev = env.arc_progress.clone()
-    qs = [env.q.float().clone()]; al = [torch.ones(N, dtype=torch.bool, device=dev)]; prev = None
+    qs = [env.q.float().clone()]; al = [torch.ones(N, dtype=torch.bool, device=dev)]; prev = None; trc = {}
     for step in range(env.cfg.max_steps):
         if step % SUB == 0:
             with torch.no_grad():
@@ -99,6 +101,9 @@ def run(method):
                 Ptc, nc = env._path_point(env.arc_progress); Ptc = Ptc.float(); nc = nc.float()
                 tc = env.line_dir.float()
             m, g, Jp, p, z = margins(env, q, nc, Ptc, tc)
+            if args.trace:
+                for kk, vv in (('q', q), ('m', m), ('p', p), ('z', z), ('n', nc), ('alive', ~env.done_persistent)):
+                    trc.setdefault(kk, []).append(vv.detach().clone())
             with torch.no_grad():
                 lv = Ptc - p; lv = lv - (lv * tc).sum(-1, keepdim=True) * tc
                 x_dot = V * tc + 5.0 * lv
@@ -145,9 +150,16 @@ def run(method):
     rev, rough, spd = metrics(Q, A, 0.1)
     terms = {TERM_NAMES[int(x)] if int(x) >= 0 else 'none': int((term == x).sum()) for x in term.unique()}
     tag = method + (f' cap{args.rho_cap} lp{args.lowpass}' if method.startswith('margin') and (args.rho_cap < 1 or args.lowpass > 0) else '')
+    if args.trace:
+        for kk, vv in trc.items():
+            TR[tag + '/' + kk] = torch.stack(vv, 1).cpu().numpy()
+        TR[tag + '/term'] = term.cpu().numpy(); TR[tag + '/stroke'] = stroke.cpu().numpy()
     print(f'{args.robot:8s} {tag:22s} S {S:5.1f}%  R {float(Rr.mean()) * 100:5.1f}%  p10 {float(Rr.quantile(0.1)) * 100:5.1f}%  terms {terms}  | reversals {rev:.3f} roughness {rough:.3f} mean|qdot| {spd:.3f}', flush=True)
 
 
 print(f'{args.robot}: recorded flagship S {rec["ours"]["S_strict"]:.1f} R {rec["ours"]["R_mean"]:.1f} p10 {rec["ours"]["R_p10"]:.1f}; classical {rec["nullspace"]["S_strict"]:.1f}/{rec["nullspace"]["R_mean"]:.1f}; w(q) {rec["wq"]["S_strict"]:.1f}/{rec["wq"]["R_mean"]:.1f}', flush=True)
 for mth in args.methods:
     run(mth)
+if args.trace:
+    TR['L'] = Bd['L_lo']; TR['path_pts'] = T['path_pts']; TR['path_nrm'] = T['path_nrm']; TR['dt'] = DT
+    np.savez_compressed(args.trace, **TR); print('trace', args.trace, sorted(TR)[:6], '...')

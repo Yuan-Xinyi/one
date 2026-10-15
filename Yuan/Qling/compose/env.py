@@ -123,6 +123,8 @@ class ComposeConfig:
     cone_margin: str = 'cos'        # cos: (u.n - cos th)/(1 - cos th);  angle: (th - angle(u, n))/th (linear near the boundary)
     obs_feedback: bool = False      # realised joint-speed ratio and realised progress of the last step (lets the policy notice a stall)
     obs_preview: int = 0            # H > 0: roll the clipped progress law H steps ahead; observe progress gain ratio, min margin, final speed ratio
+    obs_geo_preview: int = 0        # n > 0: geometric preview; point margins of every channel at n points ahead of the first tool point along its motion direction
+    geo_preview_ds: tuple = (0.05, 0.10, 0.20, 0.40)   # [m] offsets of the preview points
     clip_check: int = 0             # predictive check: halve the step (up to this many times) while the actual next margin < clip_margin / 2
     wall_gap_lo: float = 0.10       # wall: clearance of the first point's path at the start [m]
     wall_gap_hi: float = 0.22
@@ -195,7 +197,7 @@ class ComposeEnv:
         self.n_slots = dict(legacy=MAXR, typed=len(TYPED_ORDER), softmin=1, topk=cfg.ineq_k)[cfg.ineq_obs]
         self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
                         + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0)
-                        + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0))
+                        + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0) + (cfg.obs_geo_preview * NCH if cfg.obs_geo_preview > 0 else 0))
         self.q_prev = self.q.clone(); self.phi_prev = self.phi.clone(); self.rho_prev = torch.ones(B, device=dev); self.rate_prev = torch.ones(B, device=dev)
         self.act_dim = 8
 
@@ -655,9 +657,33 @@ class ComposeEnv:
             parts.append(torch.stack([ratio, pfb], 1))
         if cfg.obs_preview > 0:
             parts.append(self._preview(cfg.obs_preview, rate.squeeze(1)))
+        if cfg.obs_geo_preview > 0:
+            tdir0 = (Jx[:, 0] @ pg_dir.unsqueeze(-1)).squeeze(-1)
+            parts.append(self._geo_preview(x0, tdir0 / tdir0.norm(dim=-1, keepdim=True).clamp_min(1e-6)))
         self.rate_prev = rate.squeeze(1).detach().clone()
         self._cache = (P, Ap, A, res, x0, mc, gc, dc)
         return torch.cat(parts, 1)
+
+    def _geo_preview(self, x0, tdir):
+        """Geometric preview (B, n*NCH): for each of the first n offsets in geo_preview_ds, the point margins of every
+        inequality channel evaluated at x0 + delta * tdir (the first tool point moved along its current direction of
+        motion).  Spheres, floor, wall, band and ball are point-geometric; the cone channels do not depend on the
+        point and are reported as 1.  Inactive channels are 1; values are clipped to [-1, 2].  No robot model is
+        involved, so this is what the path ahead will meet, not what the arm will do."""
+        cfg = self.cfg; B = x0.shape[0]; out = []
+        for delta in cfg.geo_preview_ds[:cfg.obs_geo_preview]:
+            xf = x0 + delta * tdir
+            m = torch.ones((B, NCH), device=self.device)
+            for k, j in ((CH_SPH0, 0), (CH_SPH1, 1)):
+                m[:, k] = ((xf - self.sph_c[:, j]).norm(dim=-1) - self.sph_r[:, j]) / cfg.coll_scale
+            m[:, CH_FLOOR] = (xf[:, 2] - cfg.floor_z) / cfg.coll_scale
+            m[:, CH_WALL] = ((xf - self.ch_c[:, CH_WALL]) * self.ch_a[:, CH_WALL]).sum(-1) / cfg.coll_scale
+            for k in (CH_BANDP, CH_BANDM):
+                m[:, k] = (self.ch_r[:, k] - ((xf - self.ch_c[:, k]) * self.ch_a[:, k]).sum(-1)) / cfg.coll_scale
+            m[:, CH_BALL] = (self.ch_r[:, CH_BALL] - (xf - self.ch_c[:, CH_BALL]).norm(dim=-1)) / cfg.coll_scale
+            m = torch.where(self.ch_act, m, torch.ones_like(m)).clamp(-1, 2)
+            out.append(m)
+        return torch.cat(out, 1)
 
     def _law_velocity(self, q):
         """Clipped progress law at q (self.q must equal q): velocity (B,7) and the attainable rate |P grad Phi|."""

@@ -18,7 +18,7 @@ SLF = '/home/lqin/sustained-line-following'
 CFG = {'fr3': 'config_line_cont_dirfrac_e8kXXL_conemix480_w3072_opencurves.yaml', 'xarm7': 'config_line_cont_dirfrac_xarm7_e8kXXL_conemix480_w3072_opencurves.yaml',
        'cobotta': 'config_line_cont_dirfrac_cobotta_e8kXXL_conemix480_w3072_opencurves.yaml', 'luna': 'config_line_cont_dirfrac_luna_e8kXXL_conemix480_w3072_opencurves.yaml'}
 ap = argparse.ArgumentParser(); ap.add_argument('--robot', default='xarm7'); ap.add_argument('--methods', nargs='*', default=['flagship', 'flagship+clip', 'margin', 'margin+clip', 'task'])
-ap.add_argument('--alpha', type=float, default=10.0); ap.add_argument('--m_safe', type=float, default=0.10); ap.add_argument('--passes', type=int, default=6)
+ap.add_argument('--alpha', type=float, default=10.0); ap.add_argument('--m_safe', type=float, default=0.10); ap.add_argument('--passes', type=int, default=6); ap.add_argument('--check', type=int, default=3, help='predictive-check halvings after the QP (0 = none)')
 ap.add_argument('--rho_cap', type=float, default=1.0, help='amplitude cap of the margin law (fraction of the attainable null-space speed)')
 ap.add_argument('--lowpass', type=float, default=0.0, help='exponential low-pass on the commanded null-space motion (margin law only)')
 ap.add_argument('--trace', default='', help='save per-control-step q, margins, tool point and axis of every method to this npz')
@@ -129,7 +129,7 @@ def run(method):
                     b = -args.alpha * (m - args.m_safe) - d
                     qnull = hildreth(qnull, P, qdot_task, m, g, b)
                     nn = qnull.norm(dim=1); xi2 = qnull / nn.clamp_min(1e-9).unsqueeze(1); qnull = torch.minimum(nn, alpha_of(qdot_task, xi2)).unsqueeze(1) * xi2
-                    for it in range(3):
+                    for it in range(args.check):
                         q_try = q + DT * (qdot_task + qnull)
                         m2 = margins(env, q_try, nc, Ptc, tc)[0] if True else None
                         bad = ((m2.min(1).values < 0.5 * args.m_safe) | ((q_try < env.kin.lmt_lo) | (q_try > env.kin.lmt_up)).any(1)).unsqueeze(1)
@@ -149,7 +149,7 @@ def run(method):
     k = max(1, int(round(0.1 / (DT / SUB)))); Q = torch.stack(qs, 1).cpu().numpy()[:, ::k]; A = torch.stack(al, 1).cpu().numpy()[:, ::k]
     rev, rough, spd = metrics(Q, A, 0.1)
     terms = {TERM_NAMES[int(x)] if int(x) >= 0 else 'none': int((term == x).sum()) for x in term.unique()}
-    tag = method + (f' cap{args.rho_cap} lp{args.lowpass}' if method.startswith('margin') and (args.rho_cap < 1 or args.lowpass > 0) else '')
+    tag = method + (f' cap{args.rho_cap} lp{args.lowpass}' if method.startswith('margin') and (args.rho_cap < 1 or args.lowpass > 0) else '') + (f' check{args.check}' if clip and args.check != 3 else '')
     if args.trace:
         for kk, vv in trc.items():
             TR[tag + '/' + kk] = torch.stack(vv, 1).cpu().numpy()

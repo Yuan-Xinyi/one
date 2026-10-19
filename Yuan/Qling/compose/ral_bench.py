@@ -22,10 +22,10 @@ ap.add_argument('--alpha', type=float, default=10.0); ap.add_argument('--m_safe'
 ap.add_argument('--rho_cap', type=float, default=1.0, help='amplitude cap of the margin law (fraction of the attainable null-space speed)')
 ap.add_argument('--lowpass', type=float, default=0.0, help='exponential low-pass on the commanded null-space motion (margin law only)')
 ap.add_argument('--trace', default='', help='save per-control-step q, margins, tool point and axis of every method to this npz')
-ap.add_argument('--tau', type=float, default=0.1); ap.add_argument('--coll_scale', type=float, default=0.05); ap.add_argument('--jl_scale', type=float, default=0.10)
+ap.add_argument('--solver', default='hildreth', choices=['hildreth', 'osqp'], help='QP solver of the correction layer (osqp: exact, per environment, for validation)'); ap.add_argument('--sub', type=int, default=2, help='integration substeps per 50 ms control period'); ap.add_argument('--tau', type=float, default=0.1); ap.add_argument('--coll_scale', type=float, default=0.05); ap.add_argument('--jl_scale', type=float, default=0.10)
 args = ap.parse_args()
 TR = {}
-dev = 'cuda'; SUB = 2; MAX_LEN = 10.0; STEP = 0.01; GRID = int(round(MAX_LEN / STEP)) + 1
+dev = 'cuda'; SUB = args.sub; MAX_LEN = 10.0; STEP = 0.01; GRID = int(round(MAX_LEN / STEP)) + 1
 y = yaml.safe_load(open(f'{SLF}/emg/stage2_traj/{CFG[args.robot]}')); keys = {f.name for f in dataclasses.fields(EnvConfig)}
 kw = {k: v for k, v in y['env'].items() if k in keys}
 V, DT = float(y['env']['v']), float(y['env']['dt'])
@@ -83,6 +83,22 @@ def hildreth(qnull, P, qdot_task, m, g, b):
     return v - qdot_task
 
 
+def osqp_solve(qnull, Jp, qdot_task, g, b):
+    """Exact solution of the same QP with OSQP, one environment at a time (validation only; slow).  Where the QP is
+    infeasible the Hildreth result is kept."""
+    import qpsolvers
+    out = qnull.clone(); nq = qnull.shape[1]
+    v_cmd = (qdot_task + qnull).cpu().numpy(); G = g.cpu().numpy(); B = b.cpu().numpy(); Jn = Jp.cpu().numpy(); qt = qdot_task.cpu().numpy(); qn = qnull.cpu().numpy()
+    for i in range(qnull.shape[0]):
+        if (B[i] - G[i] @ v_cmd[i]).max() <= 0:
+            continue
+        N = np.linalg.svd(Jn[i])[2][3:].T
+        z = qpsolvers.solve_qp(N.T @ N, -N.T @ qn[i], G=-(G[i] @ N), h=-(B[i] - G[i] @ qt[i]), solver='osqp', eps_abs=1e-9, eps_rel=1e-9, max_iter=100000)
+        if z is not None:
+            out[i] = torch.as_tensor(N @ z, device=dev, dtype=out.dtype)
+    return out
+
+
 def run(method):
     env = make_env(); n = env.kin.lmt_lo.shape[0]
     ag = None
@@ -121,19 +137,25 @@ def run(method):
                     if args.lowpass > 0:
                         qnull = qnull if prev is None else args.lowpass * prev + (1 - args.lowpass) * qnull
                         prev = qnull
+                xi_pre = qnull.clone()
                 if clip:
                     # external drift of the cone margin: the cone axis turns along the path
                     _, n_next = env._path_point(env.arc_progress + V * DT); n_next = n_next.float()
                     ang0 = torch.acos((z * nc).sum(-1).clamp(-1 + 1e-7, 1 - 1e-7)); ang1 = torch.acos((z * n_next).sum(-1).clamp(-1 + 1e-7, 1 - 1e-7))
                     d = torch.zeros_like(m); d[:, 0] = (ang0 - ang1) / DT / theta
                     b = -args.alpha * (m - args.m_safe) - d
-                    qnull = hildreth(qnull, P, qdot_task, m, g, b)
+                    if args.solver == 'osqp':
+                        qnull = osqp_solve(qnull, Jp, qdot_task, g, b)
+                    else:
+                        qnull = hildreth(qnull, P, qdot_task, m, g, b)
                     nn = qnull.norm(dim=1); xi2 = qnull / nn.clamp_min(1e-9).unsqueeze(1); qnull = torch.minimum(nn, alpha_of(qdot_task, xi2)).unsqueeze(1) * xi2
                     for it in range(args.check):
                         q_try = q + DT * (qdot_task + qnull)
                         m2 = margins(env, q_try, nc, Ptc, tc)[0] if True else None
                         bad = ((m2.min(1).values < 0.5 * args.m_safe) | ((q_try < env.kin.lmt_lo) | (q_try > env.kin.lmt_up)).any(1)).unsqueeze(1)
                         qnull = torch.where(bad, 0.5 * qnull, qnull)
+                if args.trace:
+                    trc.setdefault('xi_pre', []).append(xi_pre.norm(dim=1)); trc.setdefault('corr', []).append((qnull - xi_pre).norm(dim=1)); trc.setdefault('nact', []).append((m < 0.3).sum(1))
                 xi3 = qnull / qnull.norm(dim=1, keepdim=True).clamp_min(1e-9)
                 a_env = (qnull / alpha_of(qdot_task, xi3).clamp_min(1e-6).unsqueeze(1)).to(env.kin.dtype)
         with torch.no_grad():
@@ -149,7 +171,7 @@ def run(method):
     k = max(1, int(round(0.1 / (DT / SUB)))); Q = torch.stack(qs, 1).cpu().numpy()[:, ::k]; A = torch.stack(al, 1).cpu().numpy()[:, ::k]
     rev, rough, spd = metrics(Q, A, 0.1)
     terms = {TERM_NAMES[int(x)] if int(x) >= 0 else 'none': int((term == x).sum()) for x in term.unique()}
-    tag = method + (f' cap{args.rho_cap} lp{args.lowpass}' if method.startswith('margin') and (args.rho_cap < 1 or args.lowpass > 0) else '') + (f' check{args.check}' if clip and args.check != 3 else '')
+    tag = method + (f' cap{args.rho_cap} lp{args.lowpass}' if method.startswith('margin') and (args.rho_cap < 1 or args.lowpass > 0) else '') + (f' check{args.check}' if clip and args.check != 3 else '') + (f' a{args.alpha:g} ms{args.m_safe:g} sub{args.sub}' if clip and (args.alpha != 10 or args.m_safe != 0.1 or args.sub != 2) else '') + (' osqp' if clip and args.solver == 'osqp' else '')
     if args.trace:
         for kk, vv in trc.items():
             TR[tag + '/' + kk] = torch.stack(vv, 1).cpu().numpy()

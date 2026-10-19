@@ -22,12 +22,15 @@ ap.add_argument('--k_margin', type=float, default=1.0)
 ap.add_argument('--lookahead', type=float, default=0.0, help='margin law: use m + lookahead * external drift [s]')
 ap.add_argument('--clip', action='store_true', help='environment-side barrier clip (ineq_clip) at deployment')
 ap.add_argument('--ineq_obs', default=None, help='override the inequality representation of the env (baselines)')
+ap.add_argument('--save', default=None, help='save per-task success arrays (one per family) to this npz')
+ap.add_argument('--obs_zero', nargs=2, type=int, default=None, help='negative control: zero the observation slice [a, b) before the policy')
 args = ap.parse_args()
 dev = 'cuda'
 cfg_path = args.config or 'compose/configs/gen_all8.yaml'
 kw = yaml.safe_load(open(cfg_path))['env']; kw.pop('kind', None)
 ag = None
 rows = []
+saved = {}
 for fam in args.families:
     kw2 = dict(kw, n_envs=args.n, seed=args.seed, families=[fam])
     if args.clip:
@@ -44,6 +47,8 @@ for fam in args.families:
     with torch.no_grad():
         for t in range(env.cfg.max_steps):
             if ag is not None:
+                if args.obs_zero:
+                    obs = obs.clone(); obs[:, args.obs_zero[0]:args.obs_zero[1]] = 0.0
                 a = ag.actor_mean(obs)
             else:
                 # analytic law in the null space: unit progress direction (+ margin ascent), full speed
@@ -70,5 +75,9 @@ for fam in args.families:
                 break
     prog = info['progress'].clamp(max=1.0)
     rows.append((fam, float(succ.float().mean()), float(prog.mean()), float(prog.median()), deaths))
+    saved[fam] = succ.cpu().numpy(); saved[fam + '/progress'] = prog.cpu().numpy()
     print(f'{fam:14s} success {rows[-1][1]:.3f}  progress mean {rows[-1][2]:.3f} median {rows[-1][3]:.3f}  deaths {deaths}', flush=True)
 print('MEAN success %.3f progress %.3f' % (sum(r[1] for r in rows) / len(rows), sum(r[2] for r in rows) / len(rows)))
+if args.save:
+    import numpy as np
+    np.savez_compressed(args.save, **saved); print('saved', args.save)

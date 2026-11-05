@@ -202,6 +202,22 @@
 
 对计划的影响：试验三是负结果，但对乙是好消息：它排除了"加一项解析修正就够"的廉价替代，预见必须来自更早的决策，也就是带路径与约束预览的学习策略或显式规划。试验二（预览重训，见 5.2）随后做了，开关未通过。试验一不否决乙，但把乙的主张收窄为"零空间维数低时窗口不足一秒，预见必须来自路径前方的几何预览而不是 $w$ 本身的趋势"。因此试验二（约束预览重训）仍然是乙的真正开关；此外建议一个更便宜的试验三：在解析律里加入"上升宽度的上升"（在零空间里采样若干方向，用有限差分选使 $w_\Phi$ 不下降的方向），看停住的失败能减少多少。（试验三已做，见 5.1：停住减少四到七成但成功率不涨，失败转为死亡；预见确实需要更早的决策。）
 
+### 5.3 试验四：用解析策略梯度（APG）替换 PPO——已放弃（2026-11-04/05）
+
+动机：ELMP（Li 等 2026，arXiv 2607.00215）把神经运动规划器通过可微运动学层做 BPTT 微调，损失是到达、SDF 碰撞、平滑三项稠密可微量。我们的环境同样是 torch 写的可微运动学，于是把 PPO 换成 APG（SHAC 形式：短视野 BPTT + 目标 critic 自举 + TD(λ) critic），在主线直线任务（sustained-line-following，xArm7 scratch480 配方，straight500 协议）和本线的组合环境上各做了一次对齐对比。代码：SLF 分支 `apg-line`（`emg/env/diff_env.py`、`emg/stage2_traj/apg.py`），本仓库分支 `qling-apg`（`Yuan/Qling/apg/`）；报告分别在两条分支的 `runs/apg/REPORT_apg_vs_ppo_zh.md` 与 `apg/REPORT_zh.md`。
+
+**结果。** 主线直线（R 均值 / p10，%，30° 公共起点）：PPO 20M 74.2 / 18.5 → 80M 84.5 / 51.2 → 460M 90.5 / 81.0，部署版 91.6 / 84.6；纯 APG 20–60M 停在 47；加了三项适配（固定小噪声 σ 0.135、稠密裕度奖励、保留奖励梯度）后 120M 到 81.3 / 24.7，之后不稳定，需从峰值快照低学习率续跑 120M 才收敛到 84.1 / 39.2（各自 critic 选起点 88.1 / 76.0）；5° 容差 44.5 对 66–68。组合环境（8M 步，留出 512 任务）：PPO pen_line 262k 步 0.70、gen_train4 0.69；APG 最好变体（固定小噪声 + 只进 actor 损失的裕度铰链）786k 步 0.65、最高 0.68 / 0.60，3M 附近塌陷一次。两条线上 PPO 都更快、上限更高。
+
+**诊断（不是实现问题）。** 可微封装在 no_grad 下与原环境逐位一致，奖励与下一观测对动作的解析梯度与中心差分一致（1e-2 / 9e-4）。梯度来源分解显示解析梯度并非为零（进度 0.17、自举 0.09、铰链 0.10），但它装不下任务的关键信息：
+1. 目标是生存时长，以离散终止（锥、关节限位、碰撞、横向管）出现，解析梯度看不见，只能经目标 critic 的观测梯度间接传回；PPO 的优势直接含有终止惩罚与成功奖励。
+2. 主线里进度由任务空间前馈给定，零空间动作对进度的一阶影响为零，∂r/∂a 只剩单步欧拉积分的二阶拖拽（dt 0.05 s、3.14 rad/s 时约 2 cm，大于一步名义进度 1 cm），方向是"少动零空间"，与长期生存相反；去掉这项又会让策略在零空间越动越快而漂移（横向越界 1% → 14%）。组合环境里进度对动作一阶可微，所以 APG 起步明显好于主线，但第 1 条不变。
+3. 死亡没有梯度，可学的 σ 不会收缩（停在 0.6），训练回合只活约 25 步；PPO 到 15M 时 σ 已压到 0.30、回合 80 步。固定小噪声是三项适配里最有效的一项（组合环境到 0.6 的步数 6.0M → 0.8M）。
+4. 稠密裕度奖励进回报会被钻空子：组合环境成功后回合冻结、奖励归零，策略学会"活着不完成"（死亡降到 0–3/512、成功率掉到 0.46）；只能作为 actor 侧铰链。
+5. 样本便宜时 APG 按样本不划算：PPO 一批 131k 步复用 320 次梯度步，APG 的 BPTT 图反传一次即销毁，一批只换 1 次更新；且长程信息经一个同时从零训练的 critic，初期梯度实际短视。
+6. 稳定性不免费：三条 APG 曲线都在 80–120M 后震荡或退化，须靠验证选快照 + 低学习率续跑收敛。
+
+**裁决：放弃 APG 方向。** 它不改变本线的任何主张；结论性的一句话是"仿真可微不等于目标对动作可微"。APG 在本项目里仅剩的合理位置是目标全为稠密几何 / 静力学量的单任务轨迹优化（如单个示范的生成）或对新环境的少样本微调（ELMP 的本意），不作为策略训练器。
+
 ## 6. 投稿前必须全文核实的来源
 
 - Rubrecht 等 2012（Autonomous Robots）：相容性是否已用梯度正相关定义。
@@ -223,3 +239,5 @@
 学习式冗余解算：Mo 等 2026 https://doi.org/10.3390/act15070408 ；Kumar 等 2021 https://arxiv.org/abs/2011.06332 ；Yoon 等 2023 https://arxiv.org/abs/2602.03418 ；Chan 与 Dubey 1995；Marey 与 Chaumette 2010 https://www.irisa.fr/lagadic/publi/publi/Marey10b-eng.html ；Mansard 等 2009 https://hal-lirmm.ccsd.cnrs.fr/lirmm-00798676 ；Jarquín 等 2013；Dietrich 等 2012 https://elib.dlr.de/75770 ；Haviland 与 Corke 2021 https://arxiv.org/abs/2010.08686 ；Rabiee 与 Hoagg 2023 https://arxiv.org/abs/2304.00693 ；Hauser 与 Emmons 2018 https://motion.cs.illinois.edu/redundancyresolution ；Zhong 等 2024 https://arxiv.org/abs/2405.13770 。
 
 应用与形式语言：Stampede 2019 https://peopleandrobots.wisc.edu/publications/stampede-a-discrete-optimization-method-for-solving-pathwise-inverse-kinematics/ ；IKLink 2024 https://arxiv.org/abs/2402.16154 ；Wang 与 Gleicher 2025 https://arxiv.org/abs/2502.03676 ；CppFlow 2024 https://arxiv.org/abs/2309.09102 ；Yin 等 2024 https://arxiv.org/abs/2411.17034 https://arxiv.org/abs/2411.17052 ；Shen 等 2026 https://arxiv.org/abs/2606.29766 ；RangedIK 2023 https://arxiv.org/abs/2302.13935 ；TORM 2022 https://sglab.kaist.ac.kr/TORM-auro/ ；Berenson 等 2011 TSR；Kingston 等 2019 https://kavrakilab.org/publications/kingston2019exploring-implicit-spaces-for-constrained.html ；Englert 等 2021 https://roboticsproceedings.org/rss17/p039.html ；Toussaint 等 2022 https://arxiv.org/abs/2203.05390 ；Stelter 等 2026 https://arxiv.org/abs/2605.12053 ；Yuan 等 2026 https://arxiv.org/abs/2606.03390 。
+
+可微仿真策略梯度（试验四）：Li 等 ELMP 2026 https://arxiv.org/abs/2607.00215 ；Xu 等 SHAC 2022 https://arxiv.org/abs/2204.07137 。

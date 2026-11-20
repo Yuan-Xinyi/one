@@ -27,6 +27,12 @@ for screened in (False, True):
     for tag in TAGS:
         names = [f'tr_{D}_{tag}_s{s}' for s in (0, 1, 2)]; row = [cell(names, f, screened) for f in FAMS]; table[tag] = row
         print(f'| {tag} ({ROWS.get(tag, "1-3")}) | ' + ' | '.join(f'{m:.3f} ±{s:.3f} ({k})' for m, s, k in row) + ' |')
+    for pre, lab in (('atacom', 'ATACOM mapping'), ('atacompub', 'ATACOM mapping, no Newton'), ('e2e', 'end-to-end')):
+        for tag in TAGS + ['gen3_tol3', 'gen3_tol20']:
+            names = [f'{pre}_{D}_{tag}_s{s}' for s in (0, 1, 2)]
+            if not any(n in runs for n in names): continue
+            row = [cell(names, f, screened) for f in FAMS]; table[f'{pre}:{tag}'] = row
+            print(f'| {lab}: {tag} | ' + ' | '.join(f'{m:.3f} ±{s:.3f} ({k})' for m, s, k in row) + ' |')
     for ref in ('ref_gpm', 'ref_gpm_margin', 'orc_progress', 'orc_margin'):
         row = [cell([ref], f, screened) for f in FAMS]; table[ref] = row
         print(f'| {ref} | ' + ' | '.join(f'{m:.3f}' for m, s, k in row) + ' |')

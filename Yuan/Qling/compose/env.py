@@ -99,6 +99,15 @@ class ComposeConfig:
     obs_rows: bool = False          # raw constraint rows instead of (or in addition to) the projector
     interface: str = 'proj'         # 'proj': the environment projects the action onto the null space and holds the constraint; 'e2e': the action is the joint velocity itself (no projection, no hold, no Newton correction) -- the policy has to keep the constraint, leaving it by drift_tol ends the episode
     obs_rows_all: bool = False      # all stacked constraint rows (3*MAXP x 7) and the residual vector (for the e2e interface)
+    # interface 'atacom': the action mapping of ATACOM (Liu et al., CoRL 2021 / T-RO 2025) re-implemented for this batched kinematic
+    # environment: equality rows and inequality constraints (joint limits, active channels) with slack variables form one
+    # constraint map c = [k + mu; l]; the policy's action is a coordinate vector in an orthonormal basis of the tangent space
+    # (dimension 7 - number of equality rows, aligned to the first joints by a Procrustes rotation), plus the error-correction term.
+    atacom_beta: float = 4.0        # slack dynamics  mu_dot = beta * mu * u_mu
+    atacom_lambda: float = 10.0     # error-correction gain [1/s]  (lambda * dt <= 1)
+    atacom_tol: float = 1e-3        # lower bound of a slack variable
+    atacom_newton: bool = False     # also apply the environment's Newton correction of the equality rows (off = as published)
+    atacom_jl_margin: float = 0.01  # joint-limit constraints are placed this fraction of the joint range inside the limits
     obs_curvature: bool = False     # normal curvature of each point's set along the projected progress direction (x L0)
     # collision channel (families with the '_obs' suffix): 1-2 spheres beside the progress path + the floor
     n_sph: int = 2
@@ -668,6 +677,52 @@ class ComposeEnv:
         self._cache = (P, Ap, A, res, x0, mc, gc, dc)
         return torch.cat(parts, 1)
 
+    def _atacom_velocity(self, u, A, res, mc, gc):
+        """Joint velocity (B,7) of the ATACOM action mapping for the action u (B,7) in [-1,1]; only the first
+        d = 7 - E entries are used, E being the number of equality rows of the task.
+        Constraints: equality rows l(q) = res (Jacobian A); inequalities k(q) <= 0: joint limits (14 rows, radians)
+        and the active inequality channels (k = -m, Jacobian -g).  Slack mu = max(-k, tol), slack dynamics
+        mu_dot = beta mu u_mu, so J_u = [[J_k, beta diag(mu)], [A, 0]] and c = [k + mu; res].
+        Control [u_s; u_mu] = -lambda J_u^+ c + B alpha with B an orthonormal basis of ker J_u rotated (Procrustes)
+        towards the first d joint axes; the joint part is scaled uniformly into the velocity limits."""
+        cfg = self.cfg; dev = self.device; B = u.shape[0]
+        q = self.q
+        dj = cfg.atacom_jl_margin * (self.hi - self.lo)
+        k_jl = torch.cat([q - self.hi + dj, self.lo - q + dj], 1); J_jl = torch.cat([torch.eye(7, device=dev), -torch.eye(7, device=dev)], 0).expand(B, 14, 7)
+        act = self.ch_act
+        k_ch = torch.where(act, -mc * cfg.coll_scale, -torch.ones_like(mc)); J_ch = -gc * cfg.coll_scale * act.unsqueeze(-1).float()
+        k = torch.cat([k_jl, k_ch], 1); Jk = torch.cat([J_jl, J_ch], 1); K = k.shape[1]
+        mu = (-k).clamp_min(cfg.atacom_tol)
+        row_on = A.norm(dim=-1) > 1e-9; E = row_on.sum(1)
+        v = torch.zeros((B, 7), device=dev)
+        for e in torch.unique(E).tolist():
+            idx = torch.nonzero(E == e).squeeze(1); n = idx.shape[0]; d = 7 - e
+            Ae = A[idx]; re = res[idx]
+            if e > 0:      # gather the active rows (their number is e for every member of the group)
+                order = torch.argsort(row_on[idx].float(), dim=1, descending=True, stable=True)[:, :e]
+                Ae = torch.gather(Ae, 1, order.unsqueeze(-1).expand(n, e, 7)); re = torch.gather(re, 1, order)
+            else:
+                Ae = Ae[:, :0]; re = re[:, :0]
+            Ju = torch.zeros((n, K + e, 7 + K), device=dev)
+            Ju[:, :K, :7] = Jk[idx]; Ju[:, :K, 7:] = torch.diag_embed(cfg.atacom_beta * mu[idx]); Ju[:, K:, :7] = Ae
+            c = torch.cat([k[idx] + mu[idx], re], 1)
+            U_, S_, Vh = torch.linalg.svd(Ju, full_matrices=True)
+            Sinv = torch.where(S_ > 1e-6, 1.0 / S_, torch.zeros_like(S_))
+            pinv_c = (Vh[:, :K + e].transpose(1, 2) @ (Sinv.unsqueeze(-1) * (U_.transpose(1, 2) @ c.unsqueeze(-1)))).squeeze(-1)
+            Bn = Vh[:, K + e:].transpose(1, 2)                                   # (n, 7+K, d) orthonormal basis of the kernel
+            if d > 0:
+                T = torch.zeros((7 + K, d), device=dev); T[:d, :d] = torch.eye(d, device=dev)
+                W, _, Zh = torch.linalg.svd(Bn.transpose(1, 2) @ T)
+                Bn = Bn @ (W @ Zh)
+                us = (Bn @ (u[idx, :d] * cfg.qd_max).unsqueeze(-1)).squeeze(-1)[:, :7]
+            else:
+                us = torch.zeros((n, 7), device=dev)
+            us = us / (us.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
+            corr = -cfg.atacom_lambda * pinv_c[:, :7]
+            vv = us + corr
+            v[idx] = vv / (vv.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
+        return v
+
     def _geo_preview(self, x0, tdir):
         """Geometric preview (B, n*NCH): for each of the first n offsets in geo_preview_ds, the point margins of every
         inequality channel evaluated at x0 + delta * tdir (the first tool point moved along its current direction of
@@ -739,11 +794,15 @@ class ComposeEnv:
         u = a[:, :7]
         xi = u / u.norm(dim=1, keepdim=True).clamp_min(1e-6)
         rho = 0.5 * (a[:, 7] + 1)
-        e2e = cfg.interface == 'e2e'
-        v = xi if e2e else (P @ xi.unsqueeze(-1)).squeeze(-1)
-        v = v / v.norm(dim=1, keepdim=True).clamp_min(1e-6) * (rho * cfg.qd_max).unsqueeze(1)
+        e2e = cfg.interface == 'e2e'; atacom = cfg.interface == 'atacom'
+        if atacom:
+            v = self._atacom_velocity(u, A, res, mc, gc)
+            e2e = not cfg.atacom_newton          # no projection, no hold; Newton correction only if asked for
+        else:
+            v = xi if e2e else (P @ xi.unsqueeze(-1)).squeeze(-1)
+            v = v / v.norm(dim=1, keepdim=True).clamp_min(1e-6) * (rho * cfg.qd_max).unsqueeze(1)
         # hold the constraint: cancel the residual through the rows' pseudo-inverse
-        if not e2e:
+        if not e2e and not atacom:
             v = v - cfg.k_hold * (Ap @ res.unsqueeze(-1)).squeeze(-1)
         if cfg.ineq_clip:
             v = self._clip(v, P, mc, gc, dc)

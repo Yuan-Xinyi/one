@@ -97,6 +97,8 @@ class ComposeConfig:
     success_reward: float = 2.0
     obs_projector: bool = True
     obs_rows: bool = False          # raw constraint rows instead of (or in addition to) the projector
+    interface: str = 'proj'         # 'proj': the environment projects the action onto the null space and holds the constraint; 'e2e': the action is the joint velocity itself (no projection, no hold, no Newton correction) -- the policy has to keep the constraint, leaving it by drift_tol ends the episode
+    obs_rows_all: bool = False      # all stacked constraint rows (3*MAXP x 7) and the residual vector (for the e2e interface)
     obs_curvature: bool = False     # normal curvature of each point's set along the projected progress direction (x L0)
     # collision channel (families with the '_obs' suffix): 1-2 spheres beside the progress path + the floor
     n_sph: int = 2
@@ -195,7 +197,7 @@ class ComposeEnv:
         self.L0 = torch.full((B,), cfg.L0, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
         self.n_slots = dict(legacy=MAXR, typed=len(TYPED_ORDER), softmin=1, topk=cfg.ineq_k)[cfg.ineq_obs]
-        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
+        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + ((3 * MAXP) * 7 + 3 * MAXP if cfg.obs_rows_all else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
                         + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0)
                         + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0) + (cfg.obs_geo_preview * NCH if cfg.obs_geo_preview > 0 else 0))
         self.q_prev = self.q.clone(); self.phi_prev = self.phi.clone(); self.rho_prev = torch.ones(B, device=dev); self.rate_prev = torch.ones(B, device=dev)
@@ -619,7 +621,7 @@ class ComposeEnv:
         A, res = self._eq_rows(x, Jx)
         P, Ap = self._projector(A)
         gphi, x0 = self._grad_phi(p, R, J)
-        pg = (P @ gphi.unsqueeze(-1)).squeeze(-1)
+        pg = gphi if cfg.interface == 'e2e' else (P @ gphi.unsqueeze(-1)).squeeze(-1)
         rate = pg.norm(dim=1, keepdim=True)
         pg_dir = pg / rate.clamp_min(1e-6)
         mc, gc, dc, ac = self._channels(p, R, J)
@@ -636,6 +638,8 @@ class ComposeEnv:
             parts.append(P[:, iu[0], iu[1]])
         if cfg.obs_rows:
             parts.append(A[:, :3].reshape(A.shape[0], -1))
+        if cfg.obs_rows_all:
+            parts += [A.reshape(A.shape[0], -1), (res / cfg.drift_tol).clamp(-3, 3)]
         parts += [pg_dir, rate, m_obs, (pgm * ract.unsqueeze(-1)).reshape(A.shape[0], -1),
                   (res.norm(dim=1) / cfg.drift_tol).unsqueeze(1),
                   ((self.phi - self.phi0) / cfg.L0).unsqueeze(1)]
@@ -735,10 +739,12 @@ class ComposeEnv:
         u = a[:, :7]
         xi = u / u.norm(dim=1, keepdim=True).clamp_min(1e-6)
         rho = 0.5 * (a[:, 7] + 1)
-        v = (P @ xi.unsqueeze(-1)).squeeze(-1)
+        e2e = cfg.interface == 'e2e'
+        v = xi if e2e else (P @ xi.unsqueeze(-1)).squeeze(-1)
         v = v / v.norm(dim=1, keepdim=True).clamp_min(1e-6) * (rho * cfg.qd_max).unsqueeze(1)
         # hold the constraint: cancel the residual through the rows' pseudo-inverse
-        v = v - cfg.k_hold * (Ap @ res.unsqueeze(-1)).squeeze(-1)
+        if not e2e:
+            v = v - cfg.k_hold * (Ap @ res.unsqueeze(-1)).squeeze(-1)
         if cfg.ineq_clip:
             v = self._clip(v, P, mc, gc, dc)
             v = v / (v.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)   # uniform scaling keeps the barrier conditions
@@ -754,7 +760,7 @@ class ComposeEnv:
             v = v.clamp(-cfg.qd_max, cfg.qd_max)
         q_new = (self.q + cfg.dt * v).clamp(self.lo, self.hi)
         # Newton projection back onto the constraint set (removes the second-order drift of the Euler step)
-        for _ in range(2):
+        for _ in range(0 if e2e else 2):
             p2, R2, J2 = self._fk(q_new)
             x2, Jx2 = self._points(p2, R2, J2)
             A2, res2 = self._eq_rows(x2, Jx2)

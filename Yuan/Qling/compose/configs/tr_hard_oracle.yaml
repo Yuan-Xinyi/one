@@ -1,0 +1,22 @@
+env:
+  device: cuda
+  kind: compose
+  n_envs: 4096
+  seed: 0
+  families:
+  - pen_plane
+  - pen_line
+  - brush_plane
+  - face_plane
+  - brush_line
+  ineq_obs: topk
+  obs_drift: true
+  ineq_clip: true
+  clip_k: 8
+  clip_margin: 0.1
+  clip_jl: true
+  clip_check: 3
+  clip_passes: 4
+  L0: 0.8
+  max_steps: 300
+  jl_start_margin: 0.05

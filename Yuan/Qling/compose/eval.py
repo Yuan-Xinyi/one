@@ -22,6 +22,8 @@ ap.add_argument('--k_margin', type=float, default=1.0)
 ap.add_argument('--lookahead', type=float, default=0.0, help='margin law: use m + lookahead * external drift [s]')
 ap.add_argument('--clip', action='store_true', help='environment-side barrier clip (ineq_clip) at deployment')
 ap.add_argument('--ineq_obs', default=None, help='override the inequality representation of the env (baselines)')
+ap.add_argument('--noise', type=float, default=0.0, help='analytic law: add a piecewise-constant random null-space direction of this relative size (oracle diversity)')
+ap.add_argument('--noise_seed', type=int, default=0); ap.add_argument('--noise_hold', type=int, default=20)
 ap.add_argument('--save', default=None, help='save per-task success arrays (one per family) to this npz')
 ap.add_argument('--obs_zero', nargs=2, type=int, default=None, help='negative control: zero the observation slice [a, b) before the policy')
 args = ap.parse_args()
@@ -43,6 +45,7 @@ for fam in args.families:
         ag.load_state_dict(torch.load(args.ckpt, map_location=dev)); ag.eval()
     env.gen.manual_seed(args.seed)
     obs = env.reset()
+    ngen = torch.Generator(device=dev); ngen.manual_seed(1000 + args.noise_seed)
     deaths = dict(jl=0, drift=0, cone=0, collision=0, tol=0); succ = torch.zeros(args.n, dtype=torch.bool, device=dev)
     with torch.no_grad():
         for t in range(env.cfg.max_steps):
@@ -67,6 +70,11 @@ for fam in args.families:
                     g_soft = (w.unsqueeze(-1) * gs).sum(1)
                     g_soft = (P @ g_soft.unsqueeze(-1)).squeeze(-1)
                     d = d / d.norm(dim=1, keepdim=True).clamp_min(1e-6) + args.k_margin * g_soft / g_soft.norm(dim=1, keepdim=True).clamp_min(1e-6)
+                if args.noise > 0:
+                    if t % args.noise_hold == 0:
+                        zn = torch.randn((args.n, 7), device=dev, generator=ngen)
+                    zp = (P @ zn.unsqueeze(-1)).squeeze(-1)
+                    d = d / d.norm(dim=1, keepdim=True).clamp_min(1e-6) + args.noise * zp / zp.norm(dim=1, keepdim=True).clamp_min(1e-6)
                 a = torch.cat([d / d.abs().amax(dim=1, keepdim=True).clamp_min(1e-6), torch.ones((args.n, 1), device=dev)], 1)
             obs, r, term, trunc, info = env.step(a, auto_reset=False)
             succ |= info['success']

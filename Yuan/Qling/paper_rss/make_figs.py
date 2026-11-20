@@ -63,20 +63,30 @@ def fig_transfer():
     ax.set_yticks(range(len(rows))); ax.set_yticklabels(['%s%s' % (NAME[r], ' (%d)' % ROWS[r] if r in ROWS else '') for r in rows], fontsize=6.8)
     ax.axhline(4.5, color='k', lw=0.7); ax.axhline(5.5, color='k', lw=0.7)
     ax.set_xlabel('tested on (rows)', labelpad=1); ax.set_ylabel('trained on (rows)', labelpad=2)
-    ax.set_title('(a) success rate on the solvable test tasks (dashed: more rows at test than in training)', fontsize=7, pad=3)
-    ax2 = fig.add_axes([0.72, 0.25, 0.27, 0.66]); xs = []; ys = []
-    for tag in rows[:5]:
-        for j, f in enumerate(fams):
-            xs.append(ROWS[f] - ROWS[tag]); ys.append(tab[tag][j][0] / best[j])
-    xs = np.array(xs); ys = np.array(ys); rng = np.random.default_rng(0)
-    ax2.scatter(xs + rng.uniform(-0.13, 0.13, len(xs)), ys, s=13, color=[C['green'] if x <= 0 else C['red'] for x in xs], alpha=0.85, lw=0.3, ec='k', zorder=3)
-    for g in sorted(set(xs)):
-        ax2.plot([g - 0.28, g + 0.28], [ys[xs == g].mean()] * 2, color='k', lw=1.1, zorder=4)
-    gpm = np.array([tab['ref_gpm'][j][0] / best[j] for j in range(len(fams))])
-    ax2.axhspan(gpm.min(), gpm.max(), color=C['grey'], alpha=0.18, lw=0); ax2.text(-2.95, gpm.min() - 0.065, 'GPM (no learning)', fontsize=6, color='#444444')
-    ax2.axvline(0.5, color='k', lw=0.5, ls=':'); ax2.set_xlim(-3.5, 3.5); ax2.set_ylim(0, 1.06)
+    ax.set_title('(a) success on the solvable tasks, standard level (dashed: more rows at test)', fontsize=7, pad=3)
+    # (b) relative success against the change of strength, standard level (filled) and hard level (open)
+    ax2 = fig.add_axes([0.72, 0.25, 0.27, 0.66]); rng = np.random.default_rng(0)
+    levels = [('std', 'standard', 'o', -0.17, '-')]
+    if os.path.exists('compose/runs/transfer/hard/matrix.json'):
+        levels.append(('hard', 'hard', 'D', 0.17, (0, (2, 1.2))))
+    for lev, lab, mk, off, ls in levels:
+        tb = json.load(open(f'compose/runs/transfer/{lev}/matrix.json'))['tables']['screened']
+        bl = np.nanmax(np.array([[tb[r][j][0] for j in range(len(fams))] for r in rows[:6]]), 0)
+        xs = np.array([ROWS[f] - ROWS[tag] for tag in rows[:5] for f in fams]); ys = np.array([tb[tag][j][0] / bl[j] for tag in rows[:5] for j in range(len(fams))])
+        cols = [C['green'] if x <= 0 else C['red'] for x in xs]
+        ax2.scatter(xs + off + rng.uniform(-0.09, 0.09, len(xs)), ys, s=11, marker=mk, facecolors=(cols if lev == 'std' else 'none'), edgecolors=('k' if lev == 'std' else cols),
+                    alpha=0.9, lw=(0.3 if lev == 'std' else 0.8), zorder=3, label=lab)
+        for g in sorted(set(xs)):
+            ax2.plot([g + off - 0.16, g + off + 0.16], [ys[xs == g].mean()] * 2, color='k', lw=1.1, ls=ls, zorder=4)
+        print('  rel', lev, {int(g): (round(float(ys[xs == g].mean()), 3), round(float(ys[xs == g].min()), 3)) for g in sorted(set(xs))},
+              'not tighter: mean %.3f min %.3f' % (ys[xs <= 0].mean(), ys[xs <= 0].min()),
+              'gpm %.3f-%.3f' % (min(tb['ref_gpm'][j][0] for j in range(len(fams))), max(tb['ref_gpm'][j][0] for j in range(len(fams)))))
+    ax2.axvline(0.5, color='k', lw=0.5, ls=':'); ax2.set_xlim(-3.6, 3.6); ax2.set_ylim(0, 1.06)
     ax2.set_xlabel('rows at test − rows in training', labelpad=1); ax2.set_ylabel('success relative to the best policy', labelpad=2)
-    ax2.text(-3.3, 0.06, 'looser test\nconstraint', fontsize=6.3, color=C['green']); ax2.text(1.0, 0.5, 'tighter test\nconstraint', fontsize=6.3, color=C['red'])
+    ax2.text(-3.4, 0.06, 'looser test\nconstraint', fontsize=6.3, color=C['green']); ax2.text(1.15, 0.34, 'tighter test\nconstraint', fontsize=6.3, color=C['red'])
+    leg = ax2.legend(fontsize=6, frameon=False, loc='center left', bbox_to_anchor=(0.0, 0.5), handletextpad=0.1, borderpad=0.1, title='difficulty', title_fontsize=6)
+    for h in leg.legend_handles:
+        h.set_edgecolor('k'); h.set_facecolor('#888888' if h.get_label() == 'standard' else 'none')
     ax2.set_title('(b) transfer vs. change of strength', fontsize=7, pad=3); ax2.spines[['top', 'right']].set_visible(False)
     fig.savefig(f'{OUT}/fig_transfer.pdf'); plt.close(fig); print('fig_transfer', 'seeds', nseed)
     return M, best, fams, rows, nseed
@@ -133,7 +143,7 @@ def fig_case():
 
 # ---------------------------------------------------------------- Fig. 4: invariance and inequality channels
 def fig_inv(M, best, fams, rows):
-    d = np.load('reports/fig_textbook/data.npz'); fig, axs = plt.subplots(1, 3, figsize=(7.1, 2.0), gridspec_kw=dict(width_ratios=[1.0, 1.15, 1.35]))
+    d = np.load('reports/fig_textbook/data.npz'); fig, axs = plt.subplots(1, 3, figsize=(7.1, 1.85), gridspec_kw=dict(width_ratios=[1.0, 1.15, 1.35]))
     ax = axs[0]; bins = np.logspace(-8, -2, 40)
     ax.hist(np.clip(d['dP'], 1e-8, None), bins=bins, color=C['blue'], alpha=0.75, label='projector'); ax.hist(np.clip(d['da'], 1e-8, None), bins=bins, color=C['orange'], alpha=0.75, label='policy output')
     ax.set_xscale('log'); ax.set_xlabel('difference between the two descriptions', labelpad=1); ax.set_ylabel('states (of 2048)', labelpad=1)

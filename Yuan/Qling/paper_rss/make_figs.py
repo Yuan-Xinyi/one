@@ -1,0 +1,160 @@
+"""Figures of the RSS draft (paper_rss/figs/*.pdf).  Plain matplotlib; run from Yuan/Qling as a script:
+    python paper_rss/make_figs.py
+Sources: rendered frames (reports/fig_textbook/frames, paper_rss/work), compose/runs/transfer/std/matrix.json,
+compose/runs/transfer/std/mech_s0_draft.txt, compose/runs/case_brush_line_{A,B}.npz, reports/fig_textbook/data.npz.
+"""
+import json, os, numpy as np, matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+from PIL import Image
+
+OUT = 'paper_rss/figs'; os.makedirs(OUT, exist_ok=True)
+plt.rcParams.update({'font.family': 'DejaVu Serif', 'font.size': 7.5, 'axes.unicode_minus': False, 'mathtext.fontset': 'cm', 'savefig.dpi': 300, 'savefig.bbox': 'tight',
+                     'axes.linewidth': 0.6, 'xtick.major.width': 0.5, 'ytick.major.width': 0.5})
+C = dict(blue='#2b5d9b', red='#b8433a', green='#3a8a4a', orange='#d9822b', grey='#777777', purple='#7a4fa0')
+NAME = dict(pen_plane='pen–plane', pen_sphere='pen–sphere', pen_cylinder='pen–cylinder', pen_line='pen–line', pen_planes='pen–two planes', brush_plane='brush–plane',
+            face_plane='plate–plane', brush_line='brush–line', gen3='generalist', ref_gpm='GPM (no learning)')
+ROWS = dict(pen_plane=1, pen_sphere=1, pen_cylinder=1, pen_line=2, pen_planes=2, brush_plane=2, face_plane=3, brush_line=4)
+
+
+def crop(path, box):
+    return np.asarray(Image.open(path).convert('RGB').crop(box))
+
+
+# ---------------------------------------------------------------- Fig. 1: the grammar on the robot
+def fig_grammar():
+    F = 'reports/fig_textbook/frames/'
+    panels = [(F + 'brush_plane_mid.png', (330, 40, 1010, 640), '(a) brush on a plane', '2 tool points on 1 plane\n2 rows, 5 free directions'),
+              (F + 'pen_planes_mid.png', (300, 60, 980, 660), '(b) pen on two planes', '1 tool point on 2 planes (= a line)\n2 rows, 5 free directions'),
+              (F + 'face_plane_mid.png', (200, 60, 880, 660), '(c) plate on a plane', '3 tool points on 1 plane\n3 rows, 4 free directions'),
+              (F + 'brush_line_mid.png', (180, 0, 860, 600), '(d) brush on a line', '2 tool points on 1 line\n4 rows, 3 free directions')]
+    fig, axs = plt.subplots(2, 2, figsize=(3.45, 3.95))
+    for ax, (p, box, t, s) in zip(axs.ravel(), panels):
+        ax.imshow(crop(p, box)); ax.axis('off'); ax.set_title(t, fontsize=7.5, pad=2)
+        ax.text(0.5, -0.03, s, transform=ax.transAxes, ha='center', va='top', fontsize=6.2, color='#222222', linespacing=1.15)
+    fig.subplots_adjust(wspace=0.05, hspace=0.33, left=0.01, right=0.99, top=0.955, bottom=0.2)
+    ax = fig.add_axes([0.06, 0.005, 0.88, 0.105]); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
+    ax.annotate('', xy=(0.98, 0.72), xytext=(0.02, 0.72), arrowprops=dict(arrowstyle='-|>', color=C['red'], lw=1.2))
+    ax.annotate('', xy=(0.02, 0.22), xytext=(0.98, 0.22), arrowprops=dict(arrowstyle='-|>', color=C['green'], lw=1.2))
+    ax.text(0.5, 0.80, 'trained on fewer rows, deployed on more rows: fails', ha='center', va='bottom', fontsize=6.5, color=C['red'])
+    ax.text(0.5, 0.14, 'trained on more rows, deployed on fewer rows: no loss', ha='center', va='top', fontsize=6.5, color=C['green'])
+    fig.savefig(f'{OUT}/fig_grammar.pdf'); plt.close(fig); print('fig_grammar')
+
+
+# ---------------------------------------------------------------- Fig. 2: transfer matrix
+def fig_transfer():
+    d = json.load(open('compose/runs/transfer/std/matrix.json')); fams = d['fams']; tab = d['tables']['screened']
+    rows = ['pen_plane', 'pen_line', 'brush_plane', 'face_plane', 'brush_line', 'gen3', 'ref_gpm']
+    M = np.array([[tab[r][j][0] for j in range(len(fams))] for r in rows]); nseed = int(tab['pen_plane'][0][2])
+    best = np.nanmax(M[:6], 0); Rel = M / best
+    cmap = LinearSegmentedColormap.from_list('rg', ['#c9463d', '#f1c9a5', '#f7f3d0', '#9fd08b', '#5aa85a'])
+    fig = plt.figure(figsize=(7.1, 2.45)); ax = fig.add_axes([0.105, 0.26, 0.52, 0.65])
+    ax.imshow(Rel, cmap=cmap, vmin=0.0, vmax=1.0, aspect='auto')
+    for i in range(len(rows)):
+        for j in range(len(fams)):
+            ax.text(j, i, '%.2f' % M[i, j], ha='center', va='center', fontsize=7, color='k')
+    # staircase: cells at or below the training strength
+    for i, r in enumerate(rows[:5]):
+        for j, f in enumerate(fams):
+            if ROWS[f] > ROWS[r]:
+                ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec='k', lw=0.9, ls=(0, (2, 1.5))))
+    ax.set_xticks(range(len(fams))); ax.set_xticklabels(['%s\n(%d)' % (NAME[f].replace('–', '–\n'), ROWS[f]) for f in fams], fontsize=6.3)
+    ax.set_yticks(range(len(rows))); ax.set_yticklabels(['%s%s' % (NAME[r], ' (%d)' % ROWS[r] if r in ROWS else '') for r in rows], fontsize=6.8)
+    ax.axhline(4.5, color='k', lw=0.7); ax.axhline(5.5, color='k', lw=0.7)
+    ax.set_xlabel('tested on (rows)', labelpad=1); ax.set_ylabel('trained on (rows)', labelpad=2)
+    ax.set_title('(a) success rate on the solvable test tasks (dashed: more rows at test than in training)', fontsize=7, pad=3)
+    ax2 = fig.add_axes([0.72, 0.25, 0.27, 0.66]); xs = []; ys = []
+    for tag in rows[:5]:
+        for j, f in enumerate(fams):
+            xs.append(ROWS[f] - ROWS[tag]); ys.append(tab[tag][j][0] / best[j])
+    xs = np.array(xs); ys = np.array(ys); rng = np.random.default_rng(0)
+    ax2.scatter(xs + rng.uniform(-0.13, 0.13, len(xs)), ys, s=13, color=[C['green'] if x <= 0 else C['red'] for x in xs], alpha=0.85, lw=0.3, ec='k', zorder=3)
+    for g in sorted(set(xs)):
+        ax2.plot([g - 0.28, g + 0.28], [ys[xs == g].mean()] * 2, color='k', lw=1.1, zorder=4)
+    gpm = np.array([tab['ref_gpm'][j][0] / best[j] for j in range(len(fams))])
+    ax2.axhspan(gpm.min(), gpm.max(), color=C['grey'], alpha=0.18, lw=0); ax2.text(-2.95, gpm.min() - 0.065, 'GPM (no learning)', fontsize=6, color='#444444')
+    ax2.axvline(0.5, color='k', lw=0.5, ls=':'); ax2.set_xlim(-3.5, 3.5); ax2.set_ylim(0, 1.06)
+    ax2.set_xlabel('rows at test − rows in training', labelpad=1); ax2.set_ylabel('success relative to the best policy', labelpad=2)
+    ax2.text(-3.3, 0.06, 'looser test\nconstraint', fontsize=6.3, color=C['green']); ax2.text(1.0, 0.5, 'tighter test\nconstraint', fontsize=6.3, color=C['red'])
+    ax2.set_title('(b) transfer vs. change of strength', fontsize=7, pad=3); ax2.spines[['top', 'right']].set_visible(False)
+    fig.savefig(f'{OUT}/fig_transfer.pdf'); plt.close(fig); print('fig_transfer', 'seeds', nseed)
+    return M, best, fams, rows, nseed
+
+
+# ---------------------------------------------------------------- Fig. 3: case study and mechanism
+def read_mech(path, fam):
+    out = {}
+    for line in open(path):
+        c = [x.strip() for x in line.strip().strip('|').split('|')]
+        if len(c) >= 8 and c[0] == fam:
+            out[c[1]] = dict(success=float(c[2]), jl=float(c[3]), keep=float(c[4]), align=float(c[5]))
+    return out
+
+
+def fig_case():
+    W = 'paper_rss/work/'; A = np.load('compose/runs/case_brush_line_A.npz'); B = np.load('compose/runs/case_brush_line_B.npz')
+    fig = plt.figure(figsize=(7.1, 2.35))
+    box = (360, 150, 1060, 690)
+    for k, (img, d, title, col) in enumerate(((W + 'case_A_last.png', A, '(a) trained on pen–plane\n(1 row): joint limit', C['red']), (W + 'case_B_last.png', B, '(b) trained on brush–line\n(4 rows): completes', C['green']))):
+        ax = fig.add_axes([0.005 + 0.2 * k, 0.42, 0.195, 0.47]); ax.imshow(crop(img, box)); ax.axis('off'); ax.set_title(title, fontsize=6.6, pad=2, color=col)
+        ax = fig.add_axes([0.035 + 0.2 * k, 0.13, 0.155, 0.25]); qn = d['qn']; pr = np.concatenate([[0.0], np.clip(d['progress'], 0, 1.02)])[:len(qn)]
+        crit = int(np.argmax(np.abs(qn[-1] - 0.5)))
+        for j in range(qn.shape[1]):
+            ax.plot(pr, qn[:, j], color=(C['red'] if (j == crit and k == 0) else '#9a9a9a'), lw=(1.3 if (j == crit and k == 0) else 0.6))
+        ax.axhline(0, color='k', lw=0.5, ls='--'); ax.axhline(1, color='k', lw=0.5, ls='--'); ax.set_xlim(0, 1.03); ax.set_ylim(-0.06, 1.06)
+        ax.set_xlabel('progress along the line', labelpad=0.5, fontsize=6.3); ax.tick_params(labelsize=5.8, length=2, pad=1)
+        if k == 0:
+            ax.set_ylabel('norm. joint pos.', labelpad=1, fontsize=6.3); ax.text(pr[-1] - 0.02, 0.86 if qn[-1, crit] > 0.5 else 0.08, 'J%d' % (crit + 1), color=C['red'], fontsize=6.3, ha='right')
+        else:
+            ax.set_yticklabels([])
+        ax.spines[['top', 'right']].set_visible(False)
+    # (c) outcomes on brush-line by training constraint
+    m = read_mech('compose/runs/transfer/std/mech_s0_draft.txt', 'brush_line'); tags = ['pen_plane', 'pen_line', 'brush_plane', 'face_plane', 'brush_line']
+    ax = fig.add_axes([0.475, 0.2, 0.25, 0.68]); x = np.arange(len(tags) + 1)
+    succ = [m[t]['success'] for t in tags] + [0.601]; jl = [m[t]['jl'] for t in tags] + [0.178]; rest = [1 - a - b for a, b in zip(succ, jl)]
+    ax.bar(x, succ, 0.62, color=C['green'], label='completes'); ax.bar(x, jl, 0.62, bottom=succ, color=C['red'], label='joint limit'); ax.bar(x, rest, 0.62, bottom=np.add(succ, jl), color='#c8c8c8', label='stalls / other')
+    ax.set_xticks(x); ax.set_xticklabels(['%s\n(%d)' % (NAME[t].replace('–', '–\n'), ROWS[t]) for t in tags] + ['GPM\n(no\nlearning)'], fontsize=5.8)
+    ax.set_ylabel('fraction of brush–line tasks', labelpad=1.5); ax.set_ylim(0, 1); ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, 0.985), ncol=3, columnspacing=0.8, handlelength=1.0, borderpad=0.1)
+    ax.set_title('(c) outcome on brush–line by training constraint', fontsize=7, pad=13); ax.spines[['top', 'right']].set_visible(False); ax.set_xlabel('trained on (rows)', labelpad=1)
+    # (d) alignment of the executed direction with the progress direction
+    ax = fig.add_axes([0.8, 0.2, 0.19, 0.68])
+    for fam, mk, col in (('brush_line', 'o', C['blue']), ('face_plane', 's', C['orange'])):
+        mm = read_mech('compose/runs/transfer/std/mech_s0_draft.txt', fam)
+        tt = [t for t in tags if t in mm]
+        ax.scatter([mm[t]['align'] for t in tt], [mm[t]['success'] for t in tt], s=20, marker=mk, color=col, ec='k', lw=0.3, zorder=3, label='tested on ' + NAME[fam])
+        for t in tt:
+            ax.annotate('%d' % ROWS[t], (mm[t]['align'], mm[t]['success']), xytext=(3, 2), textcoords='offset points', fontsize=5.8)
+    ax.set_xlabel('alignment of the executed direction\nwith the progress direction', labelpad=1); ax.set_ylabel('success rate', labelpad=1.5); ax.set_xlim(0.15, 0.8); ax.set_ylim(0, 0.98); ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8])
+    ax.legend(fontsize=5.6, frameon=False, loc='upper left', borderpad=0.1, handletextpad=0.2); ax.set_title('(d) success vs. alignment', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    ax.text(0.79, 0.03, 'labels: rows\nin training', fontsize=5.6, ha='right', color='#444444')
+    fig.savefig(f'{OUT}/fig_case.pdf'); plt.close(fig); print('fig_case')
+
+
+# ---------------------------------------------------------------- Fig. 4: invariance and inequality channels
+def fig_inv(M, best, fams, rows):
+    d = np.load('reports/fig_textbook/data.npz'); fig, axs = plt.subplots(1, 3, figsize=(7.1, 2.0), gridspec_kw=dict(width_ratios=[1.0, 1.15, 1.35]))
+    ax = axs[0]; bins = np.logspace(-8, -2, 40)
+    ax.hist(np.clip(d['dP'], 1e-8, None), bins=bins, color=C['blue'], alpha=0.75, label='projector'); ax.hist(np.clip(d['da'], 1e-8, None), bins=bins, color=C['orange'], alpha=0.75, label='policy output')
+    ax.set_xscale('log'); ax.set_xlabel('difference between the two descriptions', labelpad=1); ax.set_ylabel('states (of 2048)', labelpad=1)
+    ax.legend(fontsize=6, frameon=False, loc='upper right'); ax.set_xlim(1e-8, 1e-1)
+    ax.set_title('(a) a line written as two planes', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    ax = axs[1]; unseen = ['pen_sphere', 'pen_cylinder', 'pen_planes', 'brush_plane']; x = np.arange(len(unseen)); w = 0.26
+    gi = rows.index('gen3'); ri = rows.index('ref_gpm'); col = [fams.index(f) for f in unseen]
+    ax.bar(x - w, [best[j] for j in col], w, color='#b9b9b9', label='best specialist'); ax.bar(x, [M[gi, j] for j in col], w, color=C['blue'], label='generalist')
+    ax.bar(x + w, [M[ri, j] for j in col], w, color='#e6c9a1', label='GPM')
+    ax.set_xticks(x); ax.set_xticklabels([NAME[f].replace('–', '–\n') for f in unseen], fontsize=6); ax.set_ylim(0.9, 1.0); ax.set_ylabel('success (solvable tasks)', labelpad=1)
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.62), ncol=3, columnspacing=0.8, handlelength=1.0); ax.set_title('(b) families unseen by the generalist', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    ax = axs[2]; groups = ['training\nfamilies', '3–4 channels\ncomposed', 'unseen\nconstraint types']
+    data = [('policy, soft-minimum channels', [0.675, 0.410, 0.547], C['blue']), ('policy, one slot per type', [0.658, 0.385, 0.318], '#9fb7d6'),
+            ('GPM + margin term', [0.527, 0.331, 0.443], '#e6c9a1'), ('GPM', [0.486, 0.126, 0.287], '#b9b9b9')]
+    x = np.arange(3); w = 0.2
+    for i, (lab, v, c) in enumerate(data):
+        ax.bar(x + (i - 1.5) * w, v, w, color=c, label=lab)
+    ax.set_xticks(x); ax.set_xticklabels(groups, fontsize=6); ax.set_ylabel('success (all tasks)', labelpad=1); ax.set_ylim(0, 0.75)
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.74), ncol=2, columnspacing=0.8, handlelength=1.0); ax.set_title('(c) inequality constraints handled by the policy', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    fig.subplots_adjust(left=0.06, right=0.995, top=0.9, bottom=0.36, wspace=0.33); fig.savefig(f'{OUT}/fig_inv.pdf'); plt.close(fig); print('fig_inv')
+
+
+if __name__ == '__main__':
+    fig_grammar(); M, best, fams, rows, nseed = fig_transfer(); fig_case(); fig_inv(M, best, fams, rows)

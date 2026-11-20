@@ -4,7 +4,8 @@ known-solvable tasks (union over every controller including the diagnostic oracl
     python compose/h3_matrix.py
 """
 import glob, os, numpy as np
-D = 'compose/runs/h3'; runs = {os.path.basename(f)[:-4]: np.load(f) for f in sorted(glob.glob(f'{D}/*.npz'))}
+import sys
+D = sys.argv[1] if len(sys.argv) > 1 else 'compose/runs/h3'; runs = {os.path.basename(f)[:-4]: np.load(f) for f in sorted(glob.glob(f'{D}/*.npz'))}
 fams = [k for k in next(iter(runs.values())).files if not k.endswith('/progress')]
 tags = ('cone', 'obs', 'wall', 'band'); new = ('roll', 'dyn', 'ball')
 

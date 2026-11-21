@@ -1,0 +1,27 @@
+| trained on | tested on | success | mean Mahalanobis / sqrt(dim) | fraction with a coordinate > 4 sd |
+|---|---|---|---|---|
+| pen_plane | pen_plane | 0.498 | 0.72 | 0.067 |
+| pen_plane | pen_line | 0.314 | 1.56 | 0.194 |
+| pen_plane | brush_plane | 0.451 | 317.25 | 1.000 |
+| pen_plane | face_plane | 0.199 | 279.79 | 1.000 |
+| pen_plane | brush_line | 0.154 | 457.83 | 1.000 |
+| pen_line | pen_plane | 0.498 | 1.52 | 0.062 |
+| pen_line | pen_line | 0.346 | 0.70 | 0.074 |
+| pen_line | brush_plane | 0.465 | 312.12 | 1.000 |
+| pen_line | face_plane | 0.182 | 279.50 | 1.000 |
+| pen_line | brush_line | 0.152 | 458.81 | 1.000 |
+| brush_plane | pen_plane | 0.504 | 1.43 | 0.006 |
+| brush_plane | pen_line | 0.324 | 0.99 | 0.024 |
+| brush_plane | brush_plane | 0.480 | 0.79 | 0.013 |
+| brush_plane | face_plane | 0.242 | 1.67 | 0.801 |
+| brush_plane | brush_line | 0.197 | 2.57 | 0.740 |
+| face_plane | pen_plane | 0.457 | 2.69 | 0.995 |
+| face_plane | pen_line | 0.320 | 1.92 | 0.954 |
+| face_plane | brush_plane | 0.447 | 245.94 | 1.000 |
+| face_plane | face_plane | 0.262 | 0.74 | 0.019 |
+| face_plane | brush_line | 0.197 | 393.39 | 1.000 |
+| brush_line | pen_plane | 0.480 | 3.87 | 0.965 |
+| brush_line | pen_line | 0.320 | 2.75 | 0.769 |
+| brush_line | brush_plane | 0.467 | 2.73 | 0.676 |
+| brush_line | face_plane | 0.225 | 1.77 | 0.222 |
+| brush_line | brush_line | 0.240 | 0.78 | 0.016 |

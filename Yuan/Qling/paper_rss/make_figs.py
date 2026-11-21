@@ -1,7 +1,7 @@
 """Figures of the RSS draft (paper_rss/figs/*.pdf).  Plain matplotlib; run from Yuan/Qling as a script:
     python paper_rss/make_figs.py
 Sources: rendered frames (reports/fig_textbook/frames, paper_rss/work), compose/runs/transfer/std/matrix.json,
-compose/runs/transfer/std/mech_s0_draft.txt, compose/runs/case_brush_line_{A,B}.npz, reports/fig_textbook/data.npz.
+compose/runs/transfer/std/mech_s*.txt, compose/runs/h3/matrix.txt, compose/runs/case_brush_line_{A,B}.npz.
 """
 import json, os, numpy as np, matplotlib
 matplotlib.use('Agg')
@@ -37,8 +37,8 @@ def fig_grammar():
     ax = fig.add_axes([0.06, 0.005, 0.88, 0.105]); ax.axis('off'); ax.set_xlim(0, 1); ax.set_ylim(0, 1)
     ax.annotate('', xy=(0.98, 0.72), xytext=(0.02, 0.72), arrowprops=dict(arrowstyle='-|>', color=C['red'], lw=1.2))
     ax.annotate('', xy=(0.02, 0.22), xytext=(0.98, 0.22), arrowprops=dict(arrowstyle='-|>', color=C['green'], lw=1.2))
-    ax.text(0.5, 0.80, 'trained on fewer rows, deployed on more rows: fails', ha='center', va='bottom', fontsize=6.5, color=C['red'])
-    ax.text(0.5, 0.14, 'trained on more rows, deployed on fewer rows: no loss', ha='center', va='top', fontsize=6.5, color=C['green'])
+    ax.text(0.5, 0.80, 'trained on fewer rows, deployed on more rows: loses with every row', ha='center', va='bottom', fontsize=6.5, color=C['red'])
+    ax.text(0.5, 0.14, 'trained on more rows, deployed on fewer rows: keeps its success', ha='center', va='top', fontsize=6.5, color=C['green'])
     fig.savefig(f'{OUT}/fig_grammar.pdf'); plt.close(fig); print('fig_grammar')
 
 
@@ -94,17 +94,34 @@ def fig_transfer():
 
 # ---------------------------------------------------------------- Fig. 3: case study and mechanism
 def read_mech(path, fam):
-    out = {}
+    """Mechanism probe of one test family, averaged over the seed files matching path (a '{s}' placeholder)."""
+    acc = {}
+    for sd in (0, 1, 2):
+        f = path.format(s=sd)
+        if not os.path.exists(f): continue
+        for line in open(f):
+            c = [x.strip() for x in line.strip().strip('|').split('|')]
+            if len(c) >= 8 and c[0] == fam:
+                acc.setdefault(c[1], []).append([float(c[2]), float(c[3]), float(c[4]), float(c[5])])
+    return {k: dict(zip(('success', 'jl', 'keep', 'align'), np.mean(v, 0))) for k, v in acc.items()}
+
+
+def read_h3(path, screened=True):
+    """Rows of compose/runs/h3/matrix.txt -> {label: [A, C, D]} (means over seeds)."""
+    out = {}; on = False
     for line in open(path):
+        if line.startswith('known-solvable tasks only'): on = screened
+        elif line.startswith('all tasks'): on = not screened
+        elif line.startswith('known-solvable fraction'): on = False
         c = [x.strip() for x in line.strip().strip('|').split('|')]
-        if len(c) >= 8 and c[0] == fam:
-            out[c[1]] = dict(success=float(c[2]), jl=float(c[3]), keep=float(c[4]), align=float(c[5]))
+        if on and len(c) == 4 and c[1][:1].isdigit():
+            out[c[0]] = [float(x.split()[0]) for x in c[1:]]
     return out
 
 
 def fig_case():
     W = 'paper_rss/work/'; A = np.load('compose/runs/case_brush_line_A.npz'); B = np.load('compose/runs/case_brush_line_B.npz')
-    fig = plt.figure(figsize=(7.1, 2.35))
+    fig = plt.figure(figsize=(7.1, 2.15))
     box = (360, 150, 1060, 690)
     for k, (img, d, title, col) in enumerate(((W + 'case_A_last.png', A, '(a) trained on pen–plane\n(1 row): joint limit', C['red']), (W + 'case_B_last.png', B, '(b) trained on brush–line\n(4 rows): completes', C['green']))):
         ax = fig.add_axes([0.005 + 0.2 * k, 0.42, 0.195, 0.47]); ax.imshow(crop(img, box)); ax.axis('off'); ax.set_title(title, fontsize=6.6, pad=2, color=col)
@@ -120,7 +137,7 @@ def fig_case():
             ax.set_yticklabels([])
         ax.spines[['top', 'right']].set_visible(False)
     # (c) outcomes on brush-line by training constraint
-    m = read_mech('compose/runs/transfer/std/mech_s0_draft.txt', 'brush_line'); tags = ['pen_plane', 'pen_line', 'brush_plane', 'face_plane', 'brush_line']
+    m = read_mech('compose/runs/transfer/std/mech_s{s}.txt', 'brush_line'); tags = ['pen_plane', 'pen_line', 'brush_plane', 'face_plane', 'brush_line']
     ax = fig.add_axes([0.475, 0.2, 0.25, 0.68]); x = np.arange(len(tags) + 1)
     succ = [m[t]['success'] for t in tags] + [0.601]; jl = [m[t]['jl'] for t in tags] + [0.178]; rest = [1 - a - b for a, b in zip(succ, jl)]
     ax.bar(x, succ, 0.62, color=C['green'], label='completes'); ax.bar(x, jl, 0.62, bottom=succ, color=C['red'], label='joint limit'); ax.bar(x, rest, 0.62, bottom=np.add(succ, jl), color='#c8c8c8', label='stalls / other')
@@ -130,7 +147,7 @@ def fig_case():
     # (d) alignment of the executed direction with the progress direction
     ax = fig.add_axes([0.8, 0.2, 0.19, 0.68])
     for fam, mk, col in (('brush_line', 'o', C['blue']), ('face_plane', 's', C['orange'])):
-        mm = read_mech('compose/runs/transfer/std/mech_s0_draft.txt', fam)
+        mm = read_mech('compose/runs/transfer/std/mech_s{s}.txt', fam)
         tt = [t for t in tags if t in mm]
         ax.scatter([mm[t]['align'] for t in tt], [mm[t]['success'] for t in tt], s=20, marker=mk, color=col, ec='k', lw=0.3, zorder=3, label='tested on ' + NAME[fam])
         for t in tt:
@@ -143,25 +160,31 @@ def fig_case():
 
 # ---------------------------------------------------------------- Fig. 4: invariance and inequality channels
 def fig_inv(M, best, fams, rows):
-    d = np.load('reports/fig_textbook/data.npz'); fig, axs = plt.subplots(1, 3, figsize=(7.1, 1.85), gridspec_kw=dict(width_ratios=[1.0, 1.15, 1.35]))
-    ax = axs[0]; bins = np.logspace(-8, -2, 40)
-    ax.hist(np.clip(d['dP'], 1e-8, None), bins=bins, color=C['blue'], alpha=0.75, label='projector'); ax.hist(np.clip(d['da'], 1e-8, None), bins=bins, color=C['orange'], alpha=0.75, label='policy output')
-    ax.set_xscale('log'); ax.set_xlabel('difference between the two descriptions', labelpad=1); ax.set_ylabel('states (of 2048)', labelpad=1)
-    ax.legend(fontsize=6, frameon=False, loc='upper right'); ax.set_xlim(1e-8, 1e-1)
-    ax.set_title('(a) a line written as two planes', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    tab = json.load(open('compose/runs/transfer/std/matrix.json'))['tables']['screened']
+    fig, axs = plt.subplots(1, 3, figsize=(7.1, 1.75), gridspec_kw=dict(width_ratios=[1.0, 1.15, 1.35]))
+    # (a) the same line written natively and as two planes: null-space interface vs end-to-end policy
+    ax = axs[0]; jl, jp = fams.index('pen_line'), fams.index('pen_planes'); w = 0.34
+    vals = [(tab['gen3'][jl][0], tab['gen3'][jp][0]), (tab['e2e:gen3_tol20'][jl][0], tab['e2e:gen3_tol20'][jp][0])]
+    for k, (v1, v2) in enumerate(vals):
+        ax.bar(k - w / 2, v1, w, color=C['blue'], label='written as a line' if k == 0 else None); ax.bar(k + w / 2, v2, w, color='#9fb7d6', label='written as two planes' if k == 0 else None)
+        ax.text(k - w / 2, v1 + 0.02, '%.2f' % v1, ha='center', fontsize=6); ax.text(k + w / 2, v2 + 0.02, '%.2f' % v2, ha='center', fontsize=6)
+    ax.set_xticks([0, 1]); ax.set_xticklabels(['null-space\ninterface', 'end-to-end\npolicy'], fontsize=6); ax.set_ylim(0, 1.13); ax.set_yticks([0, 0.5, 1.0]); ax.set_ylabel('success rate', labelpad=1)
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.74), ncol=1, handlelength=1.0); ax.set_title('(a) one line, two descriptions', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    print('  inv (a)', [tuple(round(x, 3) for x in v) for v in vals])
     ax = axs[1]; unseen = ['pen_sphere', 'pen_cylinder', 'pen_planes', 'brush_plane']; x = np.arange(len(unseen)); w = 0.26
     gi = rows.index('gen3'); ri = rows.index('ref_gpm'); col = [fams.index(f) for f in unseen]
     ax.bar(x - w, [best[j] for j in col], w, color='#b9b9b9', label='best specialist'); ax.bar(x, [M[gi, j] for j in col], w, color=C['blue'], label='generalist')
     ax.bar(x + w, [M[ri, j] for j in col], w, color='#e6c9a1', label='GPM')
-    ax.set_xticks(x); ax.set_xticklabels([NAME[f].replace('–', '–\n') for f in unseen], fontsize=6); ax.set_ylim(0.9, 1.0); ax.set_ylabel('success (solvable tasks)', labelpad=1)
+    ax.set_xticks(x); ax.set_xticklabels([NAME[f].replace('–', '–\n') for f in unseen], fontsize=6); ax.set_ylim(0.9, 1.0); ax.set_yticks([0.9, 0.95, 1.0]); ax.set_ylabel('success rate', labelpad=1)
     ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.62), ncol=3, columnspacing=0.8, handlelength=1.0); ax.set_title('(b) families unseen by the generalist', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
-    ax = axs[2]; groups = ['training\nfamilies', '3–4 channels\ncomposed', 'unseen\nconstraint types']
-    data = [('policy, soft-minimum channels', [0.675, 0.410, 0.547], C['blue']), ('policy, one slot per type', [0.658, 0.385, 0.318], '#9fb7d6'),
-            ('GPM + margin term', [0.527, 0.331, 0.443], '#e6c9a1'), ('GPM', [0.486, 0.126, 0.287], '#b9b9b9')]
+    print('  inv (b) best/gen/gpm', [(round(best[j], 3), round(M[gi, j], 3), round(M[ri, j], 3)) for j in col])
+    ax = axs[2]; groups = ['training\nfamilies', '3–4 channels\ncomposed', 'unseen\nconstraint types']; h3 = read_h3('compose/runs/h3/matrix.txt')
+    data = [('policy, soft-minimum channels', h3['policy, soft-minimum channels'], C['blue']), ('policy, one slot per type', h3['policy, one slot per type'], '#9fb7d6'),
+            ('GPM + margin term', h3['ref_gpm_margin'], '#e6c9a1'), ('GPM', h3['ref_gpm'], '#b9b9b9')]
     x = np.arange(3); w = 0.2
     for i, (lab, v, c) in enumerate(data):
-        ax.bar(x + (i - 1.5) * w, v, w, color=c, label=lab)
-    ax.set_xticks(x); ax.set_xticklabels(groups, fontsize=6); ax.set_ylabel('success (all tasks)', labelpad=1); ax.set_ylim(0, 0.75)
+        ax.bar(x + (i - 1.5) * w, v, w, color=c, label=lab); print('  inv (c)', lab, v)
+    ax.set_xticks(x); ax.set_xticklabels(groups, fontsize=6); ax.set_ylabel('success rate', labelpad=1); ax.set_ylim(0, 1.0)
     ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.74), ncol=2, columnspacing=0.8, handlelength=1.0); ax.set_title('(c) inequality constraints handled by the policy', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
     fig.subplots_adjust(left=0.06, right=0.995, top=0.9, bottom=0.36, wspace=0.33); fig.savefig(f'{OUT}/fig_inv.pdf'); plt.close(fig); print('fig_inv')
 

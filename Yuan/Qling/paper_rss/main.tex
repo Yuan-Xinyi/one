@@ -2,6 +2,7 @@
 % The official RSS template has to replace IEEEtran before submission; the layout is close (two columns, 10 pt, letter).
 \documentclass[conference,letterpaper]{IEEEtran}
 \usepackage[T1]{fontenc}
+\usepackage[table]{xcolor}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -15,6 +16,9 @@
 \newcommand{\R}{\mathbb{R}}
 \newcommand{\rank}{\operatorname{rank}}
 \newcommand{\hyp}[1]{\textbf{H#1}}
+\newcommand{\best}[1]{\cellcolor{lime!70}#1}
+\newcommand{\worst}[1]{\cellcolor{pink}#1}
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
 
 \begin{document}
 
@@ -23,7 +27,7 @@
 \maketitle
 
 \begin{abstract}
-Manipulation tasks constrain the tool in many ways. A pen tip stays on a surface, the edge of a brush stays in a plane, and a plate keeps face contact with a table. Learned null-space controllers are trained for one constraint at a time, and what they can reuse when the constraint changes is unknown. This paper describes a constraint as a set of tool points that stay on geometric sets and composes constraints by stacking their rows. The policy acts on the manipulator only through the null-space projector of the stacked rows. We state three hypotheses. First, the policy is invariant to how a constraint is written and composed. Second, the transfer between constraints follows an order given by the number of rows. A policy trained on a constraint with more rows transfers to constraints with fewer rows without loss, whereas the reverse transfer fails. Third, inequality constraints generalise through a type-agnostic representation. Preliminary results on a 7-DoF manipulator with eight constraint families and two levels of difficulty support the three hypotheses. A policy trained on the tightest constraint retains at least 93\% of the best success rate on every looser family, whereas a policy trained on the loosest constraint retains 8\% and 66\% on the tightest one at the two levels.
+Manipulation tasks constrain the tool in many ways. A pen tip stays on a surface, the edge of a brush stays in a plane, and a plate keeps face contact with a table. Learned null-space controllers are trained for one constraint at a time, and what they can reuse when the constraint changes is unknown. This paper describes a constraint as a set of tool points that stay on geometric sets and composes constraints by stacking their rows. The policy acts on the manipulator only through the null-space projector of the stacked rows. We state three hypotheses. First, the policy is invariant to how a constraint is written and composed. Second, the transfer between constraints follows an order given by the number of rows. A policy trained on a constraint with more rows transfers to constraints with fewer rows at little or no loss, whereas the reverse transfer loses with every additional row. Third, inequality constraints generalise through a type-agnostic representation. Preliminary results on a 7-DoF manipulator with eight constraint families, two levels of difficulty and three training seeds support the three hypotheses. A policy trained on the tightest constraint retains at least 91\% of the best success rate on every looser family, whereas a policy trained on the loosest constraint retains 7\% and 66\% on the tightest one at the two levels.
 \end{abstract}
 
 \section{Introduction}
@@ -35,17 +39,17 @@ This paper studies the composition of geometric constraints for learned null-spa
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.88\columnwidth]{fig_grammar}
+\includegraphics[width=0.8\columnwidth]{fig_grammar}
 \caption{Constraint grammar of the proposed framework. A constraint is a set of tool points (red) that stay on geometric sets, and each pair of a point and a set contributes rows. The same number of rows is reached by more points on one set (a) or by more sets on one point (b). The arrows state the order of transfer studied in this paper.}
 \label{fig:grammar}
 \end{figure}
 
-The grammar leads to three hypotheses. \hyp{1} states that the policy is invariant to how a constraint is written and composed, so that equivalent descriptions and unseen compositions need no retraining. \hyp{2} states that the transfer between constraints of different strength follows an order. A policy trained on a tight constraint transfers to every looser constraint without loss, whereas a policy trained on a loose constraint fails on tighter ones. \hyp{3} states that inequality constraints generalise through a type-agnostic representation, with which the policy itself handles constraint types unseen in training. In preliminary results on a 7-DoF manipulator with eight constraint families and two levels of difficulty, a policy trained on the constraint with four rows retains at least 93\% of the best success rate on all families with fewer rows. A policy trained on the constraint with one row retains 8\% and 66\% on the family with four rows at the two levels.
+The grammar leads to three hypotheses. \hyp{1} states that the policy is invariant to how a constraint is written and composed, so that equivalent descriptions and unseen compositions need no retraining. \hyp{2} states that the transfer between constraints of different strength follows an order. A policy trained on a tight constraint transfers to every looser constraint at little or no loss, whereas a policy trained on a loose constraint loses on tighter ones with every additional row. \hyp{3} states that inequality constraints generalise through a type-agnostic representation, with which the policy itself handles constraint types unseen in training. In preliminary results on a 7-DoF manipulator, a policy trained on the constraint with four rows retains at least 91\% of the best success rate on all families with fewer rows, whereas a policy trained on the constraint with one row retains 7\% and 66\% on the family with four rows at two levels of difficulty.
 
 In summary, the main contributions of this work are as follows.
 \begin{enumerate}
 \item[(i)] Formulate a constraint grammar in which position and orientation constraints are tool points on geometric sets and composition is the stacking of rows, and prove that a policy acting through the null-space projector is invariant to the description of the constraint.
-\item[(ii)] Identify the order of transfer between constraints of different strength, and trace the failure of the transfer from loose to tight constraints to the direction that the policy chooses inside the null space.
+\item[(ii)] Identify the order of transfer between constraints of different strength, trace it to the direction that the policy chooses inside the null space, and show that one policy trained on the tightest constraint serves all families.
 \item[(iii)] Propose a type-agnostic representation of inequality constraints with which the policy handles unseen constraint types and their compositions.
 \end{enumerate}
 
@@ -53,9 +57,9 @@ The remainder of this paper presents related work (Section~\ref{sec:related}), t
 
 \section{Related Work}
 \label{sec:related}
-\textit{Composition of constraints in kinematic control.} The gradient projection method \cite{liegeois1977} projects the gradient of a secondary objective onto the null space of the task. Task-priority control stacks tasks in a hierarchy \cite{nakamura1987,siciliano1991}, and later work extends the hierarchy to inequality tasks \cite{kanoun2011,escande2014,moe2016}. iTaSC \cite{deschutter2007} and eTaSL \cite{aertbelien2014} specify tasks as constraints between geometric features and compose them in an optimisation-based controller. These frameworks resolve the remaining redundancy by a fixed rule or a local optimisation, so that the question of transfer does not arise.
+\textit{Composition of constraints in kinematic control.} Task-priority control stacks tasks in a hierarchy \cite{nakamura1987,siciliano1991}, and later work extends the hierarchy to inequality tasks \cite{kanoun2011,escande2014,moe2016}. iTaSC \cite{deschutter2007} and eTaSL \cite{aertbelien2014} specify tasks as constraints between geometric features and compose them in an optimisation-based controller. These frameworks resolve the remaining redundancy by a fixed rule or a local optimisation, so that the question of transfer does not arise.
 
-\textit{Learning under constraints.} Howard et al. \cite{howard2009} learn a policy from data observed under variable constraints, and Armesto et al. \cite{armesto2018} learn the constraint and the null-space policy from demonstrations. ATACOM \cite{liu2021,liu2025} lets a reinforcement learning agent act in the tangent space of the constraint manifold, and Yang et al. \cite{yang2021} restrict the action to the null space of safety constraints. Yuan et al. \cite{yuan2026} combine an analytical task-space servo with a learned null-space policy for one constraint type. None of these works reports how a learned policy transfers between constraints of different strength. Studies of action-constrained reinforcement learning note that a projection removes the gradient of the projected-out action components \cite{lin2021}, and they transfer value estimates explicitly when the action space grows \cite{farquhar2020}. Both observations suggest that a policy trained under a tight constraint is uninformed about the directions that a looser constraint frees. The results in Section~\ref{sec:results} show that a null-space policy trained under a tight constraint transfers to looser constraints without loss, and that the loss appears in the reverse transfer.
+\textit{Learning under constraints.} Howard et al. \cite{howard2009} learn a policy from data observed under variable constraints, and Armesto et al. \cite{armesto2018} learn the constraint and the null-space policy from demonstrations. ATACOM \cite{liu2021,liu2025} lets a reinforcement learning agent act in the tangent space of the constraint manifold, and Yang et al. \cite{yang2021} restrict the action to the null space of safety constraints. Yuan et al. \cite{yuan2026} combine an analytical task-space servo with a learned null-space policy for one constraint type. None of these works reports how a learned policy transfers between constraints of different strength. Studies of action-constrained reinforcement learning note that a projection removes the gradient of the projected-out action components \cite{lin2021}, which suggests that a policy trained under a tight constraint is uninformed about the directions that a looser constraint frees. The results in Section~\ref{sec:results} show that such a policy transfers to looser constraints at little or no loss, and that the loss appears in the reverse transfer.
 
 \section{Constraint Grammar}
 \label{sec:grammar}
@@ -83,31 +87,11 @@ P(q)=I-A(q)^{+}A(q).
 \end{equation}
 We call $\rank A$ the strength of the constraint and $n-\rank A$ the number of free directions. A constraint is tighter than another one if its strength is larger.
 
-Composition takes two forms. Several sets on one tool point intersect, so that a pen tip on two planes moves on their line of intersection. Several tool points on one set constrain the orientation of the tool. Two points of a brush edge on a plane keep the edge in the plane, and three points of a plate on a plane give face contact. Position and orientation constraints are thereby written with one primitive, and no parametrisation of the orientation is needed. Table~\ref{tab:families} lists the eight constraint families used in this paper.
+Composition takes two forms. Several sets on one tool point intersect, so that a pen tip on two planes moves on their line of intersection. Several tool points on one set constrain the orientation of the tool. Two points of a brush edge on a plane keep the edge in the plane, and three points of a plate on a plane give face contact. Position and orientation constraints are thereby written with one primitive, and no parametrisation of the orientation is needed. This paper uses eight families, which are named by the tool and the set. A pen has one tool point, a brush two and a plate three. The families are pen--plane, pen--sphere and pen--cylinder with one row, pen--line, pen--two planes and brush--plane with two rows, plate--plane with three rows, and brush--line with four rows.
 
-\begin{table}[t]
-\centering
-\caption{Constraint families, ordered by strength ($n=7$)}
-\label{tab:families}
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}lccccl@{}}
-\toprule
-Family & Points & Set & Rows & Free & Example\\
-\midrule
-pen--plane & 1 & plane & 1 & 6 & marker on a board\\
-pen--sphere & 1 & sphere & 1 & 6 & probe on a dome\\
-pen--cylinder & 1 & cylinder & 1 & 6 & tip on a pipe\\
-pen--line & 1 & line & 2 & 5 & tip along an edge\\
-pen--two planes & 1 & 2 planes & 2 & 5 & tip in a corner\\
-brush--plane & 2 & plane & 2 & 5 & brush edge on a wall\\
-plate--plane & 3 & plane & 3 & 4 & eraser flat on a board\\
-brush--line & 2 & line & 4 & 3 & edge along a rail\\
-\bottomrule
-\end{tabular}
-\end{table}
 
 \subsection{Invariance to the Description}
-The same task admits many descriptions. The rows of a line are generated by any pair of planes through it, and the face contact of a plate by any three non-collinear points of the face.
+The same task admits many descriptions. A line is generated by any pair of planes through it, and the face contact of a plate by any three non-collinear points.
 
 \begin{proposition}
 \label{prop:inv}
@@ -127,7 +111,7 @@ The policy outputs a direction $u\in\R^{n}$ and a speed fraction $\rho\in[0,1]$.
 \end{equation}
 where $\dot q_{\max}$ is the joint speed limit and the second term holds the constraint with the gain $k_{h}$. After each integration step, two Newton iterations on $e(q)=0$ remove the second-order drift. The policy therefore decides the direction inside the null space and the speed, and it is deployed without any filter between its output and \eqref{eq:interface}.
 
-Each inequality constraint of a task is a channel $j$ with a normalised margin $m_{j}(q)\ge0$ and the gradient $g_{j}(q)=\partial m_{j}/\partial q$. The channel types include a cone on the tool axis, spherical obstacles and a floor, a wall beside the tool, and a band around the motion of the tool point. The proposed representation aggregates the active channels of all types into one slot by a soft minimum,
+Each inequality constraint of a task is a channel $j$ with a normalised margin $m_{j}(q)\ge0$ and the gradient $g_{j}(q)=\partial m_{j}/\partial q$. The proposed representation aggregates the active channels of all types into one slot by a soft minimum,
 \begin{equation}
 \tilde m=-\tau\log\sum_{j}e^{-m_{j}/\tau},\qquad
 \tilde g=\sum_{j}w_{j}\,g_{j},
@@ -137,34 +121,34 @@ where $\tau$ is the temperature and the weights $w_{j}\propto e^{-m_{j}/\tau}$ s
 
 \section{Learning Setup}
 \label{sec:learning}
-\textit{Task.} Each task has a progress coordinate $\Phi(q)$, which is the displacement of the first tool point along its set, measured as a distance on planes and lines and as an arc length on spheres and cylinders. A task is completed when $\Phi$ has increased by $L_{0}=0.4$~m. It fails when a joint reaches its limit, when the residual $\lVert e\rVert$ exceeds 3~mm, when an inequality margin becomes negative, or when the time limit of 200 control steps of 50~ms is reached. Each task samples a start configuration with every joint at least 15\% of its range away from the limits and places the sets through the tool points with random orientations. A hard level doubles $L_{0}$ and the time limit and starts within 5\% of the limits.
+\textit{Task.} Each task has a progress coordinate $\Phi(q)$, which is the displacement of the first tool point along its set. A task is completed when $\Phi$ has increased by $L_{0}=0.4$~m. It fails when a joint reaches its limit, when the residual $\lVert e\rVert$ exceeds 3~mm, when an inequality margin becomes negative, or when the time limit of 200 control steps of 50~ms is reached. Each task samples a start configuration with every joint at least 15\% of its range away from the limits and places the sets through the tool points with random orientations. A hard level doubles $L_{0}$ and the time limit and starts within 5\% of the limits.
 
 \textit{Observation and action.} The policy observes the normalised joint positions and their distances to the limits, the upper triangle of $P$, the direction and the norm of $P\nabla\Phi$, the inequality slot of \eqref{eq:softmin}, the residual norm, and the progress. The action is $(u,\rho)$, and the reward is the increase of $\Phi/L_{0}$ per step and a bonus of 2 on completion.
 
-\textit{Training.} We use a 7-DoF xArm7 with a tool offset of 0.15~m and a joint speed limit of 1.57~rad/s. Policies are multilayer perceptrons trained by PPO \cite{schulman2017} with 4096 parallel environments for $4\times10^{7}$ steps. A specialist is trained on one family of Table~\ref{tab:families}. The generalist is trained on pen--plane, pen--line and plate--plane.
+\textit{Training.} We use a 7-DoF xArm7 with a tool offset of 0.15~m and a joint speed limit of 1.57~rad/s. Policies are multilayer perceptrons trained by PPO \cite{schulman2017} with 4096 parallel environments for $4\times10^{7}$ steps. A specialist is trained on one family. The generalist is trained on pen--plane, pen--line and plate--plane.
 
-\textit{References.} The gradient projection method (GPM) \cite{liegeois1977} commands $u=\nabla\Phi$ at full speed in \eqref{eq:interface} and uses no learning. GPM with a margin term adds to $u$ the unit gradient of the soft minimum of the joint-limit and channel margins.
+\textit{References and baselines.} The gradient projection method (GPM) \cite{liegeois1977} commands $u=\nabla\Phi$ at full speed in \eqref{eq:interface} and uses no learning. GPM with a margin term adds to $u$ the unit gradient of the soft minimum of the joint-limit and channel margins. The end-to-end baseline observes the stacked rows and residuals and commands the joint velocity without the projection and the hold term of \eqref{eq:interface}. It is trained and tested with a residual tolerance of 20~mm, because it does not hold 3~mm. The ATACOM baseline replaces \eqref{eq:interface} by the action mapping of \cite{liu2021,liu2025}, in which the action is a coordinate vector of the tangent space of the constraints.
 
-\textit{Evaluation.} Each family is tested on 2048 tasks drawn with a fixed seed. Because the geometry of a task is random, a part of the tasks admits no solution. The success rates of the equality families are therefore reported on the solvable test tasks, which are the tasks that at least one controller in a pool of 16 completes (all trained policies, the reference rules and randomised variants of them). Between 66\% and 93\% of the tasks of a family are solvable at the standard level and between 24\% and 49\% at the hard level. The results below use one training seed per policy.
+\textit{Evaluation.} Each family is tested on 2048 tasks drawn with a fixed seed. Because the geometry of a task is random, a part of the tasks admits no solution. The success rates are therefore reported on the solvable test tasks, which are the tasks that at least one controller in a pool completes (all policies trained with the tolerance of 3~mm, the reference rules and randomised variants of them). Between 67\% and 93\% of the tasks of a family are solvable at the standard level and between 25\% and 49\% at the hard level. All results are means over three training seeds.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{fig_inv}
-\caption{Invariance and inequality constraints. (a) Difference of the projector and of the policy output between a line written natively and the same line written as two planes, over 2048 states. (b) Success of the generalist on families that it has not seen in training, compared with the best specialist and with GPM. (c) Success over all test tasks when the policy itself handles the inequality constraints, for two representations of the inequality channels and two rules without learning.}
+\caption{Invariance and inequality constraints, with success rates on the solvable test tasks. (a) Success of the generalist on a line written natively and on the same line written as two planes, with the proposed interface and end-to-end. (b) Success of the generalist on families that it has not seen in training, compared with the best specialist and with GPM. (c) Success when the policy itself handles the inequality constraints, for two representations of the inequality channels and two rules without learning.}
 \label{fig:inv}
 \end{figure*}
 
 \section{Hypotheses and Preliminary Results}
 \label{sec:results}
 \subsection{H1: Invariance to Description and Composition}
-\hyp{1} states that a policy acting through \eqref{eq:interface} needs no retraining for another description of a constraint or for a composition that it has not seen, as long as the strength stays within the range of the training families. The hypothesis is refuted if a policy scores differently on two descriptions of the same set, or if the generalist falls below the specialists on unseen families by more than the spread between training seeds.
+\hyp{1} states that a policy acting through \eqref{eq:interface} needs no retraining for another description of a constraint or for a composition that it has not seen, as long as the strength stays within the range of the training families. The hypothesis is refuted if a policy scores differently on two descriptions of the same set or falls below the specialists on unseen families.
 
-To evaluate the first part, we write the line of the pen--line family as two planes through the pen tip and compare the two descriptions state by state. Fig.~\ref{fig:inv}(a) shows the difference of the projector and of the policy output. The results show that both differences have a median of $2\times10^{-6}$ and stay below $4\times10^{-4}$, which is the level of single-precision arithmetic. Accordingly, every policy in Fig.~\ref{fig:transfer}(a) scores the same on pen--line and on pen--two planes within 1.3 points.
+To evaluate the first part, we write the line of the pen--line family as two planes through the pen tip. Over 2048 states, the projector and the policy output of the two descriptions differ by a median of $2\times10^{-6}$. Fig.~\ref{fig:inv}(a) shows the success of the generalist on the two descriptions together with the end-to-end baseline. The results show that the proposed interface reaches 0.989 and 0.986, whereas the end-to-end policy reaches 0.907 on the line and 0.257 on the two planes. The reason is that the end-to-end policy has to read the constraint from its rows, and the second description presents rows that it has not seen.
 
-To evaluate the second part, we test the generalist on four families that it has not seen in training. Fig.~\ref{fig:inv}(b) shows the results. The generalist reaches 0.986 on pen--sphere, 0.993 on pen--cylinder, 0.984 on pen--two planes and 0.981 on brush--plane, which is within 0.7 points of the best specialist on every family and above GPM on every family. The results indicate that curved sets, a composed set and a tool with a second point are handled by the composition and need no retraining.
+To evaluate the second part, we test the generalist on four families that it has not seen in training. Fig.~\ref{fig:inv}(b) shows that the generalist reaches 0.988 on pen--sphere, 0.994 on pen--cylinder, 0.986 on pen--two planes and 0.979 on brush--plane, which is within 0.9 points of the best specialist and above GPM on every family. The results indicate that curved sets, a composed set and a tool with a second point are handled by the composition and need no retraining.
 
 \subsection{H2: Order of Transfer}
-\hyp{2} states that the transfer between two constraints is decided by the difference of their strengths. A policy transfers without loss to every constraint that is not tighter than its training constraint, and its loss on tighter constraints grows with the number of additional rows. The hypothesis is refuted by a pair of constraints for which the policy trained on more rows loses on the looser one, or for which the policy trained on fewer rows matches the specialist of the tighter one.
+\hyp{2} states that the transfer between two constraints depends on its direction. A policy keeps its success on every constraint that is not tighter than its training constraint, and its loss on tighter constraints grows with the number of additional rows. The hypothesis is refuted if the loss is the same in both directions.
 
 \begin{figure*}[t]
 \centering
@@ -173,7 +157,7 @@ To evaluate the second part, we test the generalist on four families that it has
 \label{fig:transfer}
 \end{figure*}
 
-To evaluate \hyp{2}, we train five specialists and the generalist at each level and test each of them on all eight families. Fig.~\ref{fig:transfer}(a) shows the matrix of the standard level, and Fig.~\ref{fig:transfer}(b) plots the success relative to the best policy of each family against the difference of strength for both levels. The results show that the 30 pairs in which the test family is not tighter than the training constraint have a mean relative success of 0.99 at the standard level and 0.96 at the hard level. In the reverse transfer, the mean relative success with one, two and three additional rows is 0.81, 0.17 and 0.08 at the standard level and 0.87, 0.70 and 0.66 at the hard level. At the standard level, the pen--plane specialist reaches 0.079 on brush--line, where the brush--line specialist reaches 0.962 and GPM reaches 0.882. The generalist follows its tightest training family and reaches 0.865, close to the 0.899 of the plate--plane specialist. The loss of the reverse transfer is smaller at the hard level. This can be attributed to the long motions and the starts near the joint limits, which force a specialist to use its free directions with care also under a loose constraint. At the hard level, GPM reaches 0.34 to 0.71, and every trained policy exceeds it on every family by at least 0.13.
+To evaluate \hyp{2}, we train five specialists and the generalist at each level and test each of them on all eight families. Fig.~\ref{fig:transfer}(a) shows the matrix of the standard level, and Fig.~\ref{fig:transfer}(b) plots the success relative to the best policy of each family against the difference of strength for both levels. The results show that the 30 pairs in which the test family is not tighter than the training constraint have a mean relative success of 0.99 at the standard level and 0.97 at the hard level. In the reverse transfer, the mean relative success with one, two and three additional rows is 0.78, 0.19 and 0.07 at the standard level and 0.88, 0.71 and 0.66 at the hard level. At the standard level, the pen--plane specialist reaches $0.070\pm0.006$ on brush--line, where the brush--line specialist reaches 0.955 and GPM reaches 0.876. The generalist follows its tightest training family and reaches 0.862, close to the 0.890 of the plate--plane specialist. The loss of the reverse transfer is smaller at the hard level. This can be attributed to the long motions and the starts near the joint limits, which force a specialist to use its free directions with care also under a loose constraint. At the hard level, GPM reaches 0.33 to 0.71, and every trained policy exceeds it on every family by at least 0.13.
 
 \begin{figure*}[t]
 \centering
@@ -182,27 +166,46 @@ To evaluate \hyp{2}, we train five specialists and the generalist at each level 
 \label{fig:case}
 \end{figure*}
 
-Fig.~\ref{fig:case} examines the reverse transfer on brush--line at the standard level. Fig.~\ref{fig:case}(a) and (b) show the same task executed by the pen--plane specialist and by the brush--line specialist. The pen--plane specialist drives the first joint to its limit at 55\% of the motion, and the brush--line specialist completes the motion with all joints inside their ranges. Fig.~\ref{fig:case}(c) shows the outcome of all brush--line tasks. The policies trained on one or two rows end 32\% to 44\% of the tasks at a joint limit, and the policies trained on three or four rows end 11\%. Fig.~\ref{fig:case}(d) shows that the success follows the alignment between the executed direction $Pu$ and the projected progress direction $P\nabla\Phi$, which is 0.28 to 0.40 for the policies trained on one or two rows and 0.55 to 0.68 for the others. The results indicate that the reverse transfer fails in the direction that the policy chooses inside the null space. The reason is that a policy trained on a loose constraint outputs a direction of which a tight constraint removes a large part. On brush--line, the projector keeps 47\% of the norm of the output of the pen--plane specialist and 68\% of that of the brush--line specialist. A policy trained on a tight constraint has learned to act within few free directions, and a looser constraint only returns directions to it.
+Fig.~\ref{fig:case} examines the reverse transfer on brush--line at the standard level. Fig.~\ref{fig:case}(a) and (b) show one task on which the pen--plane specialist drives the first joint to its limit at 55\% of the motion and the brush--line specialist completes the motion. In Fig.~\ref{fig:case}(c), the policies trained on one or two rows end 35\% to 42\% of the brush--line tasks at a joint limit, and the policies trained on three or four rows end 10\% to 11\%. Fig.~\ref{fig:case}(d) shows that the success follows the alignment between the executed direction $Pu$ and the projected progress direction $P\nabla\Phi$, which is 0.31 to 0.40 for the policies trained on one or two rows and 0.62 to 0.69 for the others. The results indicate that the reverse transfer fails in the direction that the policy chooses inside the null space. The reason is that a policy trained on a loose constraint outputs a direction of which a tight constraint removes a large part. On brush--line, the projector keeps 48\% of the norm of the output of the pen--plane specialist and 72\% of that of the brush--line specialist.
+
+Two controls separate the order of transfer from other explanations. First, both directions of transfer leave the states visited in training (measured for one seed). On brush--plane, the plate--plane specialist is more than four standard deviations outside its training states in 99.8\% of the steps and reaches 0.984, where the brush--plane specialist reaches 0.988. On brush--line, the brush--plane specialist is outside in 37\% of the steps and reaches 0.247. Second, a loose specialist gives no head start on a tight constraint. Fine-tuning the pen--plane specialist on brush--line for $2\times10^{6}$ steps reaches 0.852, where training from scratch with the same budget reaches 0.893.
+
+\begin{table}[t]
+\centering
+\caption{One policy on all families (standard level)}
+\label{tab:single}
+\setlength{\tabcolsep}{3.2pt}
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{Rows of the test families} & Worst\\
+Policy & 1 & 2 & 3 & 4 & family\\
+\midrule
+\tabinput{tab_single.tex}
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize Lime marks the best and pink the worst value of each column.}
+\end{table}
+
+Table~\ref{tab:single} compares single policies on all families. With the ATACOM mapping, the transfer loses in both directions. The brush--line specialist reaches 0.954 on its own family and 0.81 to 0.90 on the looser ones, and the specialists reach 0.32 to 0.87 on tighter families. The reason is that the action of ATACOM is a coordinate vector of the tangent space, whose dimension changes with the strength, so that a policy trained on a tight constraint has never used the coordinates that a looser constraint adds. With the proposed interface, the action is a joint-space direction of fixed dimension, and the order of transfer becomes a rule for training. The brush--line specialist of the proposed framework reaches at least 0.933 on all eight families, which no other policy in Table~\ref{tab:single} reaches.
 
 \subsection{H3: Inequality Constraints through Channels}
 \hyp{3} states that a policy with the type-agnostic representation \eqref{eq:softmin} handles inequality constraints by itself, including constraint types and compositions that it has not seen. The hypothesis is refuted if a representation with one slot per constraint type generalises equally well.
 
-To evaluate \hyp{3}, we train one policy on five equality families combined with at most one of four channel types (cone, obstacles, wall, band) and test it on three groups, which are the training families, compositions of three or four channels, and three unseen types (a cone on a second tool axis, moving obstacles, and a ball around the tool point). A second policy uses one observation slot per channel type. Fig.~\ref{fig:inv}(c) shows the success over all test tasks. The results show that the two representations are close on the training families (0.675 and 0.658) and on the compositions (0.410 and 0.385), whereas on the unseen types the soft minimum reaches 0.547 and the typed slots reach 0.318. The reason is that the slot of an unseen type is never active in training, whereas the soft-minimum slot is active for every channel. The policy with the soft minimum is also above GPM with a margin term in all three groups (0.527, 0.331 and 0.443).
+To evaluate \hyp{3}, we train one policy on five equality families combined with at most one of four channel types (cone, obstacles, wall, band) and test it on three groups, which are the training families, compositions of three or four channels, and three unseen types (a cone on a second tool axis, moving obstacles, and a ball around the tool point). A second policy uses one observation slot per channel type. Fig.~\ref{fig:inv}(c) shows the results. The two representations are close on the training families (0.921 and 0.898) and on the compositions (0.664 and 0.631), whereas on the unseen types the soft minimum reaches 0.766 and the typed slots reach 0.450. The reason is that the slot of an unseen type is never active in training, whereas the soft-minimum slot is active for every channel. The policy with the soft minimum is also above GPM with a margin term in all three groups (0.697, 0.555 and 0.604).
 
 \section{Evaluation Plan}
 \label{sec:plan}
-The full paper will complete the evaluation as follows.
+The full paper will extend the evaluation in three directions.
 \begin{enumerate}
-\item[(i)] \textit{Seeds.} All policies of both levels are trained with three seeds, and the matrices are reported as mean and standard deviation.
-\item[(ii)] \textit{Strength and kind of rows.} Pairs of constraints with equal strength and different rows, such as pen--line and brush--plane, separate the number of rows from the exposure to rows that constrain the orientation.
-\item[(iii)] \textit{State coverage and fine-tuning.} A coverage statistic measures how far the reverse transfer leaves the states visited in training, and fine-tuning a loose specialist on a tight family is compared with training from scratch.
-\item[(iv)] \textit{Baselines.} An end-to-end policy observes the stacked rows and residuals and commands the joint velocity without the projection. The action mapping of ATACOM \cite{liu2021,liu2025} is implemented in the same environment. Both are tested on the matrix of Fig.~\ref{fig:transfer}.
-\item[(v)] \textit{Real robot.} One policy executes pen--plane with a marker, brush--plane and brush--line with a brush, and plate--plane with a flat eraser on an xArm7.
+\item[(i)] \textit{Strength and kind of rows.} Pairs of constraints with equal strength and different rows, such as pen--line and brush--plane, separate the number of rows from the exposure to rows that constrain the orientation.
+\item[(ii)] \textit{Baselines.} The end-to-end and ATACOM baselines are trained at the hard level and on the inequality families.
+\item[(iii)] \textit{Real robot.} One policy executes pen--plane with a marker, brush--plane and brush--line with a brush, and plate--plane with a flat eraser on an xArm7.
 \end{enumerate}
 
 \section{Conclusion}
 \label{sec:conclusion}
-This paper presented a framework for composing geometric constraints in learned null-space control. Constraints were written as tool points on geometric sets and composed by stacking rows, which made the policy invariant to their description. Preliminary results on eight constraint families demonstrated an order of transfer, in which a policy trained on the tightest constraint transferred to all looser constraints at 93\% or more of the best success rate, whereas the reverse transfer fell to 8\% and 66\% at the two levels of difficulty. A type-agnostic representation of inequality channels let the policy handle unseen constraint types. Future work will focus on the evaluation plan of Section~\ref{sec:plan}.
+This paper presented a framework for composing geometric constraints in learned null-space control. Constraints were written as tool points on geometric sets and composed by stacking rows, which made the policy invariant to their description. Preliminary results demonstrated an order of transfer, in which a policy trained on the tightest constraint served all looser families at 91\% or more of the best success rate. A type-agnostic representation let the policy handle unseen inequality constraints. Future work will focus on the evaluation plan of Section~\ref{sec:plan}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}

@@ -1,0 +1,12 @@
+ft_std_brush_line_2M_s0 brush_line 0.564 | pen_plane 0.826 | 
+sc_std_brush_line_2M_s0 brush_line 0.595 | pen_plane 0.815 | 
+ft_std_brush_line_8M_s0 brush_line 0.611 | pen_plane 0.824 | 
+sc_std_brush_line_8M_s0 brush_line 0.620 | pen_plane 0.821 | 
+ft_std_brush_line_2M_s1 brush_line 0.572 | pen_plane 0.826 | 
+sc_std_brush_line_2M_s1 brush_line 0.595 | pen_plane 0.814 | 
+ft_std_brush_line_8M_s1 brush_line 0.610 | pen_plane 0.823 | 
+sc_std_brush_line_8M_s1 brush_line 0.611 | pen_plane 0.823 | 
+ft_std_brush_line_2M_s2 brush_line 0.565 | pen_plane 0.824 | 
+sc_std_brush_line_2M_s2 brush_line 0.593 | pen_plane 0.816 | 
+ft_std_brush_line_8M_s2 brush_line 0.609 | pen_plane 0.820 | 
+sc_std_brush_line_8M_s2 brush_line 0.615 | pen_plane 0.819 | 

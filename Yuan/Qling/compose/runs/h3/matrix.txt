@@ -1,0 +1,26 @@
+
+all tasks
+| controller | A training (0-1 channel) | C 3-4 channels | D unseen types |
+|---|---|---|---|
+| policy, soft-minimum channels | 0.676 ±0.001 (3) | 0.400 ±0.003 (3) | 0.548 ±0.004 (3) |
+| policy, one slot per type | 0.658 ±0.002 (3) | 0.379 ±0.005 (3) | 0.316 ±0.001 (3) |
+| policy, top-k channels | 0.677 ±0.001 (3) | 0.305 ±0.010 (3) | 0.509 ±0.005 (3) |
+| ref_gpm | 0.483 | 0.121 | 0.287 |
+| ref_gpm_margin | 0.514 | 0.334 | 0.437 |
+| orc_progress_clip | 0.714 | 0.534 | 0.670 |
+| orc_margin_clip | 0.546 | 0.494 | 0.519 |
+| orc_fb_b | 0.718 | 0.555 | 0.672 |
+
+known-solvable tasks only
+| controller | A training (0-1 channel) | C 3-4 channels | D unseen types |
+|---|---|---|---|
+| policy, soft-minimum channels | 0.921 ±0.001 (3) | 0.664 ±0.006 (3) | 0.766 ±0.005 (3) |
+| policy, one slot per type | 0.898 ±0.002 (3) | 0.631 ±0.007 (3) | 0.450 ±0.002 (3) |
+| policy, top-k channels | 0.923 ±0.001 (3) | 0.502 ±0.015 (3) | 0.709 ±0.006 (3) |
+| ref_gpm | 0.650 | 0.203 | 0.402 |
+| ref_gpm_margin | 0.697 | 0.555 | 0.604 |
+| orc_progress_clip | 0.975 | 0.888 | 0.949 |
+| orc_margin_clip | 0.742 | 0.818 | 0.730 |
+| orc_fb_b | 0.981 | 0.924 | 0.953 |
+
+known-solvable fraction per group: A training (0-1 channel) 0.731, C 3-4 channels 0.600, D unseen types 0.703

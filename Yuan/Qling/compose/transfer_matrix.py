@@ -10,12 +10,14 @@ ROWS = dict(pen_plane=1, pen_sphere=1, pen_cylinder=1, pen_line=2, pen_planes=2,
 FAMS = list(ROWS); TAGS = ['pen_plane', 'pen_line', 'brush_plane', 'face_plane', 'brush_line', 'gen3']
 runs = {os.path.basename(f)[:-4]: np.load(f) for f in sorted(glob.glob(f'{DIR}/*.npz'))}
 if not runs: sys.exit('no arrays in ' + DIR)
-solv = {f: np.any(np.stack([r[f].astype(bool) for r in runs.values()]), 0) for f in FAMS}
+# union of the controllers evaluated under the task's own criterion: runs with a relaxed residual tolerance (e2e tol20) do not
+# prove a task solvable, and the fine-tuning runs only hold two families
+solv = {f: np.any(np.stack([r[f].astype(bool) for n, r in runs.items() if f in r.files and 'tol20' not in n]), 0) for f in FAMS}
 print(f'[{D}] controllers {len(runs)}; known-solvable fraction per family: ' + ', '.join(f'{f} {solv[f].mean():.3f}' for f in FAMS))
 
 
 def cell(names, f, screened):
-    v = [(runs[n][f].astype(bool)[solv[f]].mean() if screened else runs[n][f].astype(bool).mean()) for n in names if n in runs]
+    v = [(runs[n][f].astype(bool)[solv[f]].mean() if screened else runs[n][f].astype(bool).mean()) for n in names if n in runs and f in runs[n].files]
     return (float(np.mean(v)), float(np.std(v)), len(v)) if v else (float('nan'), 0.0, 0)
 
 
@@ -27,8 +29,8 @@ for screened in (False, True):
     for tag in TAGS:
         names = [f'tr_{D}_{tag}_s{s}' for s in (0, 1, 2)]; row = [cell(names, f, screened) for f in FAMS]; table[tag] = row
         print(f'| {tag} ({ROWS.get(tag, "1-3")}) | ' + ' | '.join(f'{m:.3f} ±{s:.3f} ({k})' for m, s, k in row) + ' |')
-    for pre, lab in (('atacom', 'ATACOM mapping'), ('atacompub', 'ATACOM mapping, no Newton'), ('e2e', 'end-to-end')):
-        for tag in TAGS + ['gen3_tol3', 'gen3_tol20']:
+    for pre, lab in (('atacom', 'ATACOM mapping'), ('atacompub', 'ATACOM mapping, no Newton'), ('e2e', 'end-to-end'), ('ft', 'fine-tuned from pen_plane'), ('sc', 'from scratch')):
+        for tag in TAGS + ['gen3_tol3', 'gen3_tol20', 'brush_line_2M', 'brush_line_8M']:
             names = [f'{pre}_{D}_{tag}_s{s}' for s in (0, 1, 2)]
             if not any(n in runs for n in names): continue
             row = [cell(names, f, screened) for f in FAMS]; table[f'{pre}:{tag}'] = row

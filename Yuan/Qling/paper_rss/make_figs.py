@@ -160,34 +160,61 @@ def fig_case():
 
 
 # ---------------------------------------------------------------- Fig. 4: invariance and inequality channels
+def read_curve(name, every):
+    """Success rate in the periodic evaluation of a training log; evaluation k is logged after the first update at which the step count reaches k * every."""
+    upd = 4096 * 32
+    v = [float(l.split('success=')[1].split()[0]) for l in open(f'compose/runs/{name}.log') if l.startswith('[eval]')]
+    return np.array([int(np.ceil(k * every / upd)) * upd for k in range(1, len(v) + 1)]), np.array(v)
+
+
+def learning_curve(tag, seeds=(0, 1, 2)):
+    """Mean over seeds: evaluation after every update in the short runs (lc_*), every 4e6 steps in the main runs afterwards."""
+    fine = [read_curve(f'lc_{tag}_s{s}', 4096 * 32) for s in seeds]; n = min(len(v) for _, v in fine)
+    coarse = [read_curve(f'{tag}_s{s}', 4000000) for s in seeds]; m = min(len(v) for _, v in coarse)
+    xf, yf = fine[0][0][:n], np.mean([v[:n] for _, v in fine], 0); xc, yc = coarse[0][0][:m], np.mean([v[:m] for _, v in coarse], 0)
+    keep = xc > xf[-1]
+    return np.concatenate([xf, xc[keep]]), np.concatenate([yf, yc[keep]])
+
+
 def fig_inv(M, best, fams, rows):
     tab = json.load(open('compose/runs/transfer/std/matrix.json'))['tables']['screened']
-    fig, axs = plt.subplots(1, 3, figsize=(7.1, 1.75), gridspec_kw=dict(width_ratios=[1.0, 1.15, 1.35]))
-    # (a) the same line written natively and as two planes: null-space interface vs end-to-end policy
-    ax = axs[0]; jl, jp = fams.index('pen_line'), fams.index('pen_planes'); w = 0.34
+    fig, axs = plt.subplots(1, 4, figsize=(7.1, 1.75), gridspec_kw=dict(width_ratios=[1.25, 0.72, 1.25, 1.25]))
+    # (a) success during training of the generalist under the four action interfaces
+    ax = axs[0]
+    for tag, lab, c, ls in (('tr_std_gen3', 'proposed', C['blue'], '-'), ('atacom_std_gen3', 'ATACOM mapping', C['purple'], (0, (3, 2))),
+                            ('e2e_std_gen3_tol20', 'end-to-end, 20 mm', C['orange'], '-'), ('e2e_std_gen3_tol3', 'end-to-end, 3 mm', C['red'], '-')):
+        x, y = learning_curve(tag); ax.plot(x, y, color=c, ls=ls, lw=1.1, label=lab)
+        print('  inv (a) %-20s first %.3f (%.2e steps)  at 1e6 %.3f  at 4e6 %.3f  last %.3f (%.2e steps)' % (tag, y[0], x[0], y[np.searchsorted(x, 1e6)], y[np.searchsorted(x, 4e6)], y[-1], x[-1]))
+    ax.set_xscale('log'); ax.set_xlim(1e5, 4e7); ax.set_ylim(0, 1.0); ax.set_yticks([0, 0.5, 1.0]); ax.set_xlabel('training steps', labelpad=0.5, fontsize=6.5); ax.set_ylabel('success rate', labelpad=1, fontsize=6.5)
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.45, -0.93), ncol=2, columnspacing=0.8, handlelength=1.4); ax.set_title('(a) success during training', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    # (b) the same line written natively and as two planes: proposed interface vs end-to-end policy
+    ax = axs[1]; jl, jp = fams.index('pen_line'), fams.index('pen_planes'); w = 0.34
     vals = [(tab['gen3'][jl][0], tab['gen3'][jp][0]), (tab['e2e:gen3_tol20'][jl][0], tab['e2e:gen3_tol20'][jp][0])]
     for k, (v1, v2) in enumerate(vals):
         ax.bar(k - w / 2, v1, w, color=C['blue'], label='written as a line' if k == 0 else None); ax.bar(k + w / 2, v2, w, color='#9fb7d6', label='written as two planes' if k == 0 else None)
-        ax.text(k - w / 2, v1 + 0.02, '%.2f' % v1, ha='center', fontsize=6); ax.text(k + w / 2, v2 + 0.02, '%.2f' % v2, ha='center', fontsize=6)
-    ax.set_xticks([0, 1]); ax.set_xticklabels(['null-space\ninterface', 'end-to-end\npolicy'], fontsize=6); ax.set_ylim(0, 1.13); ax.set_yticks([0, 0.5, 1.0]); ax.set_ylabel('success rate', labelpad=1)
-    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.74), ncol=1, handlelength=1.0); ax.set_title('(a) one line, two descriptions', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
-    print('  inv (a)', [tuple(round(x, 3) for x in v) for v in vals])
-    ax = axs[1]; unseen = ['pen_sphere', 'pen_cylinder', 'pen_planes', 'brush_plane']; x = np.arange(len(unseen)); w = 0.26
+        if abs(v1 - v2) < 0.05: ax.text(k, max(v1, v2) + 0.02, '%.2f' % v1, ha='center', fontsize=5.6)  # one label when the two bars agree
+        else: ax.text(k - w / 2, v1 + 0.02, '%.2f' % v1, ha='center', fontsize=5.6); ax.text(k + w / 2, v2 + 0.02, '%.2f' % v2, ha='center', fontsize=5.6)
+    ax.set_xticks([0, 1]); ax.set_xticklabels(['proposed', 'end-to-\nend'], fontsize=6); ax.set_ylim(0, 1.13); ax.set_yticks([0, 0.5, 1.0])
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.45, -0.93), ncol=1, handlelength=1.0); ax.set_title('(b) one line, two forms', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    print('  inv (b)', [tuple(round(x, 3) for x in v) for v in vals])
+    ax = axs[2]; unseen = ['pen_sphere', 'pen_cylinder', 'pen_planes', 'brush_plane']; x = np.arange(len(unseen)); w = 0.26
     gi = rows.index('gen3'); ri = rows.index('ref_gpm'); col = [fams.index(f) for f in unseen]
     ax.bar(x - w, [best[j] for j in col], w, color='#b9b9b9', label='best specialist'); ax.bar(x, [M[gi, j] for j in col], w, color=C['blue'], label='generalist')
     ax.bar(x + w, [M[ri, j] for j in col], w, color='#e6c9a1', label='GPM')
-    ax.set_xticks(x); ax.set_xticklabels([NAME[f].replace('–', '–\n') for f in unseen], fontsize=6); ax.set_ylim(0.9, 1.0); ax.set_yticks([0.9, 0.95, 1.0]); ax.set_ylabel('success rate', labelpad=1)
-    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.62), ncol=3, columnspacing=0.8, handlelength=1.0); ax.set_title('(b) families unseen by the generalist', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
-    print('  inv (b) best/gen/gpm', [(round(best[j], 3), round(M[gi, j], 3), round(M[ri, j], 3)) for j in col])
-    ax = axs[2]; groups = ['training\nfamilies', '3–4 channels\ncomposed', 'unseen\nconstraint types']; h3 = read_h3('compose/runs/h3/matrix.txt')
-    data = [('policy, soft-minimum channels', h3['policy, soft-minimum channels'], C['blue']), ('policy, one slot per type', h3['policy, one slot per type'], '#9fb7d6'),
-            ('GPM + margin term', h3['ref_gpm_margin'], '#e6c9a1'), ('GPM', h3['ref_gpm'], '#b9b9b9')]
+    ax.set_xticks(x); ax.set_xticklabels([NAME[f].replace('–', '–\n').replace('two planes', 'two\nplanes') for f in unseen], fontsize=5.6); ax.set_ylim(0.9, 1.0); ax.set_yticks([0.9, 0.95, 1.0])
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.4, -0.93), ncol=2, columnspacing=0.8, handlelength=1.0); ax.set_title('(c) unseen families', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    print('  inv (c) best/gen/gpm', [(round(best[j], 3), round(M[gi, j], 3), round(M[ri, j], 3)) for j in col])
+    ax = axs[3]; groups = ['training\nfamilies', '3–4 channels\ncomposed', 'unseen\ntypes']; h3 = read_h3('compose/runs/h3/matrix.txt')
+    data = [('soft-minimum slot', h3['policy, soft-minimum channels'], C['blue']), ('one slot per type', h3['policy, one slot per type'], '#9fb7d6'),
+            ('GPM + margin', h3['ref_gpm_margin'], '#e6c9a1'), ('GPM', h3['ref_gpm'], '#b9b9b9')]
     x = np.arange(3); w = 0.2
     for i, (lab, v, c) in enumerate(data):
-        ax.bar(x + (i - 1.5) * w, v, w, color=c, label=lab); print('  inv (c)', lab, v)
-    ax.set_xticks(x); ax.set_xticklabels(groups, fontsize=6); ax.set_ylabel('success rate', labelpad=1); ax.set_ylim(0, 1.0)
-    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.5, -0.74), ncol=2, columnspacing=0.8, handlelength=1.0); ax.set_title('(c) inequality constraints handled by the policy', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
-    fig.subplots_adjust(left=0.06, right=0.995, top=0.9, bottom=0.36, wspace=0.33); fig.savefig(f'{OUT}/fig_inv.pdf'); plt.close(fig); print('fig_inv')
+        ax.bar(x + (i - 1.5) * w, v, w, color=c, label=lab); print('  inv (d)', lab, v)
+    ax.set_xticks(x); ax.set_xticklabels(groups, fontsize=5.8); ax.set_ylim(0, 1.0); ax.set_yticks([0, 0.5, 1.0])
+    ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.45, -0.93), ncol=2, columnspacing=0.8, handlelength=1.0); ax.set_title('(d) inequality constraints', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
+    for ax in axs: ax.tick_params(length=2, pad=1.5); ax.tick_params(axis='y', labelsize=6)
+    axs[0].tick_params(axis='x', labelsize=6)
+    fig.subplots_adjust(left=0.05, right=0.995, top=0.9, bottom=0.4, wspace=0.3); fig.savefig(f'{OUT}/fig_inv.pdf'); plt.close(fig); print('fig_inv')
 
 
 if __name__ == '__main__':

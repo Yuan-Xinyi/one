@@ -11,7 +11,8 @@ from PIL import Image
 
 OUT = 'paper_rss/figs'; os.makedirs(OUT, exist_ok=True)
 plt.rcParams.update({'font.family': 'DejaVu Serif', 'font.size': 7.5, 'axes.unicode_minus': False, 'mathtext.fontset': 'cm', 'savefig.dpi': 300, 'savefig.bbox': 'tight',
-                     'axes.linewidth': 0.6, 'xtick.major.width': 0.5, 'ytick.major.width': 0.5})
+                     'axes.linewidth': 0.6, 'xtick.major.width': 0.5, 'ytick.major.width': 0.5,
+                     'pdf.fonttype': 42, 'ps.fonttype': 42})  # RSS accepts only Type-1 or TrueType fonts in the PDF
 C = dict(blue='#2b5d9b', red='#b8433a', green='#3a8a4a', orange='#d9822b', grey='#777777', purple='#7a4fa0')
 NAME = dict(pen_plane='pen–plane', pen_sphere='pen–sphere', pen_cylinder='pen–cylinder', pen_line='pen–line', pen_planes='pen–two planes', brush_plane='brush–plane',
             face_plane='plate–plane', brush_line='brush–line', gen3='generalist', ref_gpm='GPM (no learning)')

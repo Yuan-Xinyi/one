@@ -4,17 +4,28 @@
 import json, os, numpy as np
 ROWS = dict(pen_plane=1, pen_sphere=1, pen_cylinder=1, pen_line=2, pen_planes=2, brush_plane=2, face_plane=3, brush_line=4)
 d = json.load(open('compose/runs/transfer/std/matrix.json')); fams = d['fams']; tab = d['tables']['screened']
-grp = [[0, 1, 2], [3, 4, 5], [6], [7]]
 
 
-def row(key):
-    v = np.array([c[0] for c in tab[key]]); g = [v[i].mean() for i in grp]
-    return g + [v.min()]
+# Table I: one policy on all eight families.  Standard level: mean over the families with one to four rows and the worst family;
+# hard level: the worst family.  Rows whose runs are missing are left out.
+import bd_data, re
+R = {lev: bd_data.load(lev) for lev in ('std', 'hard')}
+have = lambda lev, g: any(re.sub(r'_s\d$', '', n) == g for n in R[lev][0])
 
 
-rows = [('Proposed, brush--line spec.', 'brush_line'), ('Proposed, generalist', 'gen3'), ('ATACOM, brush--line spec.', 'atacom:brush_line'),
-        ('ATACOM, generalist', 'atacom:gen3'), ('End-to-end, generalist', 'e2e:gen3_tol20'), ('GPM (no learning)', 'ref_gpm')]
-V = np.array([row(k) for _, k in rows]); best = V.argmax(0); worst = V.argmin(0)
+def row(g):
+    out = []
+    for lev in ('std', 'hard'):
+        v = bd_data.score(*R[lev], g.replace('LEV', lev))[0]
+        out += [v[i].mean() for i in bd_data.GRP] + [v.min()] if lev == 'std' else [v.min()]
+    return out
+
+
+rows = [('Proposed, brush--line spec.', 'tr_LEV_brush_line'), ('Proposed, generalist', 'tr_LEV_gen3'),
+        ('ATACOM, brush--line spec.', 'atacom_LEV_brush_line'), ('ATACOM, generalist', 'atacom_LEV_gen3'),
+        ('End-to-end, generalist', 'e2e_LEV_gen3_tol20'), ('End-effector, generalist', 'task_LEV_gen3_tol20'), ('GPM (no learning)', 'ref_gpm')]
+rows = [(lab, g) for lab, g in rows if all(have(lev, g.replace('LEV', lev)) for lev in ('std', 'hard'))]
+V = np.array([row(g) for _, g in rows]); best = V.argmax(0); worst = V.argmin(0)
 lines = []
 for i, (lab, _) in enumerate(rows):
     cells = []

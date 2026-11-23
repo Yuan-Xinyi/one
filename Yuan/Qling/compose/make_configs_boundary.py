@@ -8,6 +8,7 @@ Names: <prefix>_<std|hard>_<tag>_s<seed>, listed per group in compose/configs/bd
   e2ep          : end-to-end action, the projector added to the observation
   res           : projected action written as a residual on the projected progress direction
   tr ... face_line / gen4 / gen5 : a five-row specialist and generalists whose training set contains the tightest family
+  long          : the proposed interface at the hard level with four times the training steps (seed 0)
 """
 import yaml
 SPEC = ['pen_plane', 'pen_line', 'brush_plane', 'face_plane', 'brush_line']
@@ -15,9 +16,10 @@ GEN3 = ['pen_plane', 'pen_line', 'face_plane']
 groups = {}
 
 
-def make(prefix, diff, tag, seed, fams, group, **env_kw):
+def make(prefix, diff, tag, seed, fams, group, total=None, **env_kw):
     c = yaml.safe_load(open(f'compose/configs/tr_{diff}_pen_plane_s{seed}.yaml'))
     c['env']['families'] = list(fams); c['env'].update(env_kw)
+    if total: c['ppo']['total_timesteps'] = total
     name = f'{prefix}_{diff}_{tag}_s{seed}'
     yaml.safe_dump(c, open(f'compose/configs/{name}.yaml', 'w'), sort_keys=False); groups.setdefault(group, []).append(name)
 
@@ -39,5 +41,10 @@ for seed in (0, 1, 2):
         make('tr', diff, 'face_line', seed, ['face_line'], g)
         make('tr', diff, 'gen4', seed, GEN3 + ['brush_line'], g)
         make('tr', diff, 'gen5', seed, GEN3 + ['brush_line', 'face_line'], g)
+for tag, fams in (('pen_plane', ['pen_plane']), ('brush_line', ['brush_line']), ('gen4', GEN3 + ['brush_line'])):
+    make('long', 'hard', tag, 0, fams, 'long', total=160000000)
+for seed in (0, 1, 2):          # the ATACOM generalist with the tightest family in its training set (counterpart of tr ... gen4)
+    for diff in ('std', 'hard'):
+        make('atacom', diff, 'gen4', seed, GEN3 + ['brush_line'], 'atacom_gen4', interface='atacom', atacom_newton=True)
 for g, names in groups.items():
     open(f'compose/configs/bd_{g}.txt', 'w').write('\n'.join(names) + '\n'); print(g, len(names))

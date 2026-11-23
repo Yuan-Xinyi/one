@@ -1,0 +1,6 @@
+atacom_std_gen4_s0
+atacom_hard_gen4_s0
+atacom_std_gen4_s1
+atacom_hard_gen4_s1
+atacom_std_gen4_s2
+atacom_hard_gen4_s2

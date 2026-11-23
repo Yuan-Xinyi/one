@@ -8,6 +8,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 from PIL import Image
+import bd_data
 
 OUT = 'paper_rss/figs'; os.makedirs(OUT, exist_ok=True)
 plt.rcParams.update({'font.family': 'DejaVu Serif', 'font.size': 7.5, 'axes.unicode_minus': False, 'mathtext.fontset': 'cm', 'savefig.dpi': 300, 'savefig.bbox': 'tight',
@@ -50,7 +51,7 @@ def fig_transfer():
     M = np.array([[tab[r][j][0] for j in range(len(fams))] for r in rows]); nseed = int(tab['pen_plane'][0][2])
     best = np.nanmax(M[:6], 0); Rel = M / best
     cmap = LinearSegmentedColormap.from_list('rg', ['#c9463d', '#f1c9a5', '#f7f3d0', '#9fd08b', '#5aa85a'])
-    fig = plt.figure(figsize=(7.1, 2.45)); ax = fig.add_axes([0.105, 0.26, 0.52, 0.65])
+    fig = plt.figure(figsize=(7.1, 2.25)); ax = fig.add_axes([0.105, 0.26, 0.52, 0.65])
     ax.imshow(Rel, cmap=cmap, vmin=0.0, vmax=1.0, aspect='auto')
     for i in range(len(rows)):
         for j in range(len(fams)):
@@ -178,23 +179,28 @@ def learning_curve(tag, seeds=(0, 1, 2)):
 
 def fig_inv(M, best, fams, rows):
     tab = json.load(open('compose/runs/transfer/std/matrix.json'))['tables']['screened']
-    fig, axs = plt.subplots(1, 4, figsize=(7.1, 1.75), gridspec_kw=dict(width_ratios=[1.25, 0.72, 1.25, 1.25]))
+    fig, axs = plt.subplots(1, 4, figsize=(7.1, 1.75), gridspec_kw=dict(width_ratios=[1.2, 1.05, 1.1, 1.15]))
     # (a) success during training of the generalist under the four action interfaces
     ax = axs[0]
     for tag, lab, c, ls in (('tr_std_gen3', 'proposed', C['blue'], '-'), ('atacom_std_gen3', 'ATACOM mapping', C['purple'], (0, (3, 2))),
-                            ('e2e_std_gen3_tol20', 'end-to-end, 20 mm', C['orange'], '-'), ('e2e_std_gen3_tol3', 'end-to-end, 3 mm', C['red'], '-')):
+                            ('e2e_std_gen3_tol20', 'end-to-end, 20 mm', C['orange'], '-'), ('e2e_std_gen3_tol3', 'end-to-end, 3 mm', C['red'], '-'),
+                            ('task_std_gen3_tol20', 'end-effector, 20 mm', C['green'], '-')):
         x, y = learning_curve(tag); ax.plot(x, y, color=c, ls=ls, lw=1.1, label=lab)
         print('  inv (a) %-20s first %.3f (%.2e steps)  at 1e6 %.3f  at 4e6 %.3f  last %.3f (%.2e steps)' % (tag, y[0], x[0], y[np.searchsorted(x, 1e6)], y[np.searchsorted(x, 4e6)], y[-1], x[-1]))
     ax.set_xscale('log'); ax.set_xlim(1e5, 4e7); ax.set_ylim(0, 1.0); ax.set_yticks([0, 0.5, 1.0]); ax.set_xlabel('training steps', labelpad=0.5, fontsize=6.5); ax.set_ylabel('success rate', labelpad=1, fontsize=6.5)
     ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.45, -0.93), ncol=2, columnspacing=0.8, handlelength=1.4); ax.set_title('(a) success during training', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
     # (b) the same line written natively and as two planes: proposed interface vs end-to-end policy
+    # and the two ablations (projected action with the raw rows observed, end-to-end action with the projector observed)
     ax = axs[1]; jl, jp = fams.index('pen_line'), fams.index('pen_planes'); w = 0.34
-    vals = [(tab['gen3'][jl][0], tab['gen3'][jp][0]), (tab['e2e:gen3_tol20'][jl][0], tab['e2e:gen3_tol20'][jp][0])]
+    runs, solv = bd_data.load('std'); sc = lambda g: bd_data.score(runs, solv, g)[0]
+    vals = [(tab['gen3'][jl][0], tab['gen3'][jp][0])] + [(sc(g)[jl], sc(g)[jp]) for g in ('rowobs_std_gen3', 'e2e_std_gen3_tol20', 'e2ep_std_gen3_tol20')]
     for k, (v1, v2) in enumerate(vals):
         ax.bar(k - w / 2, v1, w, color=C['blue'], label='written as a line' if k == 0 else None); ax.bar(k + w / 2, v2, w, color='#9fb7d6', label='written as two planes' if k == 0 else None)
         if abs(v1 - v2) < 0.05: ax.text(k, max(v1, v2) + 0.02, '%.2f' % v1, ha='center', fontsize=5.6)  # one label when the two bars agree
         else: ax.text(k - w / 2, v1 + 0.02, '%.2f' % v1, ha='center', fontsize=5.6); ax.text(k + w / 2, v2 + 0.02, '%.2f' % v2, ha='center', fontsize=5.6)
-    ax.set_xticks([0, 1]); ax.set_xticklabels(['proposed', 'end-to-\nend'], fontsize=6); ax.set_ylim(0, 1.13); ax.set_yticks([0, 0.5, 1.0])
+    ax.set_xticks([0, 1, 2, 3]); ax.set_xticklabels(['$P$', 'rows', 'rows', '$P$'], fontsize=6); ax.set_ylim(0, 1.13); ax.set_yticks([0, 0.5, 1.0])
+    for xc, lab in ((0.5, 'projected\naction'), (2.5, 'end-to-end\naction')): ax.text(xc, -0.2, lab, ha='center', va='top', fontsize=6, linespacing=0.95, transform=ax.get_xaxis_transform())
+    ax.plot([1.5, 1.5], [0, 1.1], color='#bbbbbb', lw=0.5, ls=':')
     ax.legend(fontsize=5.8, frameon=False, loc='lower center', bbox_to_anchor=(0.45, -0.93), ncol=1, handlelength=1.0); ax.set_title('(b) one line, two forms', fontsize=7, pad=3); ax.spines[['top', 'right']].set_visible(False)
     print('  inv (b)', [tuple(round(x, 3) for x in v) for v in vals])
     ax = axs[2]; unseen = ['pen_sphere', 'pen_cylinder', 'pen_planes', 'brush_plane']; x = np.arange(len(unseen)); w = 0.26
@@ -218,4 +224,4 @@ def fig_inv(M, best, fams, rows):
 
 
 if __name__ == '__main__':
-    fig_grammar(); M, best, fams, rows, nseed = fig_transfer(); fig_case(); fig_inv(M, best, fams, rows)
+    fig_grammar(); M, best, fams, rows, nseed = fig_transfer(); fig_inv(M, best, fams, rows)

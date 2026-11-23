@@ -48,8 +48,9 @@ from .collision import ArmCollision  # noqa: E402
 FAMILIES = ('pen_plane', 'pen_line', 'pen_line_cone', 'pen_sphere', 'pen_cylinder',
             'brush_plane', 'brush_line', 'face_plane')
 COMPOSED = ('pen_plane_cone', 'brush_plane_cone', 'brush_line_cone', 'pen_sphere_cone', 'pen_cylinder_cone')   # unseen compositions
-CORES = ('pen_plane', 'pen_line', 'pen_planes', 'pen_sphere', 'pen_cylinder', 'brush_plane', 'brush_line', 'face_plane')
+CORES = ('pen_plane', 'pen_line', 'pen_planes', 'pen_sphere', 'pen_cylinder', 'brush_plane', 'brush_line', 'face_plane', 'face_line')
 # pen_planes: the pen tip on TWO planes through it (two plane rows on the same point) -- the line built explicitly as a composition
+# face_line: two points of the plate on a line and the third on a plane through that line (5 rows; the plate slides along the line with a fixed orientation)
 TAGS = ('cone', 'obs', 'dyn', 'wall', 'band', 'roll', 'ball')
 MAXP = 3            # tool points per task
 MAXR = 2            # legacy region slots (cone, collision)
@@ -99,6 +100,9 @@ class ComposeConfig:
     obs_rows: bool = False          # raw constraint rows instead of (or in addition to) the projector
     interface: str = 'proj'         # 'proj': the environment projects the action onto the null space and holds the constraint; 'e2e': the action is the joint velocity itself (no projection, no hold, no Newton correction) -- the policy has to keep the constraint, leaving it by drift_tol ends the episode
     obs_rows_all: bool = False      # all stacked constraint rows (3*MAXP x 7) and the residual vector (for the e2e interface)
+    # interface 'task': the action is a 6-D twist of the tool frame, realised by the minimum-norm joint velocity (no projection, no hold, no Newton correction)
+    obs_task_rows: bool = False     # the stacked constraint rows and the progress gradient written for the tool twist (3*MAXP x 6, 6)
+    act_residual: float = 0.0       # c > 0 (interface 'proj'): the direction is the unit projected progress gradient + c * action instead of the action itself
     # interface 'atacom': the action mapping of ATACOM (Liu et al., CoRL 2021 / T-RO 2025) re-implemented for this batched kinematic
     # environment: equality rows and inequality constraints (joint limits, active channels) with slack variables form one
     # constraint map c = [k + mu; l]; the policy's action is a coordinate vector in an orthonormal basis of the tangent space
@@ -206,7 +210,7 @@ class ComposeEnv:
         self.L0 = torch.full((B,), cfg.L0, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
         self.n_slots = dict(legacy=MAXR, typed=len(TYPED_ORDER), softmin=1, topk=cfg.ineq_k)[cfg.ineq_obs]
-        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + ((3 * MAXP) * 7 + 3 * MAXP if cfg.obs_rows_all else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
+        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + ((3 * MAXP) * 7 + 3 * MAXP if cfg.obs_rows_all else 0) + ((3 * MAXP) * 6 + 6 if cfg.obs_task_rows else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
                         + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0)
                         + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0) + (cfg.obs_geo_preview * NCH if cfg.obs_geo_preview > 0 else 0))
         self.q_prev = self.q.clone(); self.phi_prev = self.phi.clone(); self.rho_prev = torch.ones(B, device=dev); self.rate_prev = torch.ones(B, device=dev)
@@ -458,7 +462,7 @@ class ComposeEnv:
             if name.startswith('brush'):
                 p_act[idx, 0] = True; p_act[idx, 1] = True
                 r_tool[idx, 0] = torch.tensor([-h, 0, 0], device=dev); r_tool[idx, 1] = torch.tensor([h, 0, 0], device=dev)
-            if name == 'face_plane':
+            if name in ('face_plane', 'face_line'):
                 p_act[idx, :3] = True
                 r_tool[idx, 0] = torch.tensor([-h, 0, 0], device=dev); r_tool[idx, 1] = torch.tensor([h, 0, 0], device=dev)
                 r_tool[idx, 2] = torch.tensor([0, h, 0], device=dev)
@@ -496,6 +500,13 @@ class ComposeEnv:
                 s_dir[idx] = ddir.unsqueeze(1).expand(-1, MAXP, -1)
                 sgn = torch.where(torch.rand((k,), generator=g).to(dev) < 0.5, -1.0, 1.0).to(dev)
                 prog_dir[idx] = ddir * sgn.unsqueeze(1)
+            if name == 'face_line':
+                e = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([1.0, 0, 0], device=dev)))
+                f = self._unit(torch.einsum('bij,j->bi', Ri, torch.tensor([0, 1.0, 0], device=dev)))
+                eq_type[idx, 0] = 2; eq_type[idx, 1] = 2; eq_type[idx, 2] = 1
+                s_dir[idx, 0] = e; s_dir[idx, 1] = e; s_dir[idx, 2] = self._unit(torch.cross(e, f, dim=-1))
+                sgn = torch.where(torch.rand((k,), generator=g).to(dev) < 0.5, -1.0, 1.0).to(dev)
+                prog_dir[idx] = e * sgn.unsqueeze(1)
             for tname, slot, tdir_tool in (('cone', CH_CONE, (0, 0, -1.0)), ('roll', CH_ROLL, (1.0, 0, 0))):
                 if tname not in tags:
                     continue
@@ -630,7 +641,7 @@ class ComposeEnv:
         A, res = self._eq_rows(x, Jx)
         P, Ap = self._projector(A)
         gphi, x0 = self._grad_phi(p, R, J)
-        pg = gphi if cfg.interface == 'e2e' else (P @ gphi.unsqueeze(-1)).squeeze(-1)
+        pg = gphi if cfg.interface in ('e2e', 'task') else (P @ gphi.unsqueeze(-1)).squeeze(-1)
         rate = pg.norm(dim=1, keepdim=True)
         pg_dir = pg / rate.clamp_min(1e-6)
         mc, gc, dc, ac = self._channels(p, R, J)
@@ -649,6 +660,13 @@ class ComposeEnv:
             parts.append(A[:, :3].reshape(A.shape[0], -1))
         if cfg.obs_rows_all:
             parts += [A.reshape(A.shape[0], -1), (res / cfg.drift_tol).clamp(-3, 3)]
+        if cfg.obs_task_rows or cfg.interface == 'task':
+            JJt = J @ J.transpose(1, 2)
+            Jp = J.transpose(1, 2) @ torch.linalg.solve(JJt + 1e-6 * torch.eye(6, device=self.device), torch.eye(6, device=self.device).expand_as(JJt))
+            self._Jp = Jp
+        if cfg.obs_task_rows:      # A = T J and grad Phi = t J for the tool twist, so T = A J^+ and t = grad Phi J^+
+            tphi = (gphi.unsqueeze(1) @ Jp).squeeze(1)
+            parts += [(A @ Jp).reshape(A.shape[0], -1), tphi / tphi.norm(dim=1, keepdim=True).clamp_min(1e-6)]
         parts += [pg_dir, rate, m_obs, (pgm * ract.unsqueeze(-1)).reshape(A.shape[0], -1),
                   (res.norm(dim=1) / cfg.drift_tol).unsqueeze(1),
                   ((self.phi - self.phi0) / cfg.L0).unsqueeze(1)]
@@ -674,7 +692,7 @@ class ComposeEnv:
             tdir0 = (Jx[:, 0] @ pg_dir.unsqueeze(-1)).squeeze(-1)
             parts.append(self._geo_preview(x0, tdir0 / tdir0.norm(dim=-1, keepdim=True).clamp_min(1e-6)))
         self.rate_prev = rate.squeeze(1).detach().clone()
-        self._cache = (P, Ap, A, res, x0, mc, gc, dc)
+        self._cache = (P, Ap, A, res, x0, mc, gc, dc); self._pg_dir = pg_dir
         return torch.cat(parts, 1)
 
     def _atacom_velocity(self, u, A, res, mc, gc):
@@ -794,12 +812,17 @@ class ComposeEnv:
         u = a[:, :7]
         xi = u / u.norm(dim=1, keepdim=True).clamp_min(1e-6)
         rho = 0.5 * (a[:, 7] + 1)
-        e2e = cfg.interface == 'e2e'; atacom = cfg.interface == 'atacom'
+        e2e = cfg.interface in ('e2e', 'task'); atacom = cfg.interface == 'atacom'
         if atacom:
             v = self._atacom_velocity(u, A, res, mc, gc)
             e2e = not cfg.atacom_newton          # no projection, no hold; Newton correction only if asked for
         else:
-            v = xi if e2e else (P @ xi.unsqueeze(-1)).squeeze(-1)
+            if cfg.interface == 'task':
+                v = (self._Jp @ a[:, :6].unsqueeze(-1)).squeeze(-1)
+            elif e2e:
+                v = xi
+            else:
+                v = (P @ (xi if cfg.act_residual <= 0 else self._pg_dir + cfg.act_residual * u).unsqueeze(-1)).squeeze(-1)
             v = v / v.norm(dim=1, keepdim=True).clamp_min(1e-6) * (rho * cfg.qd_max).unsqueeze(1)
         # hold the constraint: cancel the residual through the rows' pseudo-inverse
         if not e2e and not atacom:

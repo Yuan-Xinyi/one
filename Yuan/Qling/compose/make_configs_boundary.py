@@ -43,6 +43,8 @@ for seed in (0, 1, 2):
         make('tr', diff, 'gen5', seed, GEN3 + ['brush_line', 'face_line'], g)
 for tag, fams in (('pen_plane', ['pen_plane']), ('brush_line', ['brush_line']), ('gen4', GEN3 + ['brush_line'])):
     make('long', 'hard', tag, 0, fams, 'long', total=160000000)
+    for seed in (() if tag == 'gen4' else (1, 2)):          # two further seeds of the two specialists
+        make('long', 'hard', tag, seed, fams, 'long_s12', total=160000000)
 for seed in (0, 1, 2):          # the ATACOM generalist with the tightest family in its training set (counterpart of tr ... gen4)
     for diff in ('std', 'hard'):
         make('atacom', diff, 'gen4', seed, GEN3 + ['brush_line'], 'atacom_gen4', interface='atacom', atacom_newton=True)

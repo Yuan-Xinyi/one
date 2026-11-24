@@ -1,5 +1,5 @@
 """Text of the saddle-seam and brush-line schematics as separate pieces in the standard LaTeX look (Computer Modern, black):
-one tight PDF per piece, named after what it shows, to be placed and scaled by hand on the clean figures.
+one tight PNG per piece (1200 dpi, transparent background), named after what it shows, to be placed and scaled by hand on the clean figures.
     python paper_rss/fig_seam_text.py <dir>
 """
 import os, subprocess, sys, tempfile
@@ -11,7 +11,7 @@ RES = {1: ('R_m', 'R_m'), 2: ('R_b', 'R_b'), 3: (r'R_m-\delta', 'R_m - delta'), 
 SUB = {1: 'torch tip on the main pipe', 2: 'torch tip on the branch pipe', 3: r'second torch point at the height $\delta$ above the main pipe',
        4: r'second torch point at the distance $\delta$ from the branch pipe'}
 plain = lambda t: t.replace(r'$\delta$', 'delta')
-items = []                                                  # (file name without .pdf, LaTeX)
+items = []                                                  # (file name without .png, LaTeX)
 for k in (1, 2, 3, 4):
     pt, ax, R, Rn = SETS[k]; res, resn = RES[k]
     items += [(f'row {k}', f'row {k}'),
@@ -50,5 +50,5 @@ for i, (name, body) in enumerate(items):
     r = subprocess.run(['pdflatex', '-interaction=nonstopmode', '-halt-on-error', f't{i}.tex'], cwd=build, capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout[-1500:]); raise SystemExit(f'LaTeX failed on {name}')
-    os.replace(f'{build}/t{i}.pdf', f'{OUT}/{name}.pdf')
+    subprocess.run(['pdftocairo', '-png', '-transp', '-r', '1200', '-singlefile', f'{build}/t{i}.pdf', f'{OUT}/{name}'], check=True)
 print(f'{len(items)} pieces -> {OUT}')

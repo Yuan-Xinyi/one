@@ -49,9 +49,9 @@ def fig_motivation():
     """Stills of compose/render_seam.py (episode compose/runs/demo_seam.npz: brush-line specialist, no retraining, one full turn)."""
     F = 'reports/fig_seam/'
     fig = plt.figure(figsize=(3.45, 2.42))
-    ax = fig.add_axes([0.0, 0.17, 0.645, 0.70]); ax.imshow(crop(F + 'main.png', (170, 195, 1560, 1200))); ax.axis('off')
+    ax = fig.add_axes([0.0, 0.17, 0.645, 0.70]); ax.imshow(crop(F + 'main.png', (40, 200, 1560, 1130))); ax.axis('off')
     ax.set_title('(a) one constraint: weld a branch\npipe onto a main pipe', fontsize=7.5, pad=2, linespacing=1.1)
-    for xy, xt, lab in (((0.55, 0.66), (0.70, 0.93), 'torch'), ((0.56, 0.47), (0.38, 0.24), 'branch pipe'), ((0.84, 0.44), (0.87, 0.80), 'main pipe')):
+    for xy, xt, lab in (((0.575, 0.60), (0.70, 0.90), 'torch'), ((0.60, 0.46), (0.47, 0.04), 'branch pipe'), ((0.86, 0.52), (0.93, 0.80), 'main pipe')):
         ax.annotate(lab, xy=xy, xytext=xt, xycoords='axes fraction', fontsize=6.5, ha='center', va='center', bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.85),
                     arrowprops=dict(arrowstyle='-', color='#222222', lw=0.5, shrinkA=1, shrinkB=0))
     for y0, f, box, lab in ((0.575, 'tip.png', (350, 130, 1350, 830), 'torch tip on 2 cylinders\n(the seam): 2 rows'),

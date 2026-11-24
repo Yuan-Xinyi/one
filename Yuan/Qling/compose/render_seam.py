@@ -1,7 +1,7 @@
 """Stills and video of the saddle-seam episode (compose.demo_seam) for the motivation figure: a torch on the xArm7 follows
 the seam of a branch pipe on a main pipe for one full turn.
 
-    python compose/render_seam.py compose/runs/demo_seam.npz out.png <view> [frame fraction] [camera direction x,y,z] [camera distance]
+    python compose/render_seam.py compose/runs/demo_seam.npz out.png <view> [frame fraction] [camera direction x,y,z] [camera distance] [ghost fractions a,b,..] [ghost alpha]
 views: main (arm, pipes, seam, welded part), tip / back (close-ups of the two groups of basic constraints),
        video (out is an mp4: the whole episode from the camera of `main`, real time x 0.5)
 """
@@ -32,6 +32,8 @@ def main():
     frac = float(sys.argv[4]) if len(sys.argv) > 4 else 0.6
     cdir = np.array([float(v) for v in sys.argv[5].split(',')]) if len(sys.argv) > 5 else np.array([0.8, -0.8, 0.7])
     dist = float(sys.argv[6]) if len(sys.argv) > 6 else 1.25
+    ghosts = [float(v) for v in sys.argv[7].split(',')] if len(sys.argv) > 7 and sys.argv[7] else []
+    galpha = float(sys.argv[8]) if len(sys.argv) > 8 else 0.28
     d = np.load(npz, allow_pickle=True)
     qs = torch.tensor(d['q'], dtype=torch.float32); T = qs.shape[0]; t = int(round(frac * (T - 1)))
     s_pt, s_dir, s_rad, tcp = d['s_pt'], d['s_dir'], d['s_rad'], float(d['tcp_offset'])
@@ -51,7 +53,6 @@ def main():
     base = ovw.World(cam_pos=tuple(cam), cam_lookat_pos=tuple(look), win_size=(1280, 960) if video else (1600, 1200))
     builtins.base = base; scene = base.scene
     if view == 'main':
-        ossop.box(pos=(0.0, 0.0, -PED - 0.02), half_extents=(2.5, 2.5, 0.02), rgb=(0.90, 0.89, 0.86)).attach_to(scene)
         ossop.box(pos=(0.0, 0.0, -PED / 2), half_extents=(0.16, 0.16, PED / 2), rgb=(0.35, 0.36, 0.34)).attach_to(scene)
         for sg in (-1.0, 1.0):      # two stands under the main pipe
             foot = c0 + sg * 0.26 * a_m; top_z = foot[2] - rm * 0.92; hz = 0.5 * (top_z + PED)
@@ -100,10 +101,13 @@ def main():
     if view == 'main':
         for j in range(1, t + 1):
             bead(j)
-        for f in (0.52, 0.76):      # the torch at later instants of the episode
+        for f in ghosts:            # the whole arm with the torch at other instants of the episode, transparent
             j = int(round(f * (T - 1)))
-            g = ossop.cylinder(spos=tuple(flange[j]), epos=tuple(tip[j] - 0.035 * zt[j]), radius=0.011, segments=24, rgb=DARK, alpha=0.35); g.attach_to(scene)
-            g = ossop.cylinder(spos=tuple(tip[j] - 0.035 * zt[j]), epos=tuple(tip[j]), radius=0.0045, segments=16, rgb=(0.72, 0.45, 0.20), alpha=0.5); g.attach_to(scene)
+            for i, fname in enumerate(LINKS):
+                g = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname), rgb=(0.74, 0.74, 0.76), alpha=galpha); g.attach_to(scene)
+                g.set_rotmat_pos(rotmat=tfs[j, i, :3, :3], pos=tfs[j, i, :3, 3])
+            ossop.cylinder(spos=tuple(flange[j]), epos=tuple(tip[j] - 0.035 * zt[j]), radius=0.011, segments=24, rgb=DARK, alpha=galpha + 0.1).attach_to(scene)
+            ossop.cylinder(spos=tuple(tip[j] - 0.035 * zt[j]), epos=tuple(tip[j]), radius=0.0045, segments=16, rgb=(0.72, 0.45, 0.20), alpha=galpha + 0.1).attach_to(scene)
     pose(t)
     if view == 'tip':
         ossop.sphere(pos=tuple(tip[t] + 0.012 * unit(cam - tip[t])), radius=0.011, segments=24, rgb=RED).attach_to(scene)

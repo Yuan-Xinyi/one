@@ -46,16 +46,17 @@ def fig_grammar():
 
 # ---------------------------------------------------------------- Fig. 1: one composed constraint and its basic constraints
 def fig_motivation():
-    """Stills of compose/render_seam.py (episode compose/runs/demo_seam.npz: brush-line specialist, no retraining, one full turn)."""
+    """Stills of compose/render_seam.py (episode compose/runs/demo_seam.npz: brush-line specialist, no retraining, one full turn), all from the
+    camera and at the frame of the schematic figures (paper_rss/fig_seam_schematic.py)."""
     F = 'reports/fig_seam/'
     fig = plt.figure(figsize=(3.45, 2.42))
-    ax = fig.add_axes([0.0, 0.17, 0.645, 0.70]); ax.imshow(crop(F + 'main.png', (40, 200, 1560, 1130))); ax.axis('off')
+    ax = fig.add_axes([0.0, 0.17, 0.645, 0.70]); ax.imshow(crop(F + 'main.png', (40, 190, 1560, 1130))); ax.axis('off')
     ax.set_title('(a) one constraint: weld a branch\npipe onto a main pipe', fontsize=7.5, pad=2, linespacing=1.1)
-    for xy, xt, lab in (((0.575, 0.60), (0.70, 0.90), 'torch'), ((0.60, 0.46), (0.47, 0.04), 'branch pipe'), ((0.86, 0.52), (0.93, 0.80), 'main pipe')):
-        ax.annotate(lab, xy=xy, xytext=xt, xycoords='axes fraction', fontsize=6.5, ha='center', va='center', bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.85),
+    for xy, xt, lab in (((968, 614), (1110, 830), 'torch'), ((867, 501), (900, 70), 'branch pipe'), ((1208, 506), (1330, 190), 'main pipe')):   # pixels of the crop
+        ax.annotate(lab, xy=xy, xytext=xt, xycoords='data', fontsize=6.5, ha='center', va='center', bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.85),
                     arrowprops=dict(arrowstyle='-', color='#222222', lw=0.5, shrinkA=1, shrinkB=0))
-    for y0, f, box, lab in ((0.575, 'tip.png', (350, 130, 1350, 830), 'torch tip on 2 cylinders\n(the seam): 2 rows'),
-                            (0.165, 'back.png', (240, 60, 1340, 830), '2nd torch point on 2 enlarged\ncylinders (torch angle): 2 rows')):
+    for y0, f, box, lab in ((0.575, 'tip.png', (500, 360, 1180, 836), 'torch tip on 2 cylinders\n(the seam): 2 rows'),
+                            (0.165, 'back.png', (480, 300, 1220, 818), '2nd torch point on 2 enlarged\ncylinders (torch angle): 2 rows')):
         a2 = fig.add_axes([0.66, y0 + 0.09, 0.335, 0.25]); a2.imshow(crop(F + f, box)); a2.axis('off')
         a2.text(0.5, -0.04, lab, transform=a2.transAxes, ha='center', va='top', fontsize=6.0, color='#222222', linespacing=1.15)
     fig.text(0.828, 0.955, '(b) its basic constraints', ha='center', va='center', fontsize=7.5)

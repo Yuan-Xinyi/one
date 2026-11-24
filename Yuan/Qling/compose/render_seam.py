@@ -3,9 +3,10 @@ the seam of a branch pipe on a main pipe for one full turn.
 
     python compose/render_seam.py compose/runs/demo_seam.npz out.png <view> [frame fraction] [camera direction x,y,z] [camera distance] [ghost fractions a,b,..] [ghost alpha]
 views: main (arm, pipes, seam, welded part), tip / back (close-ups of the two groups of basic constraints),
-       video (out is an mp4: the whole episode from the camera of `main`, real time x 0.5)
+       video (out is an mp4: the whole episode from the camera of `main`, real time x 0.5),
+       pose (out is a json with the joint frame, the camera direction and the torch points of every frame)
 """
-import builtins, os, subprocess, sys, tempfile
+import builtins, json, os, subprocess, sys, tempfile
 sys.path.insert(0, '/home/lqin/one')
 import numpy as np                                    # noqa: E402
 import pyglet                                         # noqa: E402
@@ -29,7 +30,7 @@ def unit(v):
 
 def main():
     npz, out, view = sys.argv[1], sys.argv[2], sys.argv[3]
-    frac = float(sys.argv[4]) if len(sys.argv) > 4 else 0.6
+    fracs = [float(v) for v in sys.argv[4].split(',')] if len(sys.argv) > 4 else [0.6]; frac = fracs[0]
     cdir = np.array([float(v) for v in sys.argv[5].split(',')]) if len(sys.argv) > 5 else np.array([0.8, -0.8, 0.7])
     dist = float(sys.argv[6]) if len(sys.argv) > 6 else 1.25
     ghosts = [float(v) for v in sys.argv[7].split(',')] if len(sys.argv) > 7 and sys.argv[7] else []
@@ -43,13 +44,19 @@ def main():
     flange = tfs[:, 7, :3, 3]; zt = tfs[:, 7, :3, 2]; tip = flange + tcp * zt; back = tip - lb * zt
     c0, a_m, a_b = s_pt[0], unit(s_dir[0]), unit(s_dir[1])                 # the branch pipe leaves the main pipe along +a_b (the side of the torch)
     a_y = np.cross(a_b, a_m)
+    if view == 'pose':              # joint frame, camera direction and torch points of the given frames, for the schematic figures (no rendering)
+        fr = list(range(T)); fracs = [j / (T - 1) for j in fr]        # every frame of the episode
+        json.dump(dict(c0=c0.tolist(), a_m=a_m.tolist(), a_b=a_b.tolist(), cam_dir=cdir.tolist(), up=[0.0, 0.0, 1.0], fracs=fracs,
+                       tip=[tip[j].tolist() for j in fr], back=[back[j].tolist() for j in fr], r_main=rm, r_branch=rb, main_half=half, branch_len=blen, l_back=lb),
+                  open(out, 'w'), indent=1)
+        print('wrote', out); return
     psi = np.linspace(0, 2 * np.pi, 361)
     seam = c0 + rb * np.cos(psi)[:, None] * a_m + rb * np.sin(psi)[:, None] * a_y + np.sqrt(rm ** 2 - (rb * np.sin(psi)) ** 2)[:, None] * a_b
     video = view == 'video'; view = 'main' if video else view
     if view == 'main':
         look = c0 + np.array([-0.30, 0.0, 0.10]); cam = look + dist * cdir
     else:
-        look = tip[t] + 0.03 * a_b; cam = look + (0.42 if view == 'tip' else 0.55) * unit(cdir)
+        look = tip[t] + 0.03 * a_b; cam = look + 1.05 * unit(cdir)          # the distance of the main view: the same perspective, cropped afterwards
     base = ovw.World(cam_pos=tuple(cam), cam_lookat_pos=tuple(look), win_size=(1280, 960) if video else (1600, 1200))
     builtins.base = base; scene = base.scene
     if view == 'main':

@@ -1,12 +1,13 @@
 """Schematic figures of the saddle-seam constraint (reports/fig_seam/schematic/*.png, *.pdf): the composed constraint and its
-four basic constraints, one figure each.  The geometry is the one of compose/demo_seam.py (pipe radii, offset of the second
-torch point, torch poses solved from the four constraints); the pipes are ray-cast with exact occlusion and the annotations
-are drawn on top.  Plain numpy + matplotlib; run from Yuan/Qling:
+four basic constraints, one figure each.  The workpiece is seen from the camera of the rendered figure (Fig. 1(a) of the paper)
+and the torch is the one of the recorded episode at the frame FRAME, both read from reports/fig_seam/view7_pose.json
+(written by compose/render_seam.py ... pose).  The pipes are ray-cast with exact occlusion (orthographic) and the
+annotations are drawn on top.  Plain numpy + matplotlib; run from Yuan/Qling:
     python paper_rss/fig_seam_schematic.py                      # annotated figures
     python paper_rss/fig_seam_schematic.py clean <dir>          # geometry only: no text, no arrows, transparent background
     python paper_rss/fig_seam_schematic.py guides <dir>         # as clean, with the pipe axis and the radial segment of the row
 """
-import math, os, sys, numpy as np, matplotlib
+import json, math, os, sys, numpy as np, matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from scipy.spatial import ConvexHull
@@ -15,17 +16,37 @@ MODE = sys.argv[1] if len(sys.argv) > 1 else 'full'                     # full |
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'reports/fig_seam/schematic'; os.makedirs(OUT, exist_ok=True)
 LW = 2.0                                                                # scale of all line widths
 plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'stix', 'font.size': 15, 'savefig.dpi': 300, 'pdf.fonttype': 42})
-RM, RB, LB = 0.110, 0.057, 0.10                       # main pipe, branch pipe, distance of the second torch point from the tip [m]
-DELTA = LB * math.cos(math.radians(20)) / math.sqrt(2)
-HALF, STUB = 0.25, 0.15                               # drawn main pipe (half length), branch pipe beyond the main surface
-EX, EY, EZ = np.eye(3)                                # main axis X, branch axis Z, both through the origin
 C = dict(r1='#c8374f', r2='#e0a021', r3='#157f8c', r4='#6a62b4', seam='#e8641b', pipe='#cdd6da', cap='#5b6260', ink='#1c1c1c', green='#2e9a57')
-
 unit = lambda x: np.asarray(x, float) / np.linalg.norm(x)
-# view from the side of the joint (main pipe across, branch pipe downwards), so that a torch in a corner of the joint is seen in profile
-V = unit([-0.18, 0.88, 0.40]); RIGHT = unit(np.cross(-EZ, V)); UP = np.cross(V, RIGHT)     # view direction (towards the viewer), screen axes
-WIN = (-0.31, 0.31, -0.335, 0.205); PPM = 4000                                             # screen window [m], pixels per metre before 2x downsampling
+EX, EY, EZ = np.eye(3)                                # frame of the joint: main axis X, branch axis Z, both through the origin
+
+POSE = json.load(open('reports/fig_seam/view7_pose.json'))
+RM, RB, LB = POSE['r_main'], POSE['r_branch'], POSE['l_back']           # main pipe, branch pipe, distance of the second torch point from the tip [m]
+DELTA = LB * math.cos(math.radians(20)) / math.sqrt(2)                  # offset of the two enlarged cylinders (compose/demo_seam.py)
+HALF, STUB = POSE['main_half'], POSE['branch_len']                      # drawn main pipe (half length), branch pipe beyond the main surface
+_am, _ab, _c0 = (np.array(POSE[k]) for k in ('a_m', 'a_b', 'c0')); Q = np.stack([_am, np.cross(_ab, _am), _ab], 1)     # joint frame -> world
+V = unit(Q.T @ np.array(POSE['cam_dir'])); RIGHT = unit(np.cross(Q.T @ np.array(POSE['up']), V)); UP = np.cross(V, RIGHT)   # towards the viewer, screen axes
+TIP = (np.array(POSE['tip']) - _c0) @ Q; BACK = (np.array(POSE['back']) - _c0) @ Q                                    # torch points of every frame, joint frame
+FRAME, GHOST = 102, (54,)             # frame shown in all figures (tip on the side of the viewer, torch in profile); further frame of the total figure
+P1, P2 = TIP[FRAME], BACK[FRAME]
+PPM = 4000                            # pixels per metre before the 2x downsampling
 proj = lambda P: np.stack([np.asarray(P) @ RIGHT, np.asarray(P) @ UP], -1)
+
+
+def ring(c, a, R, s):
+    th = np.linspace(0, 2 * np.pi, 181); e1 = unit(np.cross(a, [0.3, 0.5, 0.8])); e2 = np.cross(a, e1)
+    return c + s * a + R * (np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2)
+
+
+def window():
+    """Screen window that holds the pipes, the enlarged cylinders and the torches of all figures (one window: the figures overlay)."""
+    pts = [ring(0, EX, RM + DELTA, s) for s in (-HALF, HALF)] + [ring(0, EZ, RB + DELTA, RM + STUB)]
+    pts += [np.array([TIP[j], TIP[j] + 0.21 * unit(BACK[j] - TIP[j])]) for j in (FRAME,) + GHOST]
+    s = proj(np.concatenate(pts)); m = 0.02
+    return (s[:, 0].min() - m, s[:, 0].max() + m, s[:, 1].min() - m, s[:, 1].max() + m)
+
+
+WIN = window()
 
 
 def seam(psi, rm=RM, rb=RB):
@@ -33,18 +54,9 @@ def seam(psi, rm=RM, rb=RB):
     return np.stack([rb * np.cos(psi), rb * np.sin(psi), np.sqrt(rm ** 2 - (rb * np.sin(psi)) ** 2)], -1)
 
 
-def torch(psi, side=1.0):
-    """Tip p1 on the seam at psi and second point p2 on the curve of the two enlarged cylinders at the distance LB (bisection)."""
-    p1 = seam(psi); lo, hi = 0.0, 1.2
-    for _ in range(50):
-        mid = 0.5 * (lo + hi)
-        lo, hi = (lo, mid) if np.linalg.norm(seam(psi + side * mid, RM + DELTA, RB + DELTA) - p1) > LB else (mid, hi)
-    return p1, seam(psi + side * 0.5 * (lo + hi), RM + DELTA, RB + DELTA)
-
-
 def cast(cyls, caps=True):
     """Orthographic ray casting of solid cylinders (c, a, R, s0, s1): depth along V (larger = nearer), object index, 0 side / 1 cap."""
-    nx, ny = int((WIN[1] - WIN[0]) * PPM), int((WIN[3] - WIN[2]) * PPM)
+    nx, ny = 2 * (int((WIN[1] - WIN[0]) * PPM) // 2), 2 * (int((WIN[3] - WIN[2]) * PPM) // 2)
     sx = WIN[0] + (np.arange(nx) + 0.5) / PPM; sy = WIN[3] - (np.arange(ny) + 0.5) / PPM
     O = sx[None, :, None] * RIGHT + sy[:, None, None] * UP
     tau = np.full((ny, nx), -np.inf); idx = np.full((ny, nx), -1); kind = np.zeros((ny, nx), int)
@@ -88,13 +100,13 @@ def render(highlight=None, shell=None):
             for ax in (0, 1):
                 grow |= np.roll(obj, sh, ax) | np.roll(obj, -sh, ax)
         hl = edge & grow
-    thick = edge.copy(); thl = hl.copy()
-    for sh in range(1, int(round(2.5 * LW)) + 1):
+    thick = edge.copy(); thl = hl.copy(); n_e = int(round(2.5 * LW))
+    for sh in range(1, n_e + 1):
         for ax in (0, 1):
             thick |= np.roll(edge, sh, ax) | np.roll(edge, -sh, ax); thl |= np.roll(hl, sh, ax) | np.roll(hl, -sh, ax)
     img[thick] = rgb(C['ink']); alpha[thick] = 1.0
     if highlight:
-        for sh in range(int(round(2.5 * LW)) + 1, int(round(2.5 * LW)) + 3):
+        for sh in range(n_e + 1, n_e + 3):
             for ax in (0, 1):
                 thl |= np.roll(hl, sh, ax) | np.roll(hl, -sh, ax)
         img[thl] = rgb(highlight[1]); alpha[thl] = 1.0
@@ -104,62 +116,64 @@ def render(highlight=None, shell=None):
     return np.clip(pre, 0, 1), tau
 
 
-def visible(P, tau):
+def visible(P, tau, tol=0.004):
     P = np.atleast_2d(P); s = proj(P)
     ix = np.clip(((s[:, 0] - WIN[0]) * PPM).astype(int), 0, tau.shape[1] - 1); iy = np.clip(((WIN[3] - s[:, 1]) * PPM).astype(int), 0, tau.shape[0] - 1)
-    return P @ V > tau[iy, ix] - 0.004
+    return P @ V > tau[iy, ix] - tol
 
 
-def curve(ax, P, tau, color, lw, ls='-', hidden=0.38, z=5):
-    """Polyline with its occluded parts faded."""
+def curve(ax, P, tau, color, lw, ls='-', hidden=0.38, z=5, cap='round', alpha=1.0, hide_ls=(0, (2.5, 2))):
+    """Polyline with its occluded parts faded (hidden = 0: not drawn)."""
     vis = visible(P, tau); s = proj(P); i = 0
     while i < len(P) - 1:
         j = i
         while j < len(P) - 1 and vis[j + 1] == vis[i]:
             j += 1
         seg = s[i:min(j + 2, len(P))]
-        ax.plot(seg[:, 0], seg[:, 1], color=color, lw=LW * (lw if vis[i] else lw * 0.75), ls=ls if vis[i] else (0, (2.5, 2)), alpha=1.0 if vis[i] else hidden,
-                solid_capstyle='round', zorder=z if vis[i] else z - 1)
+        if vis[i] or hidden > 0:
+            ax.plot(seg[:, 0], seg[:, 1], color=color, lw=LW * (lw if vis[i] else lw * 0.75), ls=ls if vis[i] else hide_ls, alpha=alpha if vis[i] else hidden * alpha,
+                    solid_capstyle=cap, zorder=z if vis[i] else z - 1)
         i = j + 1
 
 
 def hull_outline(ax, c, a, R, s0, s1, color):
-    th = np.linspace(0, 2 * np.pi, 181); e1 = unit(np.cross(a, [0.3, 0.5, 0.8])); e2 = np.cross(a, e1)
-    ring = R * (np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2)
-    pts = proj(np.concatenate([c + s0 * a + ring, c + s1 * a + ring])); h = ConvexHull(pts).vertices
+    pts = proj(np.concatenate([ring(c, a, R, s0), ring(c, a, R, s1)])); h = ConvexHull(pts).vertices
     ax.plot(*pts[np.append(h, h[0])].T, color=color, lw=1.8 * LW, ls=(0, (5, 3)), zorder=6)
-    front = s1 if a @ V > 0 else s0; rim = proj(c + front * a + ring)
+    rim = proj(ring(c, a, R, s1 if a @ V > 0 else s0))
     ax.plot(rim[:, 0], rim[:, 1], color=color, lw=1.2 * LW, ls=(0, (5, 3)), alpha=0.8, zorder=6)
 
 
-def draw_torch(ax, p1, p2, alpha=1.0, dots=True):
-    d = unit(p2 - p1); s = proj(np.array([p1, p1 + 0.21 * d]))
-    ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LW, solid_capstyle='round', alpha=alpha, zorder=8)
-    if dots:
-        for p in (p1, p2):
-            ax.plot(*proj(p), 'o', ms=8 * LW, mfc='white', mec=C['ink'], mew=1.8 * LW, zorder=9, alpha=alpha)
+def draw_torch(ax, tau, p1, p2, alpha=1.0):
+    """Torch from the tip p1 through p2, with the parts behind the pipes left out, and the two tool points."""
+    d = unit(p2 - p1); P = p1 + np.linspace(0.0, 0.21, 80)[:, None] * d
+    curve(ax, P, tau, C['ink'], 6.5, hidden=0.0, z=8, alpha=alpha, cap='round')
+    for p in (p1, p2):
+        v = bool(visible(p, tau, tol=0.012)[0])
+        ax.plot(*proj(p), 'o', ms=8 * LW, mfc='white', mec=C['ink'], mew=1.8 * LW, zorder=9, alpha=alpha if v else 0.35 * alpha)
 
 
-def label(ax, P, text, off, color=C['ink'], size=17, box=True):
+def label(ax, P, text, away, color=C['ink'], size=17, dist=0.026):
+    """Text beside the point P, displaced on the page away from the point `away`."""
     if MODE != 'full':
         return
-    s = proj(P)
-    ax.text(s[0] + off[0], s[1] + off[1], text, color=color, fontsize=size, ha='center', va='center', zorder=12,
-            bbox=dict(boxstyle='round,pad=0.12', fc='white', ec='none', alpha=0.88) if box else None)
+    s = proj(P); o = s - proj(away); o = o / (np.linalg.norm(o) + 1e-9) * dist
+    ax.text(s[0] + o[0], s[1] + o[1], text, color=color, fontsize=size, ha='center', va='center', zorder=12,
+            bbox=dict(boxstyle='round,pad=0.12', fc='white', ec='none', alpha=0.88))
 
 
 def arrow(ax, P, d, length, color):
     if MODE != 'full':
         return
     a, b = proj(P), proj(P + length * unit(d))
-    ax.annotate('', xy=b, xytext=a, arrowprops=dict(arrowstyle='-|>', color=color, lw=2.6, mutation_scale=20, shrinkA=4, shrinkB=0), zorder=10)
+    ax.annotate('', xy=b, xytext=a, arrowprops=dict(arrowstyle='-|>', color=color, lw=1.6 * LW, mutation_scale=20, shrinkA=4, shrinkB=0), zorder=10)
 
 
 def canvas(img):
-    if MODE == 'full':
-        fig = plt.figure(figsize=(7.2, 7.9)); ax = fig.add_axes([0.0, 0.105, 1.0, 0.795])
+    w = 7.2; h = w * (WIN[3] - WIN[2]) / (WIN[1] - WIN[0])
+    if MODE == 'full':          # bands of 0.85 in for the header and for the footer
+        fig = plt.figure(figsize=(w, h + 1.7)); ax = fig.add_axes([0.0, 0.85 / (h + 1.7), 1.0, h / (h + 1.7)])
     else:                       # the drawing alone, on a transparent page
-        fig = plt.figure(figsize=(7.2, 7.2 * (WIN[3] - WIN[2]) / (WIN[1] - WIN[0]))); ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
+        fig = plt.figure(figsize=(w, h)); ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
     ax.imshow(img, extent=WIN, interpolation='bilinear', zorder=0); ax.set_xlim(WIN[0], WIN[1]); ax.set_ylim(WIN[2], WIN[3]); ax.axis('off')
     return fig, ax
 
@@ -167,23 +181,31 @@ def canvas(img):
 def header(fig, chip, color, formula, sub):
     if MODE != 'full':
         return
+    H = fig.get_figheight(); y1, y2 = 1 - 0.28 / H, 1 - 0.66 / H
     if chip:
-        fig.text(0.035, 0.962, chip, fontsize=19, color='white', fontweight='bold', va='center', bbox=dict(boxstyle='round,pad=0.25', fc=color, ec='none'))
-        fig.text(0.175, 0.962, formula, fontsize=21, color=color, va='center')
+        fig.text(0.035, y1, chip, fontsize=19, color='white', fontweight='bold', va='center', bbox=dict(boxstyle='round,pad=0.25', fc=color, ec='none'))
+        fig.text(0.175, y1, formula, fontsize=21, color=color, va='center')
     else:
-        fig.text(0.035, 0.962, formula, fontsize=21, color=C['ink'], fontweight='bold', va='center')
-    fig.text(0.035, 0.914, sub, fontsize=16, color='#333333', va='center')
+        fig.text(0.035, y1, formula, fontsize=21, color=C['ink'], fontweight='bold', va='center')
+    fig.text(0.035, y2, sub, fontsize=16, color='#333333', va='center')
 
 
-def axis_line(ax, a, s0, s1, name, at, off):
+def footer(fig, lines):
+    """Lines of text (text, colour) in the lower band, the last one lowest."""
+    if MODE != 'full':
+        return
+    H = fig.get_figheight()
+    for i, (t, col) in enumerate(lines):
+        fig.text(0.035, (0.16 + 0.27 * (len(lines) - 1 - i)) / H, t, fontsize=17, color=col, va='center')
+
+
+def axis_line(ax, a, s0, s1, name):
     if MODE == 'clean':
         return
     s = proj(np.array([s0 * a, s1 * a])); ax.plot(s[:, 0], s[:, 1], color='#333333', lw=1.1 * LW, ls=(0, (7, 2.5, 1.5, 2.5)), zorder=6)
-    label(ax, at * a, name, off, color='#333333', size=16)
+    label(ax, s1 * a, name, (s1 - 0.1) * a, color='#333333', size=16, dist=0.02)
 
 
-PSI = math.radians(168)                 # the torch pose shown in all five figures (left corner of the joint)
-P1, P2 = torch(PSI, 1.0)
 PSIS = np.linspace(0, 2 * np.pi, 721)
 
 
@@ -192,31 +214,30 @@ def fig_row(k):
     R = (RM if main else RB) + (DELTA if k >= 3 else 0.0)
     shell = None
     if k == 3:
-        shell = ((np.zeros(3), EX, R, -0.21, 0.21), col)
+        shell = ((np.zeros(3), EX, R, -(HALF - 0.05), HALF - 0.05), col)
     if k == 4:
         shell = ((np.zeros(3), EZ, R, 0.02, RM + STUB - 0.02), col)
     img, tau = render(highlight=(0 if main else 1, col) if k <= 2 else None, shell=shell)
     fig, ax = canvas(img)
     if shell:
         hull_outline(ax, shell[0][0], shell[0][1], R, shell[0][3], shell[0][4], col)
-    axis_line(ax, a, *((-HALF - 0.03, HALF + 0.03, '$a_m$', HALF + 0.03, (0.018, 0.012)) if main else (-0.02, RM + STUB + 0.05, '$a_b$', RM + STUB + 0.05, (0.016, -0.012))))
+    axis_line(ax, a, *((-HALF - 0.03, HALF + 0.03, '$a_m$') if main else (-0.02, RM + STUB + 0.05, '$a_b$')))
     foot = (pt @ a) * a; n = unit(pt - foot)
     if MODE != 'clean':
         s = proj(np.array([foot, pt])); ax.plot(s[:, 0], s[:, 1], color=col, lw=2.0 * LW, ls=(0, (4, 2)), zorder=7)
         ax.plot(*proj(foot), 'o', ms=6 * LW, color=col, zorder=7)
-    draw_torch(ax, P1, P2)
+    draw_torch(ax, tau, P1, P2)
     arrow(ax, pt, n, 0.075, col)
-    side = unit(np.cross(n, V)); so = proj(side) * 0.0   # label offsets are given in screen coordinates
-    label(ax, pt + 0.075 * n, f'$n_{k}$', (0.022, 0.010), col, 19)
-    label(ax, 0.5 * (foot + pt), f'$d_{k}$', (-0.020, 0.004) if main else (0.004, -0.022), col, 17)
-    label(ax, P1, '$p_1$', (-0.026, -0.008), size=17); label(ax, P2, '$p_2$', (-0.004, 0.028) if k != 3 else (-0.028, 0.012), size=17)
+    label(ax, pt + 0.075 * n, f'$n_{k}$', pt, col, 19, dist=0.022)
+    mid = foot + 0.35 * (pt - foot); label(ax, mid, f'$d_{k}$', mid + np.cross(n, V) * 0.05, col, 17, dist=0.022)
+    side = np.cross(unit(P2 - P1), V) * 0.05
+    label(ax, P1, '$p_1$', P1 + side, size=17); label(ax, P2, '$p_2$', P2 + side, size=17)
     Rs = dict([(1, 'R_m'), (2, 'R_b'), (3, r'R_m{+}\delta'), (4, r'R_b{+}\delta')])[k]
     header(fig, f'row {k}', col, rf'$p_{1 if k <= 2 else 2}\in\mathcal{{C}}(a_{"m" if main else "b"},\,{Rs})$',
            {1: 'torch tip on the main pipe', 2: 'torch tip on the branch pipe', 3: r'second torch point at the height $\delta$ above the main pipe',
             4: r'second torch point at the distance $\delta$ from the branch pipe'}[k])
     Rr = dict([(1, 'R_m'), (2, 'R_b'), (3, r'R_m-\delta'), (4, r'R_b-\delta')])[k]
-    if MODE == 'full':
-        fig.text(0.965, 0.05, rf'row of $A$:  $n_{k}^{{\top}}J_{{p_{1 if k <= 2 else 2}}}$        residual:  $d_{k}-{Rr}$', fontsize=17, color=col, ha='right', va='center')
+    footer(fig, [(rf'row of $A$:  $n_{k}^{{\top}}J_{{p_{1 if k <= 2 else 2}}}$        residual:  $d_{k}-{Rr}$', col)])
     for ext in ('png', 'pdf'):
         fig.savefig(f'{OUT}/row{k}.{ext}', transparent=MODE != 'full')
     plt.close(fig); print(f'row{k}')
@@ -224,18 +245,16 @@ def fig_row(k):
 
 def fig_total():
     img, tau = render(); fig, ax = canvas(img)
-    locus = seam(PSIS, RM + DELTA, RB + DELTA)
-    curve(ax, locus, tau, C['r3'], 2.2, ls=(0, (4, 2.5)), hidden=0.45, z=6)
+    curve(ax, seam(PSIS, RM + DELTA, RB + DELTA), tau, C['r3'], 2.2, ls=(0, (4, 2.5)), hidden=0.45, z=6)
     curve(ax, seam(PSIS), tau, C['seam'], 4.5, z=7)
-    for psi, sd in ((math.radians(12), -1.0),):
-        q1, q2 = torch(psi, sd); draw_torch(ax, q1, q2, alpha=0.55)
-    draw_torch(ax, P1, P2)
-    label(ax, P1, '$p_1$', (-0.028, -0.008), size=19); label(ax, P2, '$p_2$', (-0.006, 0.030), size=19)
+    for j in GHOST:
+        draw_torch(ax, tau, TIP[j], BACK[j], alpha=0.5)
+    draw_torch(ax, tau, P1, P2)
+    side = np.cross(unit(P2 - P1), V) * 0.05
+    label(ax, P1, '$p_1$', P1 + side, size=19); label(ax, P2, '$p_2$', P2 + side, size=19)
     header(fig, None, None, 'The composed constraint: four rows together', 'neither the seam nor the torch direction is written; both follow from the rows')
-    if MODE == 'full':
-        fig.text(0.035, 0.094, r'saddle seam  =  rows 1 $\cap$ 2   (path of $p_1$)', fontsize=17, color=C['seam'], va='center')
-        fig.text(0.035, 0.056, r'path of $p_2$  =  rows 3 $\cap$ 4   (offset $\delta$)', fontsize=17, color=C['r3'], va='center')
-        fig.text(0.035, 0.018, r'torch direction $p_1\!\to p_2$:  all four rows and $|p_1p_2|=L$', fontsize=17, color=C['ink'], va='center')
+    footer(fig, [(r'saddle seam  =  rows 1 $\cap$ 2   (path of $p_1$)', C['seam']), (r'path of $p_2$  =  rows 3 $\cap$ 4   (offset $\delta$)', C['r3']),
+                 (r'torch direction $p_1\!\to p_2$:  all four rows and $|p_1p_2|=L$', C['ink'])])
     for ext in ('png', 'pdf'):
         fig.savefig(f'{OUT}/total.{ext}', transparent=MODE != 'full')
     plt.close(fig); print('total')

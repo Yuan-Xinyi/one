@@ -5,9 +5,11 @@ rolled about it shows the two motions that the constraint leaves to the tool.  S
 """
 import math, numpy as np
 import fig_seam_schematic as F
-from fig_seam_schematic import C, LW, MODE, OUT, V, UP, EX, proj, unit, plt
+from fig_seam_schematic import C, LW, MODE, OUT, EX, EZ, proj, unit, plt
 
-F.WIN = (-0.21, 0.21, -0.055, 0.215)          # a closer window than for the pipes [m]
+# the brush has its own view (the line across the page, the handle in profile) and a closer window than the pipes
+F.V = V = unit([-0.18, 0.88, 0.40]); F.RIGHT = unit(np.cross(-EZ, V)); F.UP = UP = np.cross(V, F.RIGHT)
+F.WIN = (-0.21, 0.21, -0.055, 0.215)
 H = 0.04                                       # half length of the brush edge [m]
 BLUE = '#2a62b8'
 A_DIR = EX                                     # direction of the line (through the origin)
@@ -44,8 +46,8 @@ if __name__ == '__main__':
     s = proj(np.array([-0.26 * A_DIR, 0.26 * A_DIR])); ax.plot(s[:, 0], s[:, 1], color=BLUE, lw=3.0 * LW, solid_capstyle='butt', zorder=5)
     brush(ax, 0.105, math.radians(52), alpha=0.5)
     p1, p2 = brush(ax, -0.075, math.radians(-8))
-    F.label(ax, p1, '$p_1$', (-0.004, -0.022), size=19); F.label(ax, p2, '$p_2$', (0.004, -0.022), size=19)
-    F.label(ax, 0.2 * A_DIR, '$a$', (0.0, 0.016), color=BLUE, size=19)
+    F.label(ax, p1, '$p_1$', p1 + 0.05 * U0, size=19); F.label(ax, p2, '$p_2$', p2 + 0.05 * U0, size=19)
+    F.label(ax, 0.2 * A_DIR, '$a$', 0.2 * A_DIR - 0.05 * U0, color=BLUE, size=19)
     if MODE == 'full':
         fig.text(0.035, 0.962, 'brush–line', fontsize=19, color='white', fontweight='bold', va='center', bbox=dict(boxstyle='round,pad=0.25', fc=BLUE, ec='none'))
         fig.text(0.245, 0.962, r'$p_1,\,p_2\in\mathcal{L}(c,\,a)$', fontsize=21, color=BLUE, va='center')

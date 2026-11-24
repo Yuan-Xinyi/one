@@ -13,7 +13,7 @@ from scipy.spatial import ConvexHull
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else 'full'                     # full | guides | clean
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'reports/fig_seam/schematic'; os.makedirs(OUT, exist_ok=True)
-LW = 1.5                                                                # scale of all line widths
+LW = 2.0                                                                # scale of all line widths
 plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'stix', 'font.size': 15, 'savefig.dpi': 300, 'pdf.fonttype': 42})
 RM, RB, LB = 0.110, 0.057, 0.10                       # main pipe, branch pipe, distance of the second torch point from the tip [m]
 DELTA = LB * math.cos(math.radians(20)) / math.sqrt(2)

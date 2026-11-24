@@ -106,10 +106,10 @@ def brush(ax, o, a, h, H=0.05):
 
 def plate(ax, a, o):
     """Plate lying on the plane z = 0 about o with its long side along a; three tool points on its lower face."""
-    b = np.cross(EZ, a); T = 0.004; e = (a, b, EZ); hx, hy = 0.085, 0.060          # thin: the points drawn on it are the points of its lower face
+    b = np.cross(EZ, a); T = 0.004; e = (a, b, EZ); hx, hy = 0.085, 0.075          # thin: the points drawn on its upper face stand for the points of its lower face
     box(ax, o + T * EZ, e, (hx, hy, T), '#98a0a4', 7)
-    s = proj(np.array([o + 2 * T * EZ, o + 2 * T * EZ + 0.15 * unit([-0.1, 0.1, 1.0])])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LWM * 1.6, solid_capstyle='round', zorder=8)
-    pts = [o - 0.70 * hx * a - 0.60 * hy * b, o + 0.70 * hx * a - 0.60 * hy * b, o + 0.25 * hx * a + 0.40 * hy * b]
+    s = proj(np.array([o + 2 * T * EZ, o + 2 * T * EZ + 0.15 * unit([0.1, 0.1, 1.0])])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LWM * 1.6, solid_capstyle='round', zorder=8)
+    pts = [o + 2 * T * EZ + u * hx * a + v * hy * b for u, v in ((-0.70, -0.35), (0.70, -0.35), (-0.45, 0.35))]
     for p in pts:
         dot(ax, p)
     return pts
@@ -201,8 +201,8 @@ def f_brush_plane(ax):
 
 
 def f_plate_plane(ax):
-    plane(ax, C['plane'], half=(0.165, 0.135)); p = plate(ax, EX, np.array([-0.005, -0.015, 0.0]))       # the plate parallel to the sides of the plane
-    tag(ax, p[0], '$p_1$', -21, 4); tag(ax, p[1], '$p_2$', 22, -3); tag(ax, p[2], '$p_3$', 9, 14.5)
+    plane(ax, C['plane'], half=(0.165, 0.115)); p = plate(ax, EX, np.array([0.0, 0.035, 0.0]))       # the plate parallel to the sides of the plane
+    tag(ax, p[0], '$p_1$', -21, 3); tag(ax, p[1], '$p_2$', 21, -3); tag(ax, p[2], '$p_3$', -4, 21)
 
 
 def f_brush_line(ax):
@@ -213,7 +213,7 @@ def f_brush_line(ax):
 # name, function, centre of the window on the page [m], rows
 BASIC = [('Plane', g_plane, (0.0, 0.04), 1), ('Sphere', g_sphere, (0.02, 0.035), 1), ('Cylinder', g_cyl, (0.0, 0.035), 1), ('Line', g_line, (-0.0105, 0.0), 2)]
 FAMILY = [('Pen–Plane', f_pen_plane, (0.0, 0.05), 1), ('Pen–Sphere', f_pen_sphere, (0.007, 0.05), 1), ('Pen–Cylinder', f_pen_cyl, (0.0, 0.046), 1), ('Pen–Line', f_pen_line, (-0.0105, 0.01), 2),
-          ('Pen–Two Planes', f_pen_two_planes, (-0.0105, 0.01), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.035), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.03), 3), ('Brush–Line', f_brush_line, (-0.0105, 0.03), 4)]
+          ('Pen–Two Planes', f_pen_two_planes, (-0.0105, 0.01), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.035), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.047), 3), ('Brush–Line', f_brush_line, (-0.0105, 0.03), 4)]
 
 
 def setup(ax, centre):

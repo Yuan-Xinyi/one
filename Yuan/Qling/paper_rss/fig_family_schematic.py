@@ -129,13 +129,26 @@ PEN = unit([0.30, -0.10, 1.0])
 W_WALL = unit([0.0, 0.30, 1.0])                     # the second plane holds EX and W_WALL
 
 
-def two_planes(ax):
-    h1, hf, hw = 0.165, 0.105, 0.095
-    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, -0.75, 0.0), tint(C['plane2']), C['plane2'], 2.0)     # lower half of the second plane
-    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, 0.0, 1.0), tint(C['plane']), C['plane'], 2.1)            # far half of the first plane
-    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, 0.0, 1.0), tint(C['plane2']), C['plane2'], 2.2)      # upper half of the second plane
-    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, -1.0, 0.0), tint(C['plane']), C['plane'], 2.3)           # near half of the first plane
-    s = proj(np.array([-h1 * EX, h1 * EX])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=1.4 * LWM * 1.6, zorder=2.4)
+def two_planes(ax, c1=C['plane'], c2=C['plane2'], w1=0.45, w2=0.45, as_line=False):
+    """Two planes through the X axis (the first level, the second leaning back).  as_line: their intersection as the thick line of the line set."""
+    h1, hf, hw = 0.15, 0.105, 0.095           # the near half of the level plane is deeper (room for the labels)
+    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, -0.60, 0.0), tint(c2, w2), c2, 2.0)     # lower half of the second plane
+    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, 0.0, 1.0), tint(c1, w1), c1, 2.1)           # far half of the first plane
+    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, 0.0, 1.0), tint(c2, w2), c2, 2.2)       # upper half of the second plane
+    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, -1.5, 0.0), tint(c1, w1), c1, 2.3)          # near half of the first plane
+    s = proj(np.array([-h1 * EX, h1 * EX]))
+    if as_line:
+        ax.plot(s[:, 0], s[:, 1], color=C['line'], lw=3.2 * LWM * 1.6, solid_capstyle='butt', zorder=2.4)
+    else:
+        ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=1.4 * LWM * 1.6, zorder=2.4)
+
+
+def line_set(ax):
+    """The line as the intersection of two planes."""
+    two_planes(ax, C['line'], C['line'], 0.20, 0.36, as_line=True)
+
+
+N_WALL = unit(np.cross(EX, W_WALL))                 # normal of the second plane, on the side of the viewer
 
 
 def g_plane(ax):
@@ -155,9 +168,9 @@ def g_cyl(ax):
 
 
 def g_line(ax):
-    line(ax, D_LINE); n1 = EZ; n2 = unit(np.cross(D_LINE, EZ)); p = np.zeros(3)
-    normal(ax, p, p + 0.12 * n1, C['line']); normal(ax, p, p + 0.17 * n2, C['line']); dot(ax, p)
-    tag(ax, p, '$p$', -15, 13); tag(ax, p + 0.12 * n1, '$n_1$', 19, -5); tag(ax, p + 0.17 * n2, '$n_2$', 21, 2)
+    line_set(ax); p = np.array([0.02, 0.0, 0.0])
+    normal(ax, p, p + 0.075 * EZ, C['line']); normal(ax, p, p + 0.15 * N_WALL, C['line']); dot(ax, p)
+    tag(ax, p, '$p$', 15, -12); tag(ax, p + 0.075 * EZ, '$n_1$', 18, -6); tag(ax, p + 0.15 * N_WALL, '$n_2$', -17, 2)
 
 
 def f_pen_plane(ax):
@@ -169,12 +182,12 @@ def f_pen_sphere(ax):
 
 
 def f_pen_cyl(ax):
-    cylinder(ax, A_CYL, R_CYL, H_CYL, C['cyl']); n = unit(P_CYL - (P_CYL @ A_CYL) * A_CYL); pen(ax, P_CYL, unit(n + 0.45 * EZ + 0.45 * RIGHT), L=0.135)
+    cylinder(ax, A_CYL, R_CYL, H_CYL, C['cyl']); n = unit(P_CYL - (P_CYL @ A_CYL) * A_CYL); pen(ax, P_CYL, unit(n + 0.45 * EZ + 0.45 * RIGHT), L=0.115)
     tag(ax, P_CYL, '$p_1$', -19, 1)
 
 
 def f_pen_line(ax):
-    line(ax, D_LINE); pen(ax, np.zeros(3), PEN); tag(ax, np.zeros(3), '$p_1$', -4, -17)
+    line_set(ax); p = np.array([-0.03, 0.0, 0.0]); pen(ax, p, unit([0.35, -0.45, 1.0]), L=0.18); tag(ax, p, '$p_1$', -18, -9)
 
 
 def f_pen_two_planes(ax):
@@ -192,14 +205,14 @@ def f_plate_plane(ax):
 
 
 def f_brush_line(ax):
-    line(ax, D_LINE); h = unit(EZ - 0.15 * np.cross(D_LINE, EZ)); p1, p2 = brush(ax, np.array([0.0, 0.0, 0.0]) - 0.01 * D_LINE, D_LINE, unit(h - (h @ D_LINE) * D_LINE))
-    tag(ax, p1, '$p_1$', -6, -17); tag(ax, p2, '$p_2$', 8, -17)
+    line_set(ax); h = unit(EZ - 0.30 * EY); p1, p2 = brush(ax, -0.01 * EX, EX, h)
+    tag(ax, p1, '$p_1$', -10, -14); tag(ax, p2, '$p_2$', 8, -14)
 
 
 # name, function, centre of the window on the page [m], rows
-BASIC = [('Plane', g_plane, (0.0, 0.04), 1), ('Sphere', g_sphere, (0.02, 0.035), 1), ('Cylinder', g_cyl, (0.01, 0.045), 1), ('Line', g_line, (0.0, 0.015), 2)]
-FAMILY = [('Pen–Plane', f_pen_plane, (0.0, 0.05), 1), ('Pen–Sphere', f_pen_sphere, (0.02, 0.05), 1), ('Pen–Cylinder', f_pen_cyl, (0.01, 0.048), 1), ('Pen–Line', f_pen_line, (0.0, 0.06), 2),
-          ('Pen–Two Planes', f_pen_two_planes, (0.0, 0.03), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.05), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.055), 3), ('Brush–Line', f_brush_line, (0.0, 0.07), 4)]
+BASIC = [('Plane', g_plane, (0.0, 0.04), 1), ('Sphere', g_sphere, (0.02, 0.035), 1), ('Cylinder', g_cyl, (0.0, 0.035), 1), ('Line', g_line, (-0.0105, 0.0), 2)]
+FAMILY = [('Pen–Plane', f_pen_plane, (0.0, 0.05), 1), ('Pen–Sphere', f_pen_sphere, (0.007, 0.05), 1), ('Pen–Cylinder', f_pen_cyl, (0.0, 0.046), 1), ('Pen–Line', f_pen_line, (-0.0105, 0.01), 2),
+          ('Pen–Two Planes', f_pen_two_planes, (-0.0105, 0.01), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.053), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.05), 3), ('Brush–Line', f_brush_line, (-0.0105, 0.018), 4)]
 
 
 def setup(ax, centre):

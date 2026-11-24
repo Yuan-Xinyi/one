@@ -1,11 +1,16 @@
 """Text of the saddle-seam and brush-line schematics as separate pieces in the standard LaTeX look (Computer Modern, black):
 one tight PNG per piece (1200 dpi, transparent background), named after what it shows, to be placed and scaled by hand on the clean figures.
-    python paper_rss/fig_seam_text.py <dir>
+    python paper_rss/fig_seam_text.py <dir> [font size in pt, default 16]
+The PNG carries its resolution, so that a program that honours it (PowerPoint, Keynote: Insert > Picture) places the text at this font size.
 """
 import os, subprocess, sys, tempfile
+from PIL import Image
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'reports/fig_seam/text'; os.makedirs(OUT, exist_ok=True)
-PRE = r'\documentclass[border=1pt]{standalone}' '\n' r'\begin{document}' '\n'
+PT = float(sys.argv[2]) if len(sys.argv) > 2 else 16.0
+DPI = 1200
+PRE = (r'\RequirePackage{fix-cm}' '\n' r'\documentclass[border=1pt]{standalone}' '\n'
+       rf'\DeclareMathSizes{{{PT}}}{{{PT}}}{{{0.7 * PT:.2f}}}{{{0.5 * PT:.2f}}}' '\n' r'\begin{document}' '\n' rf'\fontsize{{{PT}}}{{{1.2 * PT:.1f}}}\selectfont ')
 SETS = {1: (1, 'm', 'R_m', 'R_m'), 2: (1, 'b', 'R_b', 'R_b'), 3: (2, 'm', r'R_m{+}\delta', 'R_m+delta'), 4: (2, 'b', r'R_b{+}\delta', 'R_b+delta')}
 RES = {1: ('R_m', 'R_m'), 2: ('R_b', 'R_b'), 3: (r'R_m-\delta', 'R_m - delta'), 4: (r'R_b-\delta', 'R_b - delta')}
 SUB = {1: 'torch tip on the main pipe', 2: 'torch tip on the branch pipe', 3: r'second torch point at the height $\delta$ above the main pipe',
@@ -50,5 +55,6 @@ for i, (name, body) in enumerate(items):
     r = subprocess.run(['pdflatex', '-interaction=nonstopmode', '-halt-on-error', f't{i}.tex'], cwd=build, capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout[-1500:]); raise SystemExit(f'LaTeX failed on {name}')
-    subprocess.run(['pdftocairo', '-png', '-transp', '-r', '1200', '-singlefile', f'{build}/t{i}.pdf', f'{OUT}/{name}'], check=True)
-print(f'{len(items)} pieces -> {OUT}')
+    subprocess.run(['pdftocairo', '-png', '-transp', '-r', str(DPI), '-singlefile', f'{build}/t{i}.pdf', f'{build}/t{i}'], check=True)
+    Image.open(f'{build}/t{i}.png').save(f'{OUT}/{name}.png', dpi=(DPI, DPI))          # the resolution is written into the file
+print(f'{len(items)} pieces at {PT:g} pt, {DPI} dpi -> {OUT}')

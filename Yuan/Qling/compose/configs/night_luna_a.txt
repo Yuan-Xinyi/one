@@ -1,0 +1,12 @@
+rb_luna_hard_gen3_s0
+rb_luna_hard_gen3_s1
+rb_luna_hard_gen3_s2
+rb_luna_std_gen3_s0
+rb_luna_std_gen3_s1
+rb_luna_std_gen3_s2
+rb_luna_hard_brush_line_s0
+rb_luna_hard_brush_line_s1
+rb_luna_hard_brush_line_s2
+rb_luna_std_brush_line_s0
+rb_luna_std_brush_line_s1
+rb_luna_std_brush_line_s2

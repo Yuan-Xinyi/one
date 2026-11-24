@@ -10,10 +10,12 @@ out the branch somewhere and point IJRR_ROOT at it.
 Nothing under IJRR_ROOT is ever modified from here; Qling code only
 imports and subclasses.
 """
+import os
 import sys
 
-IJRR_ROOT = ('/home/lqin/one/Yuan/IJRR/.claude/worktrees/'
-             'vigilant-hertz-799b05')
+# QLING_IJRR_ROOT overrides the path (a copy of the needed modules on another machine)
+IJRR_ROOT = os.environ.get('QLING_IJRR_ROOT', '/home/lqin/one/Yuan/IJRR/.claude/worktrees/'
+                           'vigilant-hertz-799b05')
 
 
 def add_ijrr_path():

@@ -3,7 +3,10 @@ line (random dihedral angle 30-150 deg).  Start configuration, line and progress
 that describe the constraint differ.  For every controller the two descriptions are rolled out in lockstep and compared:
 outcome under each, the largest joint-space distance between the two executions while both run, and (seed 0) the
 histories of the constraint residual and of the tip.  Saved to compose/runs/failure/invariance_<level>.npz.
-    python -m compose.invariance_study std
+    python -m compose.invariance_study std            # the line against two planes
+    python -m compose.invariance_study std three      # the line against three planes through it: three rows of rank two
+                                                      # (a redundant description), saved to invariance_<level>_three.npz
+    python -m compose.invariance_study std three pinv # the same with the truncated pseudo-inverse (ComposeConfig.pinv_rtol)
 """
 import math, sys, numpy as np, torch, yaml
 from compose.env import ComposeEnv, ComposeConfig
@@ -27,12 +30,26 @@ class TwoPlaneEnv(ComposeEnv):
         self.s_pt[rows, 1] = self.s_pt[rows, 0]; self.s_dir[rows, 0] = n1; self.s_dir[rows, 1] = n2
 
 
+class ThreePlaneEnv(TwoPlaneEnv):
+    """pen_line tasks, each line re-described as three planes through it (redundant: three rows, rank two)."""
+
+    def _sample_tasks(self, rows):
+        super()._sample_tasks(rows)
+        g3 = torch.Generator(device='cpu').manual_seed(978); n = rows.shape[0]; dv = self.device
+        n1 = self.s_dir[rows, 0]; d = self._unit(torch.cross(n1, self.s_dir[rows, 1], dim=-1))
+        th = torch.deg2rad(20 + 140 * torch.rand((n,), generator=g3).to(dv)).unsqueeze(1)
+        self.p_act[rows, 2] = True; self.r_tool[rows, 2] = self.r_tool[rows, 0]; self.eq_type[rows, 2] = 1
+        self.s_pt[rows, 2] = self.s_pt[rows, 0]; self.s_dir[rows, 2] = torch.cos(th) * n1 + torch.sin(th) * torch.cross(d, n1, dim=-1)
+
+
 def main():
     D = sys.argv[1] if len(sys.argv) > 1 else 'std'; out = {}
+    desc = sys.argv[2] if len(sys.argv) > 2 else 'two'; other = dict(two=TwoPlaneEnv, three=ThreePlaneEnv)[desc]
+    pinv = len(sys.argv) > 3 and sys.argv[3] == 'pinv'          # truncated pseudo-inverse in both environments
     names = ['ref_gpm'] + [r.format(D=D) + f'_s{s}' for r in RUNS for s in (0, 1, 2)]
     for name in names:
         ref = name.startswith('ref_'); kw = yaml.safe_load(open(f'compose/configs/{"tr_" + D + "_pen_plane_s0" if ref else name}.yaml'))['env']; kw.pop('kind', None)
-        envs = [cls(ComposeConfig(**dict(kw, n_envs=N, seed=SEED, families=['pen_line']))) for cls in (ComposeEnv, TwoPlaneEnv)]
+        envs = [cls(ComposeConfig(**dict(kw, n_envs=N, seed=SEED, families=['pen_line'], pinv_rtol=1e-4 if pinv else 0.0))) for cls in (ComposeEnv, other)]
         if ref:
             act = lambda env, obs: law(env, False)
         else:
@@ -60,9 +77,9 @@ def main():
         o = outcome.cpu().numpy(); out[name + '/outcome'] = o; out[name + '/t_end'] = t_end.cpu().numpy(); out[name + '/dq'] = dq.cpu().numpy()
         if name.endswith('_s0') or ref:
             out[name + '/resid'] = resid.cpu().numpy().astype(np.float32); out[name + '/tip'] = tip.cpu().numpy().astype(np.float32); out[name + '/prog'] = prog.cpu().numpy().astype(np.float32)
-        print(f'{name:26s} line {np.mean(o[0] == SUCCESS):.3f}  two planes {np.mean(o[1] == SUCCESS):.3f} (left the line {np.mean(o[1] == LEFT):.3f})  same outcome {np.mean(o[0] == o[1]):.3f}  '
+        print(f'{name:26s} line {np.mean(o[0] == SUCCESS):.3f}  {desc} planes {np.mean(o[1] == SUCCESS):.3f} (left the line {np.mean(o[1] == LEFT):.3f})  same outcome {np.mean(o[0] == o[1]):.3f}  '
               f'largest joint distance between the two executions: median {np.median(dq.cpu().numpy()):.2e} rad, 95% {np.percentile(dq.cpu().numpy(), 95):.2e} rad', flush=True)
-    np.savez_compressed(f'compose/runs/failure/invariance_{D}.npz', **out); print('saved')
+    np.savez_compressed(f'compose/runs/failure/invariance_{D}{"" if desc == "two" else "_" + desc}{"_pinv" if pinv else ""}.npz', **out); print('saved')
 
 
 if __name__ == '__main__':

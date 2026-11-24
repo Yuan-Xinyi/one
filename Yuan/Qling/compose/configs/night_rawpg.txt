@@ -1,0 +1,6 @@
+rawpg_hard_gen3_s0
+rawpg_hard_gen3_s1
+rawpg_hard_gen3_s2
+rawpg_std_gen3_s0
+rawpg_std_gen3_s1
+rawpg_std_gen3_s2

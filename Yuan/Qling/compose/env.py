@@ -1,4 +1,5 @@
-"""Constraint-agnostic null-space environment on the xArm7.
+"""Constraint-agnostic null-space environment on a serial manipulator (xArm7 by default; ComposeConfig.robot selects
+another chain, n joints).
 
 A task is a composition of basic constraints (p_i, S_i) on tool points plus
 a progress function Phi(q) to increase along the admissible motion.  The
@@ -7,7 +8,7 @@ space of the stacked equality rows (and holds the constraint with a small
 feedback), so the policy never has to know the constraint's algebra -- it
 sees only canonical quantities:
 
-  q (normalised), joint-limit margins, the null-space projector P (28 numbers),
+  q (normalised), joint-limit margins, the null-space projector P (n (n + 1) / 2 numbers, 28 on the xArm7),
   the projected progress gradient P grad Phi (direction + attainable rate),
   region margins with their projected gradients, and the constraint drift.
 
@@ -35,6 +36,8 @@ channels (ineq_clip: g . v + drift >= -alpha m, sequentially, inside the null sp
 from __future__ import annotations
 
 import math
+import os
+import sys
 from dataclasses import dataclass, field
 
 import torch
@@ -57,9 +60,21 @@ MAXR = 2            # legacy region slots (cone, collision)
 # generic inequality channel slots
 CH_CONE, CH_ROLL, CH_SPH0, CH_SPH1, CH_FLOOR, CH_WALL, CH_BANDP, CH_BANDM, CH_BALL = range(9)
 NCH = 9
+SLF_ROOT = os.environ.get('QLING_SLF_ROOT', '/home/lqin/sustained-line-following')      # read-only: kinematics of the manipulators other than the xArm7
 CH_GROUPS = dict(cone=(CH_CONE,), coll=(CH_SPH0, CH_SPH1, CH_FLOOR), wall=(CH_WALL,), band=(CH_BANDP, CH_BANDM),
                  roll=(CH_ROLL,), ball=(CH_BALL,))
 TYPED_ORDER = ('cone', 'coll', 'wall', 'band', 'roll', 'ball')
+
+
+def make_kin(robot, device, tcp_offset):
+    """Kinematics of the manipulator: the xArm7 of the IJRR code base (as before); cobotta, lite6, luna, lingxi of the
+    sustained-line-following repository (import only).  Both classes share one interface."""
+    if robot == 'xarm7':
+        return BatchedChainKinematics('xarm7', device=device, dtype=torch.float32, tcp_offset=tcp_offset)
+    if SLF_ROOT not in sys.path:
+        sys.path.append(SLF_ROOT)
+    from emg.kinematics.batched_chain_kin import BatchedChainKinematics as SlfKinematics
+    return SlfKinematics(robot, device=device, dtype=torch.float32, tcp_offset=tcp_offset)
 
 
 def parse_family(full):
@@ -78,17 +93,20 @@ class ComposeConfig:
     n_envs: int = 4096
     device: str = 'cuda'
     seed: int = 0
+    robot: str = 'xarm7'            # xarm7 | cobotta | lite6 | luna | lingxi (arm capsules, hence the obstacle families, exist for the xArm7 only)
     dt: float = 0.05
     max_steps: int = 200
     families: tuple = FAMILIES
     family_weights: tuple = ()
-    qd_max: float = 1.57            # rad/s per joint (half the xArm7 limit)
+    qd_max: float = 1.57            # rad/s per joint (half the xArm7 limit; set per robot)
     tcp_offset: float = 0.15
     L0: float = 0.40                # progress length of a task [m] (angle*R for curved sets)
     drift_tol: float = 3e-3
     jl_margin_death: float = 0.001  # |q_bar| > 1 - this
     jl_start_margin: float = 0.15   # start configurations keep this far from the limits
     k_hold: float = 5.0             # constraint feedback gain [1/s]
+    acc_max: float = 0.0            # > 0: joint acceleration bound [rad/s^2]; the joint velocity changes by at most acc_max * dt per step (before the re-projection onto the null space and the Newton correction) and every task starts at rest
+    pinv_rtol: float = 0.0          # > 0: truncated pseudo-inverse of the stacked rows (singular values below rtol * largest dropped) instead of the damped solve; needed for redundant descriptions (rank-deficient rows), where the damped solve in single precision is off by 1e-2
     brush_half: float = 0.04        # half edge length of the brush / face
     cone_d: float = 0.10            # axis point distance
     cone_deg_lo: float = 5.0
@@ -97,16 +115,17 @@ class ComposeConfig:
     sphere_r_hi: float = 0.35
     success_reward: float = 2.0
     obs_projector: bool = True
+    obs_pg_raw: bool = False        # ablation: observe the unprojected progress gradient (direction and norm) instead of the projected one
     obs_rows: bool = False          # raw constraint rows instead of (or in addition to) the projector
     interface: str = 'proj'         # 'proj': the environment projects the action onto the null space and holds the constraint; 'e2e': the action is the joint velocity itself (no projection, no hold, no Newton correction) -- the policy has to keep the constraint, leaving it by drift_tol ends the episode
-    obs_rows_all: bool = False      # all stacked constraint rows (3*MAXP x 7) and the residual vector (for the e2e interface)
+    obs_rows_all: bool = False      # all stacked constraint rows (3*MAXP x n) and the residual vector (for the e2e interface)
     # interface 'task': the action is a 6-D twist of the tool frame, realised by the minimum-norm joint velocity (no projection, no hold, no Newton correction)
     obs_task_rows: bool = False     # the stacked constraint rows and the progress gradient written for the tool twist (3*MAXP x 6, 6)
     act_residual: float = 0.0       # c > 0 (interface 'proj'): the direction is the unit projected progress gradient + c * action instead of the action itself
     # interface 'atacom': the action mapping of ATACOM (Liu et al., CoRL 2021 / T-RO 2025) re-implemented for this batched kinematic
     # environment: equality rows and inequality constraints (joint limits, active channels) with slack variables form one
     # constraint map c = [k + mu; l]; the policy's action is a coordinate vector in an orthonormal basis of the tangent space
-    # (dimension 7 - number of equality rows, aligned to the first joints by a Procrustes rotation), plus the error-correction term.
+    # (dimension n - number of equality rows, aligned to the first joints by a Procrustes rotation), plus the error-correction term.
     atacom_beta: float = 4.0        # slack dynamics  mu_dot = beta * mu * u_mu
     atacom_lambda: float = 10.0     # error-correction gain [1/s]  (lambda * dt <= 1)
     atacom_tol: float = 1e-3        # lower bound of a slack variable
@@ -158,11 +177,12 @@ class ComposeEnv:
         self.cfg = cfg
         dev = torch.device(cfg.device)
         self.device = dev
-        self.n = 7
         self.n_envs = cfg.n_envs
-        self.kin = BatchedChainKinematics('xarm7', device=cfg.device, dtype=torch.float32, tcp_offset=cfg.tcp_offset)
+        self.kin = make_kin(cfg.robot, cfg.device, cfg.tcp_offset)
+        self.n = n = int(self.kin.lmt_lo.shape[0])
         self.lo = self.kin.lmt_lo.to(dev).clone(); self.hi = self.kin.lmt_up.to(dev).clone()
-        self.lo[1] = max(float(self.lo[1]), math.radians(-117.0)); self.hi[1] = min(float(self.hi[1]), math.radians(116.0))
+        if cfg.robot == 'xarm7':
+            self.lo[1] = max(float(self.lo[1]), math.radians(-117.0)); self.hi[1] = min(float(self.hi[1]), math.radians(116.0))
         self.gen = torch.Generator(device='cpu').manual_seed(cfg.seed)
         B = cfg.n_envs
         self.fam_names = list(cfg.families)
@@ -172,7 +192,7 @@ class ComposeEnv:
         self.fam_w = w / w.sum()
         assert cfg.n_sph == 2 and cfg.ineq_obs in ('legacy', 'typed', 'softmin', 'topk')
         # per-env task description
-        self.q = torch.zeros((B, 7), device=dev)
+        self.q = torch.zeros((B, n), device=dev)
         self.fam = torch.zeros(B, dtype=torch.long, device=dev)
         self.r_tool = torch.zeros((B, MAXP, 3), device=dev)         # tool points
         self.p_act = torch.zeros((B, MAXP), dtype=torch.bool, device=dev)
@@ -195,7 +215,8 @@ class ComposeEnv:
         self.ch_a = torch.zeros((B, NCH, 3), device=dev)             # cone/roll: tool-frame direction; wall: normal; band: +-e
         self.ch_c = torch.zeros((B, NCH, 3), device=dev)             # cone/roll: world axis; wall point; band start; ball centre
         self.ch_r = torch.zeros((B, NCH), device=dev)                # cone/roll: cos(theta); band half-width; ball radius
-        self.coll = ArmCollision(self.kin, dev)
+        self.coll = ArmCollision(self.kin, dev) if cfg.robot == 'xarm7' else None
+        assert self.coll is not None or not any(tags & {'obs', 'dyn', 'wall'} for _, tags in self.fam_parsed), 'obstacle families need the arm capsules of the xArm7'
         self.prog_type = torch.zeros(B, dtype=torch.long, device=dev)   # 0 linear (dir), 1 angle about axis through centre
         self.prog_dir = torch.zeros((B, 3), device=dev)
         self.prog_c = torch.zeros((B, 3), device=dev)
@@ -206,15 +227,17 @@ class ComposeEnv:
         self.done_persistent = torch.zeros(B, dtype=torch.bool, device=dev)
         self.succ_latch = torch.zeros(B, dtype=torch.bool, device=dev)
         self.value_fn = None
+        self.exec_fn = None         # optional: (q, q_target) -> q reached; replaces the kinematic integration (compose/dyn_closed.py)
         # trainer compatibility
         self.L0 = torch.full((B,), cfg.L0, device=dev)
         self.goal_xy = torch.zeros((B, 2), device=dev); self.goal_xy[:, 0] = cfg.L0
         self.n_slots = dict(legacy=MAXR, typed=len(TYPED_ORDER), softmin=1, topk=cfg.ineq_k)[cfg.ineq_obs]
-        self.obs_dim = (7 + 7 + (28 if cfg.obs_projector else 0) + (3 * 7 if cfg.obs_rows else 0) + ((3 * MAXP) * 7 + 3 * MAXP if cfg.obs_rows_all else 0) + ((3 * MAXP) * 6 + 6 if cfg.obs_task_rows else 0) + 7 + 1 + self.n_slots * (1 + 7) + 1 + 1
+        self.obs_dim = (n + n + (n * (n + 1) // 2 if cfg.obs_projector else 0) + (3 * n if cfg.obs_rows else 0) + ((3 * MAXP) * n + 3 * MAXP if cfg.obs_rows_all else 0) + ((3 * MAXP) * 6 + 6 if cfg.obs_task_rows else 0) + n + 1 + self.n_slots * (1 + n) + 1 + 1
                         + (MAXP if cfg.obs_curvature else 0) + (self.n_slots if cfg.obs_drift else 0)
                         + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0) + (cfg.obs_geo_preview * NCH if cfg.obs_geo_preview > 0 else 0))
         self.q_prev = self.q.clone(); self.phi_prev = self.phi.clone(); self.rho_prev = torch.ones(B, device=dev); self.rate_prev = torch.ones(B, device=dev)
-        self.act_dim = 8
+        self.v_prev = torch.zeros((B, n), device=dev)
+        self.act_dim = n + 1
 
     # ------------------------------------------------------------ kinematics
     def _fk(self, q):
@@ -232,7 +255,7 @@ class ComposeEnv:
         self.value_fn = fn
 
     def _points(self, p, R, J, r_tool=None):
-        """World positions (B,MAXP,3) and Jacobians (B,MAXP,3,7) of the tool points."""
+        """World positions (B,MAXP,3) and Jacobians (B,MAXP,3,n) of the tool points."""
         rw = torch.einsum('bij,bkj->bki', R, self.r_tool if r_tool is None else r_tool)
         x = p.unsqueeze(1) + rw
         Jx = J[:, None, :3, :] - skew(rw) @ J[:, None, 3:, :]
@@ -242,9 +265,9 @@ class ComposeEnv:
         return v / v.norm(dim=-1, keepdim=True).clamp_min(1e-9)
 
     def _eq_rows(self, x, Jx):
-        """Stacked equality rows A (B,3*MAXP,7) and residuals (B,3*MAXP), zero rows where absent."""
+        """Stacked equality rows A (B,3*MAXP,n) and residuals (B,3*MAXP), zero rows where absent."""
         B = x.shape[0]
-        A = torch.zeros((B, MAXP, 3, 7), device=self.device); res = torch.zeros((B, MAXP, 3), device=self.device)
+        A = torch.zeros((B, MAXP, 3, self.n), device=self.device); res = torch.zeros((B, MAXP, 3), device=self.device)
         d = x - self.s_pt
         n = self.s_dir
         # plane: 1 row along the normal
@@ -267,16 +290,16 @@ class ComposeEnv:
         A[:, :, 0] = (N1.unsqueeze(-2) @ Jx).squeeze(-2) * act1.unsqueeze(-1).float()
         A[:, :, 1] = (N2.unsqueeze(-2) @ Jx).squeeze(-2) * act2.unsqueeze(-1).float()
         res[:, :, 0] = R1 * act1.float(); res[:, :, 1] = R2 * act2.float()
-        return A.reshape(B, 3 * MAXP, 7), res.reshape(B, 3 * MAXP)
+        return A.reshape(B, 3 * MAXP, self.n), res.reshape(B, 3 * MAXP)
 
     def _channels(self, p, R, J):
         """All inequality channels at the current state: margins m (B,NCH), joint-space
-        gradients g (B,NCH,7), external drift rates d (B,NCH) and the active mask.
+        gradients g (B,NCH,n), external drift rates d (B,NCH) and the active mask.
         Inactive channels: m = 1, g = 0.  Cone-type margins are normalised by their
         tolerance (1 - cos theta); distance-type margins by coll_scale."""
         cfg = self.cfg; B = p.shape[0]; dev = self.device
         act = self.ch_act
-        m = torch.ones((B, NCH), device=dev); g = torch.zeros((B, NCH, 7), device=dev); d = torch.zeros((B, NCH), device=dev)
+        m = torch.ones((B, NCH), device=dev); g = torch.zeros((B, NCH, self.n), device=dev); d = torch.zeros((B, NCH), device=dev)
         x, Jx = self._points(p, R, J)
         # cones (tool direction ch_a within the cone of world axis ch_c, cos ch_r): m = (u.n - c)/(1-c), grad = (u x n)^T J_w
         for k in (CH_CONE, CH_ROLL):
@@ -330,7 +353,7 @@ class ComposeEnv:
         return torch.where(a, mn, torch.ones_like(mn)), g[bi, kk] * a.unsqueeze(-1).float(), d[bi, kk] * a.float(), a
 
     def _slots(self, m, g, d, act, mode):
-        """Map the channels to observation slots: (m (B,S), g (B,S,7), drift (B,S), act (B,S))."""
+        """Map the channels to observation slots: (m (B,S), g (B,S,n), drift (B,S), act (B,S))."""
         if mode == 'legacy':
             keys = ('cone', 'coll')
         elif mode == 'typed':
@@ -373,7 +396,7 @@ class ComposeEnv:
             # QP: min |v - v_cmd|^2 over v = v_cmd + sum_i lam_i P g_i, lam >= 0, s.t. g_i.v + d_i >= -alpha (m_i - m_safe);
             # Hildreth's dual coordinate ascent (cyclic, multipliers may decrease again), all channels
             B, K = m.shape
-            pg = (P.unsqueeze(1) @ g.unsqueeze(-1)).squeeze(-1)                         # (B,K,7)
+            pg = (P.unsqueeze(1) @ g.unsqueeze(-1)).squeeze(-1)                         # (B,K,n)
             den = (g * pg).sum(-1).clamp_min(1e-6); ok = act & ((g * pg).sum(-1) > 1e-6)
             lam = torch.zeros((B, K), device=self.device)
             b = -(cfg.clip_alpha * (m - cfg.clip_margin) + d)
@@ -399,11 +422,14 @@ class ComposeEnv:
         return v
 
     def _projector(self, A):
-        """P = I - A^+ A for the active rows (damped least squares), (B,7,7)."""
+        """P = I - A^+ A for the active rows (damped least squares), (B,n,n)."""
+        if self.cfg.pinv_rtol > 0:
+            Ap = torch.linalg.pinv(A, rtol=self.cfg.pinv_rtol)
+            return torch.eye(self.n, device=self.device) - Ap @ A, Ap
         AAt = A @ A.transpose(1, 2)
         eye = torch.eye(AAt.shape[1], device=self.device)
         Ap = A.transpose(1, 2) @ torch.linalg.solve(AAt + 1e-6 * eye, torch.eye(AAt.shape[1], device=self.device).expand_as(AAt))
-        return torch.eye(7, device=self.device) - Ap @ A, Ap
+        return torch.eye(self.n, device=self.device) - Ap @ A, Ap
 
     def _grad_phi(self, p, R, J):
         x, Jx = self._points(p, R, J)
@@ -432,7 +458,7 @@ class ComposeEnv:
         g = self.gen
         fam = torch.multinomial(self.fam_w, n, replacement=True, generator=g).to(dev)
         # start configuration away from the limits
-        u = torch.rand((n, 7), generator=g).to(dev)
+        u = torch.rand((n, self.n), generator=g).to(dev)
         q = self.lo + (self.hi - self.lo) * (cfg.jl_start_margin + (1 - 2 * cfg.jl_start_margin) * u)
         p, R, J = self._fk(q)
         r_tool = torch.zeros((n, MAXP, 3), device=dev); p_act = torch.zeros((n, MAXP), dtype=torch.bool, device=dev)
@@ -632,6 +658,8 @@ class ComposeEnv:
         self.phi[rows] = self.phi0[rows]
         self.steps[rows] = 0; self.done_persistent[rows] = False; self.succ_latch[rows] = False
         self.q_prev[rows] = q; self.phi_prev[rows] = self.phi[rows]; self.rho_prev[rows] = 1.0; self.rate_prev[rows] = 1.0
+        if hasattr(self, 'v_prev'):
+            self.v_prev[rows] = 0.0
 
     # ------------------------------------------------------------- obs/step
     def _obs(self):
@@ -644,6 +672,7 @@ class ComposeEnv:
         pg = gphi if cfg.interface in ('e2e', 'task') else (P @ gphi.unsqueeze(-1)).squeeze(-1)
         rate = pg.norm(dim=1, keepdim=True)
         pg_dir = pg / rate.clamp_min(1e-6)
+        pg_obs = [pg_dir, rate] if not cfg.obs_pg_raw else [gphi / gphi.norm(dim=1, keepdim=True).clamp_min(1e-6), gphi.norm(dim=1, keepdim=True)]
         mc, gc, dc, ac = self._channels(p, R, J)
         m, gm, dm, am = self._slots(mc, gc, dc, ac, cfg.ineq_obs)
         self.m_drift = dm
@@ -652,7 +681,7 @@ class ComposeEnv:
         ract = am.float()
         m_obs = torch.where(am, m.clamp(-1, 1), torch.ones_like(m))
         q_bar = 2 * (self.q - self.lo) / (self.hi - self.lo) - 1
-        iu = torch.triu_indices(7, 7, device=self.device)
+        iu = torch.triu_indices(self.n, self.n, device=self.device)
         parts = [q_bar, 1 - q_bar.abs()]
         if cfg.obs_projector:
             parts.append(P[:, iu[0], iu[1]])
@@ -667,7 +696,7 @@ class ComposeEnv:
         if cfg.obs_task_rows:      # A = T J and grad Phi = t J for the tool twist, so T = A J^+ and t = grad Phi J^+
             tphi = (gphi.unsqueeze(1) @ Jp).squeeze(1)
             parts += [(A @ Jp).reshape(A.shape[0], -1), tphi / tphi.norm(dim=1, keepdim=True).clamp_min(1e-6)]
-        parts += [pg_dir, rate, m_obs, (pgm * ract.unsqueeze(-1)).reshape(A.shape[0], -1),
+        parts += pg_obs + [m_obs, (pgm * ract.unsqueeze(-1)).reshape(A.shape[0], -1),
                   (res.norm(dim=1) / cfg.drift_tol).unsqueeze(1),
                   ((self.phi - self.phi0) / cfg.L0).unsqueeze(1)]
         if cfg.obs_drift:
@@ -676,7 +705,7 @@ class ComposeEnv:
             # direction of each point's motion under the projected progress velocity, and the normal
             # curvature of its set along that direction: 0 for planes/lines, 1/R on a sphere,
             # (1 - (t.a)^2)/R on a cylinder
-            tdir = (Jx @ pg_dir.view(-1, 1, 7, 1)).squeeze(-1)
+            tdir = (Jx @ pg_dir.view(-1, 1, self.n, 1)).squeeze(-1)
             tdir = tdir / tdir.norm(dim=-1, keepdim=True).clamp_min(1e-6)
             ta = (tdir * self.s_dir).sum(-1)
             inv_r = 1.0 / self.s_rad.clamp_min(1e-3)
@@ -696,47 +725,47 @@ class ComposeEnv:
         return torch.cat(parts, 1)
 
     def _atacom_velocity(self, u, A, res, mc, gc):
-        """Joint velocity (B,7) of the ATACOM action mapping for the action u (B,7) in [-1,1]; only the first
-        d = 7 - E entries are used, E being the number of equality rows of the task.
-        Constraints: equality rows l(q) = res (Jacobian A); inequalities k(q) <= 0: joint limits (14 rows, radians)
+        """Joint velocity (B,n) of the ATACOM action mapping for the action u (B,n) in [-1,1]; only the first
+        d = n - E entries are used, E being the number of equality rows of the task.
+        Constraints: equality rows l(q) = res (Jacobian A); inequalities k(q) <= 0: joint limits (2 n rows, radians)
         and the active inequality channels (k = -m, Jacobian -g).  Slack mu = max(-k, tol), slack dynamics
         mu_dot = beta mu u_mu, so J_u = [[J_k, beta diag(mu)], [A, 0]] and c = [k + mu; res].
         Control [u_s; u_mu] = -lambda J_u^+ c + B alpha with B an orthonormal basis of ker J_u rotated (Procrustes)
         towards the first d joint axes; the joint part is scaled uniformly into the velocity limits."""
-        cfg = self.cfg; dev = self.device; B = u.shape[0]
+        cfg = self.cfg; dev = self.device; B = u.shape[0]; nq = self.n
         q = self.q
         dj = cfg.atacom_jl_margin * (self.hi - self.lo)
-        k_jl = torch.cat([q - self.hi + dj, self.lo - q + dj], 1); J_jl = torch.cat([torch.eye(7, device=dev), -torch.eye(7, device=dev)], 0).expand(B, 14, 7)
+        k_jl = torch.cat([q - self.hi + dj, self.lo - q + dj], 1); J_jl = torch.cat([torch.eye(nq, device=dev), -torch.eye(nq, device=dev)], 0).expand(B, 2 * nq, nq)
         act = self.ch_act
         k_ch = torch.where(act, -mc * cfg.coll_scale, -torch.ones_like(mc)); J_ch = -gc * cfg.coll_scale * act.unsqueeze(-1).float()
         k = torch.cat([k_jl, k_ch], 1); Jk = torch.cat([J_jl, J_ch], 1); K = k.shape[1]
         mu = (-k).clamp_min(cfg.atacom_tol)
         row_on = A.norm(dim=-1) > 1e-9; E = row_on.sum(1)
-        v = torch.zeros((B, 7), device=dev)
+        v = torch.zeros((B, nq), device=dev)
         for e in torch.unique(E).tolist():
-            idx = torch.nonzero(E == e).squeeze(1); n = idx.shape[0]; d = 7 - e
+            idx = torch.nonzero(E == e).squeeze(1); n = idx.shape[0]; d = nq - e
             Ae = A[idx]; re = res[idx]
             if e > 0:      # gather the active rows (their number is e for every member of the group)
                 order = torch.argsort(row_on[idx].float(), dim=1, descending=True, stable=True)[:, :e]
-                Ae = torch.gather(Ae, 1, order.unsqueeze(-1).expand(n, e, 7)); re = torch.gather(re, 1, order)
+                Ae = torch.gather(Ae, 1, order.unsqueeze(-1).expand(n, e, nq)); re = torch.gather(re, 1, order)
             else:
                 Ae = Ae[:, :0]; re = re[:, :0]
-            Ju = torch.zeros((n, K + e, 7 + K), device=dev)
-            Ju[:, :K, :7] = Jk[idx]; Ju[:, :K, 7:] = torch.diag_embed(cfg.atacom_beta * mu[idx]); Ju[:, K:, :7] = Ae
+            Ju = torch.zeros((n, K + e, nq + K), device=dev)
+            Ju[:, :K, :nq] = Jk[idx]; Ju[:, :K, nq:] = torch.diag_embed(cfg.atacom_beta * mu[idx]); Ju[:, K:, :nq] = Ae
             c = torch.cat([k[idx] + mu[idx], re], 1)
             U_, S_, Vh = torch.linalg.svd(Ju, full_matrices=True)
             Sinv = torch.where(S_ > 1e-6, 1.0 / S_, torch.zeros_like(S_))
             pinv_c = (Vh[:, :K + e].transpose(1, 2) @ (Sinv.unsqueeze(-1) * (U_.transpose(1, 2) @ c.unsqueeze(-1)))).squeeze(-1)
-            Bn = Vh[:, K + e:].transpose(1, 2)                                   # (n, 7+K, d) orthonormal basis of the kernel
+            Bn = Vh[:, K + e:].transpose(1, 2)                                   # (n, nq+K, d) orthonormal basis of the kernel
             if d > 0:
-                T = torch.zeros((7 + K, d), device=dev); T[:d, :d] = torch.eye(d, device=dev)
+                T = torch.zeros((nq + K, d), device=dev); T[:d, :d] = torch.eye(d, device=dev)
                 W, _, Zh = torch.linalg.svd(Bn.transpose(1, 2) @ T)
                 Bn = Bn @ (W @ Zh)
-                us = (Bn @ (u[idx, :d] * cfg.qd_max).unsqueeze(-1)).squeeze(-1)[:, :7]
+                us = (Bn @ (u[idx, :d] * cfg.qd_max).unsqueeze(-1)).squeeze(-1)[:, :nq]
             else:
-                us = torch.zeros((n, 7), device=dev)
+                us = torch.zeros((n, nq), device=dev)
             us = us / (us.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
-            corr = -cfg.atacom_lambda * pinv_c[:, :7]
+            corr = -cfg.atacom_lambda * pinv_c[:, :nq]
             vv = us + corr
             v[idx] = vv / (vv.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
         return v
@@ -763,7 +792,7 @@ class ComposeEnv:
         return torch.cat(out, 1)
 
     def _law_velocity(self, q):
-        """Clipped progress law at q (self.q must equal q): velocity (B,7) and the attainable rate |P grad Phi|."""
+        """Clipped progress law at q (self.q must equal q): velocity (B,n) and the attainable rate |P grad Phi|."""
         cfg = self.cfg
         p, R, J = self._fk(q); x, Jx = self._points(p, R, J)
         A, res = self._eq_rows(x, Jx); P, Ap = self._projector(A)
@@ -809,9 +838,9 @@ class ComposeEnv:
         a = actions.clamp(-1, 1).to(self.device)
         active = ~self.done_persistent
         P, Ap, A, res, x0, mc, gc, dc = self._cache
-        u = a[:, :7]
+        u = a[:, :self.n]
         xi = u / u.norm(dim=1, keepdim=True).clamp_min(1e-6)
-        rho = 0.5 * (a[:, 7] + 1)
+        rho = 0.5 * (a[:, self.n] + 1)
         e2e = cfg.interface in ('e2e', 'task'); atacom = cfg.interface == 'atacom'
         if atacom:
             v = self._atacom_velocity(u, A, res, mc, gc)
@@ -840,6 +869,11 @@ class ComposeEnv:
                 v = torch.where(bad, 0.5 * v if it < cfg.clip_check - 1 else torch.zeros_like(v), v)   # last resort: stand still
         else:
             v = v.clamp(-cfg.qd_max, cfg.qd_max)
+        if cfg.acc_max > 0:      # bound on the change of the realised joint velocity (v_prev: realised velocity of the last step)
+            vc = self.v_prev + (v - self.v_prev).clamp(-cfg.acc_max * cfg.dt, cfg.acc_max * cfg.dt)
+            if not e2e and not atacom:      # back into the null space; the component of v along the rows (the hold term) is kept
+                vc = vc - (Ap @ (A @ (vc - v).unsqueeze(-1))).squeeze(-1)
+            v = vc
         q_new = (self.q + cfg.dt * v).clamp(self.lo, self.hi)
         # Newton projection back onto the constraint set (removes the second-order drift of the Euler step)
         for _ in range(0 if e2e else 2):
@@ -848,9 +882,13 @@ class ComposeEnv:
             A2, res2 = self._eq_rows(x2, Jx2)
             _, Ap2 = self._projector(A2)
             q_new = (q_new - (Ap2 @ res2.unsqueeze(-1)).squeeze(-1)).clamp(self.lo, self.hi)
+        if self.exec_fn is not None:
+            q_new = self.exec_fn(self.q, q_new)
         frozen = self.succ_latch & active
         self.sph_c = self.sph_c + cfg.dt * self.sph_v * (active & ~frozen).view(-1, 1, 1).float()
         q_new = torch.where((active & ~frozen).unsqueeze(1), q_new, self.q)
+        if cfg.acc_max > 0:
+            self.v_prev = (q_new - self.q) / cfg.dt
         self.q_prev = self.q; self.phi_prev = self.phi; self.rho_prev = rho
         self.q = q_new
         p, R, J = self._fk(self.q)

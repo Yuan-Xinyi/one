@@ -188,7 +188,7 @@ def f_pen_cyl(ax):
 
 
 def f_pen_line(ax):
-    line(ax, EX, half=0.165); p = np.array([-0.02, 0.0, 0.0]); pen(ax, p, unit([0.35, -0.45, 1.0]), L=0.18); tag(ax, p, '$p_1$', -4, -17)     # the line itself: apart from pen-two planes
+    line(ax, EX, half=0.165); p = np.array([-0.02, 0.0, 0.0]); pen(ax, p, PEN); tag(ax, p, '$p_1$', -4, -17)     # the line itself: apart from pen-two planes
 
 
 def f_pen_two_planes(ax):
@@ -212,7 +212,7 @@ def f_brush_line(ax):
 
 # name, function, centre of the window on the page [m], rows
 BASIC = [('Plane', g_plane, (0.0, 0.04), 1), ('Sphere', g_sphere, (0.02, 0.035), 1), ('Cylinder', g_cyl, (0.0, 0.035), 1), ('Line', g_line, (-0.0105, 0.0), 2)]
-FAMILY = [('Pen–Plane', f_pen_plane, (0.0, 0.05), 1), ('Pen–Sphere', f_pen_sphere, (0.007, 0.05), 1), ('Pen–Cylinder', f_pen_cyl, (0.0, 0.046), 1), ('Pen–Line', f_pen_line, (0.0, 0.055), 2),
+FAMILY = [('Pen–Plane', f_pen_plane, (0.0, 0.05), 1), ('Pen–Sphere', f_pen_sphere, (0.007, 0.05), 1), ('Pen–Cylinder', f_pen_cyl, (0.0, 0.046), 1), ('Pen–Line', f_pen_line, (0.0, 0.045), 2),
           ('Pen–Two Planes', f_pen_two_planes, (-0.0105, 0.01), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.035), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.047), 3), ('Brush–Line', f_brush_line, (-0.0105, 0.03), 4)]
 
 

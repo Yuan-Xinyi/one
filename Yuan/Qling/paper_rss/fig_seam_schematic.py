@@ -2,15 +2,19 @@
 four basic constraints, one figure each.  The geometry is the one of compose/demo_seam.py (pipe radii, offset of the second
 torch point, torch poses solved from the four constraints); the pipes are ray-cast with exact occlusion and the annotations
 are drawn on top.  Plain numpy + matplotlib; run from Yuan/Qling:
-    python paper_rss/fig_seam_schematic.py
+    python paper_rss/fig_seam_schematic.py                      # annotated figures
+    python paper_rss/fig_seam_schematic.py clean <dir>          # geometry only: no text, no arrows, transparent background
+    python paper_rss/fig_seam_schematic.py guides <dir>         # as clean, with the pipe axis and the radial segment of the row
 """
-import math, os, numpy as np, matplotlib
+import math, os, sys, numpy as np, matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from scipy.spatial import ConvexHull
 
-OUT = 'reports/fig_seam/schematic'; os.makedirs(OUT, exist_ok=True)
-plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'stix', 'font.size': 15, 'savefig.dpi': 200, 'pdf.fonttype': 42})
+MODE = sys.argv[1] if len(sys.argv) > 1 else 'full'                     # full | guides | clean
+OUT = sys.argv[2] if len(sys.argv) > 2 else 'reports/fig_seam/schematic'; os.makedirs(OUT, exist_ok=True)
+LW = 1.5                                                                # scale of all line widths
+plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'stix', 'font.size': 15, 'savefig.dpi': 300, 'pdf.fonttype': 42})
 RM, RB, LB = 0.110, 0.057, 0.10                       # main pipe, branch pipe, distance of the second torch point from the tip [m]
 DELTA = LB * math.cos(math.radians(20)) / math.sqrt(2)
 HALF, STUB = 0.25, 0.15                               # drawn main pipe (half length), branch pipe beyond the main surface
@@ -58,7 +62,7 @@ def cast(cyls, caps=True):
 
 
 def render(highlight=None, shell=None):
-    """RGB image of the two pipes.  highlight = (object index, colour): tinted surface and coloured outline.
+    """RGBA image of the two pipes (transparent where nothing is drawn).  highlight = (object index, colour): tinted surface and coloured outline.
     shell = (cylinder, colour): a translucent coaxial cylinder blended where it lies in front."""
     cyls = [(np.zeros(3), EX, RM, -HALF, HALF), (np.zeros(3), EZ, RB, 0.0, RM + STUB)]
     tau, idx, kind = cast(cyls)
@@ -69,9 +73,11 @@ def render(highlight=None, shell=None):
         if highlight and highlight[0] == k:
             col = 0.45 * rgb(highlight[1]) + 0.55 * np.ones(3)
         img[(idx == k) & (kind == 0)] = col; img[(idx == k) & (kind == 1)] = rgb(C['cap'])
+    alpha = (idx >= 0).astype(float)
     if shell:
         ts, _, _ = cast([shell[0]], caps=False); m = ts > tau + 1e-4
-        img[m] = 0.72 * img[m] + 0.28 * rgb(shell[1])
+        img[m & (idx >= 0)] = 0.72 * img[m & (idx >= 0)] + 0.28 * rgb(shell[1])
+        img[m & (idx < 0)] = rgb(shell[1]); alpha[m & (idx < 0)] = 0.28
     code = idx * 2 + kind; edge = np.zeros(tau.shape, bool); hl = np.zeros(tau.shape, bool)
     for ax in (0, 1):
         d = np.diff(code, axis=ax) != 0
@@ -83,17 +89,19 @@ def render(highlight=None, shell=None):
                 grow |= np.roll(obj, sh, ax) | np.roll(obj, -sh, ax)
         hl = edge & grow
     thick = edge.copy(); thl = hl.copy()
-    for sh in (1, 2):
+    for sh in range(1, int(round(2.5 * LW)) + 1):
         for ax in (0, 1):
             thick |= np.roll(edge, sh, ax) | np.roll(edge, -sh, ax); thl |= np.roll(hl, sh, ax) | np.roll(hl, -sh, ax)
-    img[thick] = rgb(C['ink'])
+    img[thick] = rgb(C['ink']); alpha[thick] = 1.0
     if highlight:
-        for sh in (3, 4):
+        for sh in range(int(round(2.5 * LW)) + 1, int(round(2.5 * LW)) + 3):
             for ax in (0, 1):
                 thl |= np.roll(hl, sh, ax) | np.roll(hl, -sh, ax)
-        img[thl] = rgb(highlight[1])
+        img[thl] = rgb(highlight[1]); alpha[thl] = 1.0
     ny, nx = tau.shape
-    return img.reshape(ny // 2, 2, nx // 2, 2, 3).mean((1, 3)), tau
+    pre = np.concatenate([img * alpha[..., None], alpha[..., None]], -1).reshape(ny // 2, 2, nx // 2, 2, 4).mean((1, 3))     # premultiplied, 2x downsampling
+    pre[..., :3] = np.where(pre[..., 3:] > 1e-6, pre[..., :3] / np.clip(pre[..., 3:], 1e-6, None), 1.0)
+    return np.clip(pre, 0, 1), tau
 
 
 def visible(P, tau):
@@ -110,7 +118,7 @@ def curve(ax, P, tau, color, lw, ls='-', hidden=0.38, z=5):
         while j < len(P) - 1 and vis[j + 1] == vis[i]:
             j += 1
         seg = s[i:min(j + 2, len(P))]
-        ax.plot(seg[:, 0], seg[:, 1], color=color, lw=lw if vis[i] else lw * 0.75, ls=ls if vis[i] else (0, (2.5, 2)), alpha=1.0 if vis[i] else hidden,
+        ax.plot(seg[:, 0], seg[:, 1], color=color, lw=LW * (lw if vis[i] else lw * 0.75), ls=ls if vis[i] else (0, (2.5, 2)), alpha=1.0 if vis[i] else hidden,
                 solid_capstyle='round', zorder=z if vis[i] else z - 1)
         i = j + 1
 
@@ -119,37 +127,46 @@ def hull_outline(ax, c, a, R, s0, s1, color):
     th = np.linspace(0, 2 * np.pi, 181); e1 = unit(np.cross(a, [0.3, 0.5, 0.8])); e2 = np.cross(a, e1)
     ring = R * (np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2)
     pts = proj(np.concatenate([c + s0 * a + ring, c + s1 * a + ring])); h = ConvexHull(pts).vertices
-    ax.plot(*pts[np.append(h, h[0])].T, color=color, lw=1.8, ls=(0, (5, 3)), zorder=6)
+    ax.plot(*pts[np.append(h, h[0])].T, color=color, lw=1.8 * LW, ls=(0, (5, 3)), zorder=6)
     front = s1 if a @ V > 0 else s0; rim = proj(c + front * a + ring)
-    ax.plot(rim[:, 0], rim[:, 1], color=color, lw=1.2, ls=(0, (5, 3)), alpha=0.8, zorder=6)
+    ax.plot(rim[:, 0], rim[:, 1], color=color, lw=1.2 * LW, ls=(0, (5, 3)), alpha=0.8, zorder=6)
 
 
 def draw_torch(ax, p1, p2, alpha=1.0, dots=True):
     d = unit(p2 - p1); s = proj(np.array([p1, p1 + 0.21 * d]))
-    ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=7, solid_capstyle='round', alpha=alpha, zorder=8)
+    ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LW, solid_capstyle='round', alpha=alpha, zorder=8)
     if dots:
         for p in (p1, p2):
-            ax.plot(*proj(p), 'o', ms=9, mfc='white', mec=C['ink'], mew=2.0, zorder=9, alpha=alpha)
+            ax.plot(*proj(p), 'o', ms=8 * LW, mfc='white', mec=C['ink'], mew=1.8 * LW, zorder=9, alpha=alpha)
 
 
 def label(ax, P, text, off, color=C['ink'], size=17, box=True):
+    if MODE != 'full':
+        return
     s = proj(P)
     ax.text(s[0] + off[0], s[1] + off[1], text, color=color, fontsize=size, ha='center', va='center', zorder=12,
             bbox=dict(boxstyle='round,pad=0.12', fc='white', ec='none', alpha=0.88) if box else None)
 
 
 def arrow(ax, P, d, length, color):
+    if MODE != 'full':
+        return
     a, b = proj(P), proj(P + length * unit(d))
     ax.annotate('', xy=b, xytext=a, arrowprops=dict(arrowstyle='-|>', color=color, lw=2.6, mutation_scale=20, shrinkA=4, shrinkB=0), zorder=10)
 
 
 def canvas(img):
-    fig = plt.figure(figsize=(7.2, 7.9)); ax = fig.add_axes([0.0, 0.105, 1.0, 0.795])
+    if MODE == 'full':
+        fig = plt.figure(figsize=(7.2, 7.9)); ax = fig.add_axes([0.0, 0.105, 1.0, 0.795])
+    else:                       # the drawing alone, on a transparent page
+        fig = plt.figure(figsize=(7.2, 7.2 * (WIN[3] - WIN[2]) / (WIN[1] - WIN[0]))); ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
     ax.imshow(img, extent=WIN, interpolation='bilinear', zorder=0); ax.set_xlim(WIN[0], WIN[1]); ax.set_ylim(WIN[2], WIN[3]); ax.axis('off')
     return fig, ax
 
 
 def header(fig, chip, color, formula, sub):
+    if MODE != 'full':
+        return
     if chip:
         fig.text(0.035, 0.962, chip, fontsize=19, color='white', fontweight='bold', va='center', bbox=dict(boxstyle='round,pad=0.25', fc=color, ec='none'))
         fig.text(0.175, 0.962, formula, fontsize=21, color=color, va='center')
@@ -159,7 +176,9 @@ def header(fig, chip, color, formula, sub):
 
 
 def axis_line(ax, a, s0, s1, name, at, off):
-    s = proj(np.array([s0 * a, s1 * a])); ax.plot(s[:, 0], s[:, 1], color='#333333', lw=1.1, ls=(0, (7, 2.5, 1.5, 2.5)), zorder=6)
+    if MODE == 'clean':
+        return
+    s = proj(np.array([s0 * a, s1 * a])); ax.plot(s[:, 0], s[:, 1], color='#333333', lw=1.1 * LW, ls=(0, (7, 2.5, 1.5, 2.5)), zorder=6)
     label(ax, at * a, name, off, color='#333333', size=16)
 
 
@@ -182,8 +201,9 @@ def fig_row(k):
         hull_outline(ax, shell[0][0], shell[0][1], R, shell[0][3], shell[0][4], col)
     axis_line(ax, a, *((-HALF - 0.03, HALF + 0.03, '$a_m$', HALF + 0.03, (0.018, 0.012)) if main else (-0.02, RM + STUB + 0.05, '$a_b$', RM + STUB + 0.05, (0.016, -0.012))))
     foot = (pt @ a) * a; n = unit(pt - foot)
-    s = proj(np.array([foot, pt])); ax.plot(s[:, 0], s[:, 1], color=col, lw=2.0, ls=(0, (4, 2)), zorder=7)
-    ax.plot(*proj(foot), 'o', ms=6, color=col, zorder=7)
+    if MODE != 'clean':
+        s = proj(np.array([foot, pt])); ax.plot(s[:, 0], s[:, 1], color=col, lw=2.0 * LW, ls=(0, (4, 2)), zorder=7)
+        ax.plot(*proj(foot), 'o', ms=6 * LW, color=col, zorder=7)
     draw_torch(ax, P1, P2)
     arrow(ax, pt, n, 0.075, col)
     side = unit(np.cross(n, V)); so = proj(side) * 0.0   # label offsets are given in screen coordinates
@@ -195,9 +215,10 @@ def fig_row(k):
            {1: 'torch tip on the main pipe', 2: 'torch tip on the branch pipe', 3: r'second torch point at the height $\delta$ above the main pipe',
             4: r'second torch point at the distance $\delta$ from the branch pipe'}[k])
     Rr = dict([(1, 'R_m'), (2, 'R_b'), (3, r'R_m-\delta'), (4, r'R_b-\delta')])[k]
-    fig.text(0.965, 0.05, rf'row of $A$:  $n_{k}^{{\top}}J_{{p_{1 if k <= 2 else 2}}}$        residual:  $d_{k}-{Rr}$', fontsize=17, color=col, ha='right', va='center')
+    if MODE == 'full':
+        fig.text(0.965, 0.05, rf'row of $A$:  $n_{k}^{{\top}}J_{{p_{1 if k <= 2 else 2}}}$        residual:  $d_{k}-{Rr}$', fontsize=17, color=col, ha='right', va='center')
     for ext in ('png', 'pdf'):
-        fig.savefig(f'{OUT}/row{k}.{ext}')
+        fig.savefig(f'{OUT}/row{k}.{ext}', transparent=MODE != 'full')
     plt.close(fig); print(f'row{k}')
 
 
@@ -211,11 +232,12 @@ def fig_total():
     draw_torch(ax, P1, P2)
     label(ax, P1, '$p_1$', (-0.028, -0.008), size=19); label(ax, P2, '$p_2$', (-0.006, 0.030), size=19)
     header(fig, None, None, 'The composed constraint: four rows together', 'neither the seam nor the torch direction is written; both follow from the rows')
-    fig.text(0.035, 0.094, r'saddle seam  =  rows 1 $\cap$ 2   (path of $p_1$)', fontsize=17, color=C['seam'], va='center')
-    fig.text(0.035, 0.056, r'path of $p_2$  =  rows 3 $\cap$ 4   (offset $\delta$)', fontsize=17, color=C['r3'], va='center')
-    fig.text(0.035, 0.018, r'torch direction $p_1\!\to p_2$:  all four rows and $|p_1p_2|=L$', fontsize=17, color=C['ink'], va='center')
+    if MODE == 'full':
+        fig.text(0.035, 0.094, r'saddle seam  =  rows 1 $\cap$ 2   (path of $p_1$)', fontsize=17, color=C['seam'], va='center')
+        fig.text(0.035, 0.056, r'path of $p_2$  =  rows 3 $\cap$ 4   (offset $\delta$)', fontsize=17, color=C['r3'], va='center')
+        fig.text(0.035, 0.018, r'torch direction $p_1\!\to p_2$:  all four rows and $|p_1p_2|=L$', fontsize=17, color=C['ink'], va='center')
     for ext in ('png', 'pdf'):
-        fig.savefig(f'{OUT}/total.{ext}')
+        fig.savefig(f'{OUT}/total.{ext}', transparent=MODE != 'full')
     plt.close(fig); print('total')
 
 

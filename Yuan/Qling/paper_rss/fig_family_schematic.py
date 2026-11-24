@@ -17,13 +17,14 @@ WIN_W = 0.43; WIN_H = WIN_W * PH / PW               # its window [m]
 LWM = 2.0 * PW / 7.2                                # line-width scale of fig_seam_schematic.py (slide mode) at this picture width
 SERIF = 'Tinos'                                     # metric-compatible with Times New Roman
 plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'cm', 'pdf.fonttype': 42})
-C = dict(plane='#157f8c', plane2='#6a62b4', sphere='#e0a021', cyl='#c8374f', line='#2a62b8', cap='#5b6260', ink='#1c1c1c')
+SET = '#2a62b8'                                     # one colour for all geometric sets
+C = dict(plane=SET, plane2=SET, sphere=SET, cyl=SET, line=SET, cap='#5b6260', ink='#1c1c1c')
 DOTS = (0, (0.05, 2.1))                             # round dots
 unit = lambda x: np.asarray(x, float) / np.linalg.norm(x)
 EX, EY, EZ = np.eye(3)
 V = unit([0.35, -0.80, 0.50]); RIGHT = unit(np.cross(EZ, V)); UP = np.cross(V, RIGHT)       # towards the viewer, screen axes
 proj = lambda P: np.stack([np.asarray(P) @ RIGHT, np.asarray(P) @ UP], -1)
-tint = lambda h, w=0.45: tuple(w * np.array(matplotlib.colors.to_rgb(h)) + (1 - w) * np.ones(3))
+tint = lambda h, w=0.30: tuple(w * np.array(matplotlib.colors.to_rgb(h)) + (1 - w) * np.ones(3))
 
 
 # ---- primitives -------------------------------------------------------------------------------------------------------------
@@ -129,7 +130,7 @@ PEN = unit([0.30, -0.10, 1.0])
 W_WALL = unit([0.0, 0.30, 1.0])                     # the second plane holds EX and W_WALL
 
 
-def two_planes(ax, c1=C['plane'], c2=C['plane2'], w1=0.45, w2=0.45, as_line=False):
+def two_planes(ax, c1=C['plane'], c2=C['plane2'], w1=0.20, w2=0.36, as_line=False):
     """Two planes through the X axis (the first level, the second leaning back).  as_line: their intersection as the thick line of the line set."""
     h1, hf, hw = 0.15, 0.105, 0.095           # the near half of the level plane is deeper (room for the labels)
     poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, -0.60, 0.0), tint(c2, w2), c2, 2.0)     # lower half of the second plane

@@ -20,6 +20,7 @@ from Yuan.IJRR.kinematics.batched_chain_kin import BatchedChainKinematics  # noq
 XARM_MESHES = os.path.join(IJRR_ROOT, 'one/robots/manipulators/xarm/xarm7/meshes')
 LINKS = ['link_base.stl'] + [f'link{i}.stl' for i in range(1, 8)]
 PED = 0.46
+ARM = (0.95, 0.95, 0.95)                # white arm, to set it apart from the grey pipes
 STEEL, STEEL2, BEAD, RED, DARK = (0.66, 0.69, 0.73), (0.74, 0.77, 0.80), (0.95, 0.45, 0.10), (0.85, 0.12, 0.12), (0.20, 0.20, 0.22)
 SHELL_M, SHELL_B = (0.35, 0.55, 0.90), (0.35, 0.75, 0.45)
 
@@ -81,7 +82,7 @@ def main():
     links = []
     if view == 'main':
         for fname in LINKS:
-            o = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname), rgb=(0.74, 0.74, 0.76)); o.attach_to(scene); links.append(o)
+            o = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname), rgb=ARM); o.attach_to(scene); links.append(o)
     body = ossop.cylinder(spos=(0, 0, 0), epos=(0, 0, tcp - 0.035), radius=0.011, segments=24, rgb=DARK); body.attach_to(scene)
     nozzle = ossop.cylinder(spos=(0, 0, 0), epos=(0, 0, 0.035), radius=0.0045, segments=16, rgb=(0.72, 0.45, 0.20)); nozzle.attach_to(scene)
 
@@ -112,7 +113,7 @@ def main():
         for f in ghosts:            # the whole arm with the torch at other instants of the episode, transparent
             j = int(round(f * (T - 1)))
             for i, fname in enumerate(LINKS):
-                g = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname), rgb=(0.74, 0.74, 0.76), alpha=galpha); g.attach_to(scene)
+                g = osso.SceneObject.from_file(os.path.join(XARM_MESHES, fname), rgb=ARM, alpha=galpha); g.attach_to(scene)
                 g.set_rotmat_pos(rotmat=tfs[j, i, :3, :3], pos=tfs[j, i, :3, 3])
             ossop.cylinder(spos=tuple(flange[j]), epos=tuple(tip[j] - 0.035 * zt[j]), radius=0.011, segments=24, rgb=DARK, alpha=galpha + 0.1).attach_to(scene)
             ossop.cylinder(spos=tuple(tip[j] - 0.035 * zt[j]), epos=tuple(tip[j]), radius=0.0045, segments=16, rgb=(0.72, 0.45, 0.20), alpha=galpha + 0.1).attach_to(scene)

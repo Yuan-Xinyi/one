@@ -144,7 +144,7 @@ def dynamics():
 
 
 def tau():
-    files = sorted(glob.glob('compose/runs/h3_tau/*.npz'))
+    files = sorted(glob.glob('compose/runs/h3_tau_n1024/*.npz'))
     if not files: return
     P('## 7 soft-min 温度（不等式通才，种子 1，已知可解任务）\n'); ref = {os.path.basename(f)[:-4]: np.load(f) for f in glob.glob('compose/runs/h3/*.npz')}
     fams = [k for k in ref['soft_s1'].files if '/' not in k]; solv = {f: np.any(np.stack([r[f].astype(bool) for r in ref.values() if f in r.files]), 0) for f in fams}

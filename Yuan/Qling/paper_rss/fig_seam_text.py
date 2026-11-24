@@ -7,7 +7,7 @@ import os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'reports/fig_seam/text'; os.makedirs(OUT + '/tex', exist_ok=True)
-COL = dict(r1='c8374f', r2='e0a021', r3='157f8c', r4='6a62b4', seam='e8641b', ink='1c1c1c', grey='333333')
+COL = dict(r1='c8374f', r2='e0a021', r3='157f8c', r4='6a62b4', seam='e8641b', ink='1c1c1c', grey='333333', line='2a62b8')
 PRE = (r'\documentclass[border=1pt]{standalone}' '\n' r'\usepackage{newtxtext,newtxmath}' '\n' r'\usepackage{xcolor}' '\n' r'\usepackage{tikz}' '\n'
        + ''.join(rf'\definecolor{{{k}}}{{HTML}}{{{v.upper()}}}' '\n' for k, v in COL.items()) + r'\begin{document}' '\n')
 SETS = {1: (1, 'm', 'R_m'), 2: (1, 'b', 'R_b'), 3: (2, 'm', r'R_m{+}\delta'), 4: (2, 'b', r'R_b{+}\delta')}
@@ -35,6 +35,16 @@ items += [('label_p1', 'ink', '$p_1$'), ('label_p2', 'ink', '$p_2$'), ('label_a_
           ('word_row_of_A', 'ink', 'row of $A$:'), ('word_residual', 'ink', 'residual:'),
           ('word_saddle_seam', 'seam', 'saddle seam'), ('word_path_of_p2', 'r3', 'path of $p_2$')]
 
+# the training constraint brush-line (fig_brush_schematic.py)
+items += [('brush_chip', None, r'\tikz[baseline=(n.base)]\node[fill=line,rounded corners=2pt,inner sep=3pt,text=white,font=\bfseries](n){brush--line};'),
+          ('brush_set', 'line', r'$p_1,\,p_2\in\mathcal{L}(c,\,a)$'), ('brush_set_p1', 'line', r'$p_1\in\mathcal{L}(c,\,a)$'), ('brush_set_p2', 'line', r'$p_2\in\mathcal{L}(c,\,a)$'),
+          ('brush_caption', 'grey', 'training constraint: both ends of the brush edge on one straight line'),
+          ('brush_rows', 'line', r'rows of $A$:\; $e_1^{\top}J_{p_i},\ e_2^{\top}J_{p_i}$ \; with $e_1,e_2\perp a$,\; $i=1,2$ \; (4 rows)'),
+          ('brush_rows_p1', 'line', r'$e_1^{\top}J_{p_1},\ e_2^{\top}J_{p_1}$'), ('brush_rows_p2', 'line', r'$e_1^{\top}J_{p_2},\ e_2^{\top}J_{p_2}$'),
+          ('brush_residual_p1', 'line', r'$e_j^{\top}(p_1-c),\ j=1,2$'), ('brush_residual_p2', 'line', r'$e_j^{\top}(p_2-c),\ j=1,2$'),
+          ('brush_free', 'ink', 'left to the brush: sliding along the line and rolling about it'),
+          ('label_a', 'line', '$a$'), ('label_c', 'line', '$c$'), ('label_e1', 'line', '$e_1$'), ('label_e2', 'line', '$e_2$'),
+          ('word_trained_on', 'ink', 'trained on'), ('word_runs_on', 'ink', 'runs without retraining on'), ('word_4_rows', 'ink', '4 rows'), ('word_3_free', 'ink', '3 free directions')]
 build = tempfile.mkdtemp(prefix='seam_text_')
 for name, col, body in items:
     tex = PRE + (rf'\textcolor{{{col}}}{{{body}}}' if col else body) + '\n' r'\end{document}' '\n'

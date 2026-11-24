@@ -6,8 +6,8 @@ annotations are drawn on top.  Plain numpy + matplotlib; run from Yuan/Qling:
     python paper_rss/fig_seam_schematic.py                      # annotated figures
     python paper_rss/fig_seam_schematic.py clean <dir>          # geometry only: no text, no arrows, transparent background
     python paper_rss/fig_seam_schematic.py guides <dir>         # as clean, with the pipe axis and the radial segment of the row
-    python paper_rss/fig_seam_schematic.py slide <dir> [width in inches, default 2.8]
-        # for slides: p_1, p_2 and n_k only, in 16 pt on white boxes at the natural size of the picture; two dotted lines per figure
+    python paper_rss/fig_seam_schematic.py slide <dir> [width in cm, default 5] [height in cm, default 3]
+        # for slides: p_1, p_2 and n_k only, in 16 pt (no box) at the natural size of the picture; two dotted lines per figure
         # (rows: the pipe axis and the normal through the tool point; total: the paths of p_1 and p_2); transparent background
 """
 import json, math, os, sys, numpy as np, matplotlib
@@ -17,7 +17,8 @@ from scipy.spatial import ConvexHull
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else 'full'                     # full | guides | clean | slide
 SLIDE = MODE == 'slide'
-FIGW = (float(sys.argv[3]) if len(sys.argv) > 3 else 2.8) if SLIDE else 7.2    # width of the figure [in]
+FIGW = (float(sys.argv[3]) if len(sys.argv) > 3 else 5.0) / 2.54 if SLIDE else 7.2      # width of the figure [in]
+FIGH = (float(sys.argv[4]) if len(sys.argv) > 4 else 3.0) / 2.54 if SLIDE else None     # height of the figure [in] (slide mode: the window is padded to this shape)
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'reports/fig_seam/schematic'; os.makedirs(OUT, exist_ok=True)
 LW = 2.0                                                                # scale of all line widths
 LWM = LW * FIGW / 7.2                                                   # the same for lines drawn in points (they keep their share of the drawing)
@@ -59,10 +60,17 @@ def window():
     """Screen window that holds the pipes, the enlarged cylinders and the torches of all figures (one window: the figures overlay)."""
     pts = [ring(0, EX, RM + DELTA, s) for s in (-HALF, HALF)] + [ring(0, EZ, RB + DELTA, RM + STUB)]
     pts += [np.array([TIP[j], TIP[j] + 0.21 * unit(BACK[j] - TIP[j])]) for j in (FRAME,) + GHOST]
-    if SLIDE:                   # the heads of the four normals and room for their labels
-        ends = proj(np.array([normal_end(k) for k in (1, 2, 3, 4)])); pts += [np.stack([e + 0.07 * np.array(o) for o in ((1, 1), (-1, 1), (1, -1), (-1, -1))]) @ np.stack([RIGHT, UP]) for e in ends]
+    if SLIDE:                   # the heads of the four normals
+        pts += [np.array([normal_end(k) for k in (1, 2, 3, 4)])]
     s = proj(np.concatenate(pts)); m = 0.02
-    return (s[:, 0].min() - m, s[:, 0].max() + m, s[:, 1].min() - m, s[:, 1].max() + m)
+    x0, x1, y0, y1 = s[:, 0].min() - m, s[:, 0].max() + m, s[:, 1].min() - m, s[:, 1].max() + m
+    if SLIDE:                   # padded to the shape of the picture
+        w, h = x1 - x0, y1 - y0; r = FIGW / FIGH
+        if w / h < r:
+            x0, x1 = 0.5 * (x0 + x1) - 0.5 * h * r, 0.5 * (x0 + x1) + 0.5 * h * r
+        else:
+            y0, y1 = 0.5 * (y0 + y1) - 0.5 * w / r, 0.5 * (y0 + y1) + 0.5 * w / r
+    return (x0, x1, y0, y1)
 
 
 WIN = window()
@@ -234,23 +242,41 @@ PSIS = np.linspace(0, 2 * np.pi, 721)
 DOTS = (0, (0.05, 2.1))            # round dots
 
 
-def place_tags(ax, items, obstacles):
-    """Slide mode: 16 pt labels on white boxes.  items: (anchor point, text, preferred direction on the page); every label goes to
-    the place around its anchor that is clear of the labels set before, of the obstacle points (page coordinates) and of the border."""
-    PT = (WIN[1] - WIN[0]) / (FIGW * 72); bw, bh = 14 * PT, 12 * PT; placed = []        # one point on the page [m], half size of a box
+def outline_pts(a, R, s0, s1, step):
+    """Points every `step` along the outline on the page of the cylinder about the axis a (through the origin)."""
+    pts = proj(np.concatenate([ring(0, a, R, s0), ring(0, a, R, s1)])); h = ConvexHull(pts).vertices; poly = pts[np.append(h, h[0])]
+    out = [poly[i] + np.linspace(0, 1, max(int(np.linalg.norm(poly[i + 1] - poly[i]) / step), 1), endpoint=False)[:, None] * (poly[i + 1] - poly[i]) for i in range(len(poly) - 1)]
+    return np.concatenate(out)
+
+
+def place_tags(ax, items, obstacles, shell=None):
+    """Slide mode: 16 pt labels.  items: (anchor point, text, preferred direction on the page); every label goes to the place around
+    its anchor that is clear of the labels set before, of the obstacle points (page coordinates), of the dark end faces and of the border."""
+    rr = np.sqrt(np.linspace(0.02, 1, 12))[:, None]; th = np.linspace(0, 2 * np.pi, 24, endpoint=False)[None]      # points on the two visible end faces
+    caps = []
+    for a, R, sv in ((EX, RM, HALF * np.sign(EX @ V)), (EZ, RB, RM + STUB)):
+        e1 = unit(np.cross(a, [0.3, 0.5, 0.8])); e2 = np.cross(a, e1)
+        caps.append(proj(sv * a + R * ((rr * np.cos(th)).reshape(-1, 1) * e1 + (rr * np.sin(th)).reshape(-1, 1) * e2)))
+    PT = (WIN[1] - WIN[0]) / (FIGW * 72)                # one point on the page [m]
+    lines = [outline_pts(EX, RM, -HALF, HALF, 4 * PT), outline_pts(EZ, RB, RM * 0.9, RM + STUB, 4 * PT)]      # the outlines of the pipes and of the enlarged cylinder
+    if shell:
+        lines.append(outline_pts(shell[1], shell[2], shell[3], shell[4], 4 * PT))
+    obstacles = np.concatenate([obstacles] + caps); soft = np.concatenate(lines)        # outlines count less than the torch, the dotted lines and the dark faces
+    bw, bh = 8 * PT, 7 * PT; placed = []                # half size of a label
     for P, text, pref in items:
         c0 = proj(P); best = None
-        for dist in (16 * PT, 21 * PT, 27 * PT):
+        for dist in (14 * PT, 18 * PT, 23 * PT):           # a label stays next to its point
             for ang in np.radians(np.arange(0, 360, 15)):
                 d = np.array([np.cos(ang), np.sin(ang)]); c = c0 + dist * d * np.array([1.0, 0.8])
-                cost = 100.0 * sum(abs(c[0] - q[0]) < 2 * bw and abs(c[1] - q[1]) < 2 * bh for q in placed)
-                cost += 30.0 * np.sum((np.abs(obstacles[:, 0] - c[0]) < bw + 2 * PT) & (np.abs(obstacles[:, 1] - c[1]) < bh + 2 * PT))
-                cost += 500.0 * (c[0] - bw < WIN[0] or c[0] + bw > WIN[1] or c[1] - bh < WIN[2] or c[1] + bh > WIN[3])
-                cost += 4.0 * (1 - d @ pref) + 0.6 * dist / (16 * PT)
+                cost = 1000.0 * sum(abs(c[0] - q[0]) < 2 * bw + PT and abs(c[1] - q[1]) < 2 * bh + PT for q in placed)
+                cost += 8.0 * np.sum((np.abs(obstacles[:, 0] - c[0]) < bw + 2 * PT) & (np.abs(obstacles[:, 1] - c[1]) < bh + 2 * PT))
+                cost += 1.5 * np.sum((np.abs(soft[:, 0] - c[0]) < bw) & (np.abs(soft[:, 1] - c[1]) < bh))
+                cost += 3000.0 * (c[0] - bw < WIN[0] or c[0] + bw > WIN[1] or c[1] - bh - 3 * PT < WIN[2] or c[1] + bh + 2 * PT > WIN[3])
+                cost += 4.0 * (1 - d @ pref) + 3.0 * dist / (14 * PT)
                 if best is None or cost < best[0]:
                     best = (cost, c)
         c = best[1]; placed.append(c)
-        ax.text(c[0], c[1], text, color=C['ink'], fontsize=16, ha='center', va='center', zorder=12, bbox=dict(boxstyle='square,pad=0.1', fc='white', ec='none'))
+        ax.text(c[0], c[1], text, color=C['ink'], fontsize=16, ha='center', va='center', zorder=12)       # no box: the text alone on the drawing
 
 
 def torch_items():
@@ -284,7 +310,9 @@ def fig_row(k):
     draw_torch(ax, tau, P1, P2)
     if SLIDE:
         items, obs = torch_items(); line = proj(foot) + np.linspace(0, 1, 40)[:, None] * (e2 - proj(foot))
-        place_tags(ax, [(end, f'$n_{k}$', dn)] + items, np.concatenate([obs, line, proj(np.array([P1, P2]))]))
+        keep = np.repeat(np.concatenate([proj(np.array([P1, P2])), e2[None]]), 15, axis=0)        # the tool points and the arrow head stay clear
+        s0, s1 = (-HALF - 0.03, HALF + 0.03) if main else (-0.02, RM + STUB + 0.05); axis = proj(np.linspace(s0, s1, 80)[:, None] * a)      # the dotted axis
+        place_tags(ax, [(end, f'$n_{k}$', dn)] + items, np.concatenate([obs, line, keep, axis]), shell=shell[0] if shell else None)
     arrow(ax, pt, n, 0.075, col)
     label(ax, pt + 0.075 * n, f'$n_{k}$', pt, col, 19, dist=0.022)
     mid = foot + 0.35 * (pt - foot); label(ax, mid, f'$d_{k}$', mid + np.cross(n, V) * 0.05, col, 17, dist=0.022)
@@ -313,7 +341,8 @@ def fig_total(solid_seam=False):
             draw_torch(ax, tau, TIP[j], BACK[j], alpha=0.5)
     draw_torch(ax, tau, P1, P2)
     if SLIDE:
-        items, obs = torch_items(); place_tags(ax, items, np.concatenate([obs, proj(seam(PSIS[::8])), proj(seam(PSIS[::8], RM + DELTA, RB + DELTA))]))
+        items, obs = torch_items(); keep = np.repeat(proj(np.array([P1, P2])), 15, axis=0)
+        place_tags(ax, items, np.concatenate([obs, keep, proj(seam(PSIS[::8])), proj(seam(PSIS[::8], RM + DELTA, RB + DELTA))]))
     side = np.cross(unit(P2 - P1), V) * 0.05
     label(ax, P1, '$p_1$', P1 + side, size=19); label(ax, P2, '$p_2$', P2 + side, size=19)
     header(fig, None, None, 'The composed constraint: four rows together', 'neither the seam nor the torch direction is written; both follow from the rows')

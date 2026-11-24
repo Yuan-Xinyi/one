@@ -6,16 +6,22 @@ annotations are drawn on top.  Plain numpy + matplotlib; run from Yuan/Qling:
     python paper_rss/fig_seam_schematic.py                      # annotated figures
     python paper_rss/fig_seam_schematic.py clean <dir>          # geometry only: no text, no arrows, transparent background
     python paper_rss/fig_seam_schematic.py guides <dir>         # as clean, with the pipe axis and the radial segment of the row
+    python paper_rss/fig_seam_schematic.py slide <dir> [width in inches, default 2.8]
+        # for slides: p_1, p_2 and n_k only, in 16 pt on white boxes at the natural size of the picture; two dotted lines per figure
+        # (rows: the pipe axis and the normal through the tool point; total: the paths of p_1 and p_2); transparent background
 """
 import json, math, os, sys, numpy as np, matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from scipy.spatial import ConvexHull
 
-MODE = sys.argv[1] if len(sys.argv) > 1 else 'full'                     # full | guides | clean
+MODE = sys.argv[1] if len(sys.argv) > 1 else 'full'                     # full | guides | clean | slide
+SLIDE = MODE == 'slide'
+FIGW = (float(sys.argv[3]) if len(sys.argv) > 3 else 2.8) if SLIDE else 7.2    # width of the figure [in]
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'reports/fig_seam/schematic'; os.makedirs(OUT, exist_ok=True)
 LW = 2.0                                                                # scale of all line widths
-plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'stix', 'font.size': 15, 'savefig.dpi': 300, 'pdf.fonttype': 42})
+LWM = LW * FIGW / 7.2                                                   # the same for lines drawn in points (they keep their share of the drawing)
+plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'cm' if SLIDE else 'stix', 'font.size': 15, 'savefig.dpi': 1200 if SLIDE else 300, 'pdf.fonttype': 42})
 C = dict(r1='#c8374f', r2='#e0a021', r3='#157f8c', r4='#6a62b4', seam='#e8641b', pipe='#cdd6da', cap='#5b6260', ink='#1c1c1c', green='#2e9a57')
 unit = lambda x: np.asarray(x, float) / np.linalg.norm(x)
 EX, EY, EZ = np.eye(3)                                # frame of the joint: main axis X, branch axis Z, both through the origin
@@ -29,7 +35,6 @@ V = unit(Q.T @ np.array(POSE['cam_dir'])); RIGHT = unit(np.cross(Q.T @ np.array(
 TIP = (np.array(POSE['tip']) - _c0) @ Q; BACK = (np.array(POSE['back']) - _c0) @ Q                                    # torch points of every frame, joint frame
 FRAME, GHOST = 102, (54,)             # frame shown in all figures (tip on the side of the viewer, torch in profile); further frame of the total figure
 P1, P2 = TIP[FRAME], BACK[FRAME]
-PPM = 4000                            # pixels per metre before the 2x downsampling
 proj = lambda P: np.stack([np.asarray(P) @ RIGHT, np.asarray(P) @ UP], -1)
 
 
@@ -38,15 +43,30 @@ def ring(c, a, R, s):
     return c + s * a + R * (np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2)
 
 
+def row_geo(k):
+    """Tool point, axis, foot of the tool point on the axis and unit normal of the basic constraint k."""
+    pt = P1 if k <= 2 else P2; a = EX if k in (1, 3) else EZ; foot = (pt @ a) * a
+    return pt, a, foot, unit(pt - foot)
+
+
+def normal_end(k, page=0.11):
+    """End of the drawn normal: `page` metres on the page beyond the tool point (the 3-D length makes up for the foreshortening)."""
+    pt, _, _, n = row_geo(k)
+    return pt + n * page / max(np.linalg.norm(proj(n)), 0.3)
+
+
 def window():
     """Screen window that holds the pipes, the enlarged cylinders and the torches of all figures (one window: the figures overlay)."""
     pts = [ring(0, EX, RM + DELTA, s) for s in (-HALF, HALF)] + [ring(0, EZ, RB + DELTA, RM + STUB)]
     pts += [np.array([TIP[j], TIP[j] + 0.21 * unit(BACK[j] - TIP[j])]) for j in (FRAME,) + GHOST]
+    if SLIDE:                   # the heads of the four normals and room for their labels
+        ends = proj(np.array([normal_end(k) for k in (1, 2, 3, 4)])); pts += [np.stack([e + 0.07 * np.array(o) for o in ((1, 1), (-1, 1), (1, -1), (-1, -1))]) @ np.stack([RIGHT, UP]) for e in ends]
     s = proj(np.concatenate(pts)); m = 0.02
     return (s[:, 0].min() - m, s[:, 0].max() + m, s[:, 1].min() - m, s[:, 1].max() + m)
 
 
 WIN = window()
+PPM = int(2 * FIGW * 1200 / (WIN[1] - WIN[0])) if SLIDE else 4000       # pixels per metre before the 2x downsampling
 
 
 def seam(psi, rm=RM, rb=RB):
@@ -100,7 +120,7 @@ def render(highlight=None, shell=None):
             for ax in (0, 1):
                 grow |= np.roll(obj, sh, ax) | np.roll(obj, -sh, ax)
         hl = edge & grow
-    thick = edge.copy(); thl = hl.copy(); n_e = int(round(2.5 * LW))
+    thick = edge.copy(); thl = hl.copy(); n_e = int(round(2.5 * LW * PPM / 4000))
     for sh in range(1, n_e + 1):
         for ax in (0, 1):
             thick |= np.roll(edge, sh, ax) | np.roll(edge, -sh, ax); thl |= np.roll(hl, sh, ax) | np.roll(hl, -sh, ax)
@@ -131,16 +151,17 @@ def curve(ax, P, tau, color, lw, ls='-', hidden=0.38, z=5, cap='round', alpha=1.
             j += 1
         seg = s[i:min(j + 2, len(P))]
         if vis[i] or hidden > 0:
-            ax.plot(seg[:, 0], seg[:, 1], color=color, lw=LW * (lw if vis[i] else lw * 0.75), ls=ls if vis[i] else hide_ls, alpha=alpha if vis[i] else hidden * alpha,
-                    solid_capstyle=cap, zorder=z if vis[i] else z - 1)
+            ax.plot(seg[:, 0], seg[:, 1], color=color, lw=LWM * (lw if vis[i] else lw * 0.75), ls=ls if vis[i] else hide_ls, alpha=alpha if vis[i] else hidden * alpha,
+                    solid_capstyle=cap, dash_capstyle='round' if (ls if vis[i] else hide_ls) == DOTS else 'butt', zorder=z if vis[i] else z - 1)
         i = j + 1
 
 
 def hull_outline(ax, c, a, R, s0, s1, color):
     pts = proj(np.concatenate([ring(c, a, R, s0), ring(c, a, R, s1)])); h = ConvexHull(pts).vertices
-    ax.plot(*pts[np.append(h, h[0])].T, color=color, lw=1.8 * LW, ls=(0, (5, 3)), zorder=6)
+    ls = '-' if SLIDE else (0, (5, 3))          # slide mode keeps dotted lines for the axis and the normal only
+    ax.plot(*pts[np.append(h, h[0])].T, color=color, lw=(1.3 if SLIDE else 1.8) * LWM, ls=ls, zorder=6)
     rim = proj(ring(c, a, R, s1 if a @ V > 0 else s0))
-    ax.plot(rim[:, 0], rim[:, 1], color=color, lw=1.2 * LW, ls=(0, (5, 3)), alpha=0.8, zorder=6)
+    ax.plot(rim[:, 0], rim[:, 1], color=color, lw=(1.0 if SLIDE else 1.2) * LWM, ls=ls, alpha=0.8, zorder=6)
 
 
 def draw_torch(ax, tau, p1, p2, alpha=1.0):
@@ -149,7 +170,7 @@ def draw_torch(ax, tau, p1, p2, alpha=1.0):
     curve(ax, P, tau, C['ink'], 6.5, hidden=0.0, z=8, alpha=alpha, cap='round')
     for p in (p1, p2):
         v = bool(visible(p, tau, tol=0.012)[0])
-        ax.plot(*proj(p), 'o', ms=8 * LW, mfc='white', mec=C['ink'], mew=1.8 * LW, zorder=9, alpha=alpha if v else 0.35 * alpha)
+        ax.plot(*proj(p), 'o', ms=8 * LWM, mfc='white', mec=C['ink'], mew=1.8 * LWM, zorder=9, alpha=alpha if v else 0.35 * alpha)
 
 
 def label(ax, P, text, away, color=C['ink'], size=17, dist=0.026):
@@ -169,7 +190,7 @@ def arrow(ax, P, d, length, color):
 
 
 def canvas(img):
-    w = 7.2; h = w * (WIN[3] - WIN[2]) / (WIN[1] - WIN[0])
+    w = FIGW; h = w * (WIN[3] - WIN[2]) / (WIN[1] - WIN[0])
     if MODE == 'full':          # bands of 0.85 in for the header and for the footer
         fig = plt.figure(figsize=(w, h + 1.7)); ax = fig.add_axes([0.0, 0.85 / (h + 1.7), 1.0, h / (h + 1.7)])
     else:                       # the drawing alone, on a transparent page
@@ -202,11 +223,41 @@ def footer(fig, lines):
 def axis_line(ax, a, s0, s1, name):
     if MODE == 'clean':
         return
-    s = proj(np.array([s0 * a, s1 * a])); ax.plot(s[:, 0], s[:, 1], color='#333333', lw=1.1 * LW, ls=(0, (7, 2.5, 1.5, 2.5)), zorder=6)
+    s = proj(np.array([s0 * a, s1 * a]))
+    if SLIDE:
+        ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=1.7 * LWM, ls=DOTS, dash_capstyle='round', zorder=6); return
+    ax.plot(s[:, 0], s[:, 1], color='#333333', lw=1.1 * LW, ls=(0, (7, 2.5, 1.5, 2.5)), zorder=6)
     label(ax, s1 * a, name, (s1 - 0.1) * a, color='#333333', size=16, dist=0.02)
 
 
 PSIS = np.linspace(0, 2 * np.pi, 721)
+DOTS = (0, (0.05, 2.1))            # round dots
+
+
+def place_tags(ax, items, obstacles):
+    """Slide mode: 16 pt labels on white boxes.  items: (anchor point, text, preferred direction on the page); every label goes to
+    the place around its anchor that is clear of the labels set before, of the obstacle points (page coordinates) and of the border."""
+    PT = (WIN[1] - WIN[0]) / (FIGW * 72); bw, bh = 14 * PT, 12 * PT; placed = []        # one point on the page [m], half size of a box
+    for P, text, pref in items:
+        c0 = proj(P); best = None
+        for dist in (16 * PT, 21 * PT, 27 * PT):
+            for ang in np.radians(np.arange(0, 360, 15)):
+                d = np.array([np.cos(ang), np.sin(ang)]); c = c0 + dist * d * np.array([1.0, 0.8])
+                cost = 100.0 * sum(abs(c[0] - q[0]) < 2 * bw and abs(c[1] - q[1]) < 2 * bh for q in placed)
+                cost += 30.0 * np.sum((np.abs(obstacles[:, 0] - c[0]) < bw + 2 * PT) & (np.abs(obstacles[:, 1] - c[1]) < bh + 2 * PT))
+                cost += 500.0 * (c[0] - bw < WIN[0] or c[0] + bw > WIN[1] or c[1] - bh < WIN[2] or c[1] + bh > WIN[3])
+                cost += 4.0 * (1 - d @ pref) + 0.6 * dist / (16 * PT)
+                if best is None or cost < best[0]:
+                    best = (cost, c)
+        c = best[1]; placed.append(c)
+        ax.text(c[0], c[1], text, color=C['ink'], fontsize=16, ha='center', va='center', zorder=12, bbox=dict(boxstyle='square,pad=0.1', fc='white', ec='none'))
+
+
+def torch_items():
+    """The labels of the two tool points (preferred on the side of the torch away from the joint) and the torch as an obstacle."""
+    d = unit(P2 - P1); side = proj(np.cross(d, V)); side = side / np.linalg.norm(side)
+    side = side if side @ (proj(P1) - proj([0, 0, RM])) > 0 else -side
+    return [(P1, '$p_1$', side), (P2, '$p_2$', side)], proj(P1 + np.linspace(0, 0.21, 30)[:, None] * d)
 
 
 def fig_row(k):
@@ -223,10 +274,17 @@ def fig_row(k):
         hull_outline(ax, shell[0][0], shell[0][1], R, shell[0][3], shell[0][4], col)
     axis_line(ax, a, *((-HALF - 0.03, HALF + 0.03, '$a_m$') if main else (-0.02, RM + STUB + 0.05, '$a_b$')))
     foot = (pt @ a) * a; n = unit(pt - foot)
-    if MODE != 'clean':
+    if MODE in ('full', 'guides'):
         s = proj(np.array([foot, pt])); ax.plot(s[:, 0], s[:, 1], color=col, lw=2.0 * LW, ls=(0, (4, 2)), zorder=7)
         ax.plot(*proj(foot), 'o', ms=6 * LW, color=col, zorder=7)
+    if SLIDE:                   # the normal: a dotted line from the axis through the tool point, with an open arrow head and its name
+        end = normal_end(k); e2 = proj(end); dn = unit(e2 - proj(pt)); s = np.array([proj(foot), e2 - 0.012 * dn])
+        ax.plot(s[:, 0], s[:, 1], color=col, lw=1.7 * LWM, ls=DOTS, dash_capstyle='round', zorder=7)
+        ax.annotate('', xy=e2, xytext=e2 - 0.02 * dn, arrowprops=dict(arrowstyle='->', color=col, lw=1.5 * LWM, mutation_scale=22 * LWM, shrinkA=0, shrinkB=0), zorder=10)
     draw_torch(ax, tau, P1, P2)
+    if SLIDE:
+        items, obs = torch_items(); line = proj(foot) + np.linspace(0, 1, 40)[:, None] * (e2 - proj(foot))
+        place_tags(ax, [(end, f'$n_{k}$', dn)] + items, np.concatenate([obs, line, proj(np.array([P1, P2]))]))
     arrow(ax, pt, n, 0.075, col)
     label(ax, pt + 0.075 * n, f'$n_{k}$', pt, col, 19, dist=0.022)
     mid = foot + 0.35 * (pt - foot); label(ax, mid, f'$d_{k}$', mid + np.cross(n, V) * 0.05, col, 17, dist=0.022)
@@ -238,29 +296,38 @@ def fig_row(k):
             4: r'second torch point at the distance $\delta$ from the branch pipe'}[k])
     Rr = dict([(1, 'R_m'), (2, 'R_b'), (3, r'R_m-\delta'), (4, r'R_b-\delta')])[k]
     footer(fig, [(rf'row of $A$:  $n_{k}^{{\top}}J_{{p_{1 if k <= 2 else 2}}}$        residual:  $d_{k}-{Rr}$', col)])
-    for ext in ('png', 'pdf'):
+    for ext in ('png',) if SLIDE else ('png', 'pdf'):
         fig.savefig(f'{OUT}/row{k}.{ext}', transparent=MODE != 'full')
     plt.close(fig); print(f'row{k}')
 
 
-def fig_total():
+def fig_total(solid_seam=False):
     img, tau = render(); fig, ax = canvas(img)
-    curve(ax, seam(PSIS, RM + DELTA, RB + DELTA), tau, C['r3'], 2.2, ls=(0, (4, 2.5)), hidden=0.45, z=6)
-    curve(ax, seam(PSIS), tau, C['seam'], 4.5, z=7)
-    for j in GHOST:
-        draw_torch(ax, tau, TIP[j], BACK[j], alpha=0.5)
+    if SLIDE:                   # the two paths as dotted lines (solid_seam: the seam as a solid line)
+        curve(ax, seam(PSIS, RM + DELTA, RB + DELTA), tau, C['r3'], 1.9, ls=DOTS, hidden=0.45, z=6, hide_ls=DOTS)
+        curve(ax, seam(PSIS), tau, C['seam'], 4.5 if solid_seam else 2.8, ls='-' if solid_seam else DOTS, z=7, hide_ls=DOTS)
+    else:
+        curve(ax, seam(PSIS, RM + DELTA, RB + DELTA), tau, C['r3'], 2.2, ls=(0, (4, 2.5)), hidden=0.45, z=6)
+        curve(ax, seam(PSIS), tau, C['seam'], 4.5, z=7)
+        for j in GHOST:
+            draw_torch(ax, tau, TIP[j], BACK[j], alpha=0.5)
     draw_torch(ax, tau, P1, P2)
+    if SLIDE:
+        items, obs = torch_items(); place_tags(ax, items, np.concatenate([obs, proj(seam(PSIS[::8])), proj(seam(PSIS[::8], RM + DELTA, RB + DELTA))]))
     side = np.cross(unit(P2 - P1), V) * 0.05
     label(ax, P1, '$p_1$', P1 + side, size=19); label(ax, P2, '$p_2$', P2 + side, size=19)
     header(fig, None, None, 'The composed constraint: four rows together', 'neither the seam nor the torch direction is written; both follow from the rows')
     footer(fig, [(r'saddle seam  =  rows 1 $\cap$ 2   (path of $p_1$)', C['seam']), (r'path of $p_2$  =  rows 3 $\cap$ 4   (offset $\delta$)', C['r3']),
                  (r'torch direction $p_1\!\to p_2$:  all four rows and $|p_1p_2|=L$', C['ink'])])
-    for ext in ('png', 'pdf'):
-        fig.savefig(f'{OUT}/total.{ext}', transparent=MODE != 'full')
-    plt.close(fig); print('total')
+    name = 'total_solid_seam' if solid_seam else 'total'
+    for ext in ('png',) if SLIDE else ('png', 'pdf'):
+        fig.savefig(f'{OUT}/{name}.{ext}', transparent=MODE != 'full')
+    plt.close(fig); print(name)
 
 
 if __name__ == '__main__':
     fig_total()
+    if SLIDE:
+        fig_total(solid_seam=True)
     for k in (1, 2, 3, 4):
         fig_row(k)

@@ -44,23 +44,23 @@ def fig_grammar():
     fig.savefig(f'{OUT}/fig_grammar.pdf'); plt.close(fig); print('fig_grammar')
 
 
-# ---------------------------------------------------------------- motivation: one composed constraint and its basic constraints
+# ---------------------------------------------------------------- Fig. 1: one composed constraint and its basic constraints
 def fig_motivation():
-    """Stills of compose/render_composed.py (episode compose/runs/demo_composed.npz: brush-line specialist, no retraining)."""
-    F = 'reports/fig_composed/'
-    fig = plt.figure(figsize=(3.45, 2.5))
-    ax = fig.add_axes([0.0, 0.16, 0.63, 0.76]); ax.imshow(crop(F + 'main.png', (150, 230, 1290, 1170))); ax.axis('off')
-    ax.set_title('(a) one constraint: wipe around\na pipe on a dome', fontsize=7.5, pad=2, linespacing=1.1)
-    for xy, xt, lab in (((0.45, 0.56), (0.17, 0.90), 'pipe'), ((0.20, 0.27), (0.30, 0.08), 'dome'), ((0.545, 0.385), (0.68, 0.10), 'pad'), ((0.335, 0.50), (0.07, 0.66), 'path')):
+    """Stills of compose/render_seam.py (episode compose/runs/demo_seam.npz: brush-line specialist, no retraining, one full turn)."""
+    F = 'reports/fig_seam/'
+    fig = plt.figure(figsize=(3.45, 2.42))
+    ax = fig.add_axes([0.0, 0.17, 0.645, 0.70]); ax.imshow(crop(F + 'main.png', (170, 195, 1560, 1200))); ax.axis('off')
+    ax.set_title('(a) one constraint: weld a branch\npipe onto a main pipe', fontsize=7.5, pad=2, linespacing=1.1)
+    for xy, xt, lab in (((0.55, 0.66), (0.70, 0.93), 'torch'), ((0.56, 0.47), (0.38, 0.24), 'branch pipe'), ((0.84, 0.44), (0.87, 0.80), 'main pipe')):
         ax.annotate(lab, xy=xy, xytext=xt, xycoords='axes fraction', fontsize=6.5, ha='center', va='center', bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.85),
                     arrowprops=dict(arrowstyle='-', color='#222222', lw=0.5, shrinkA=1, shrinkB=0))
-    for y0, f, box, lab in ((0.575, 'sphere.png', (500, 200, 1400, 830), '3 tool points on a sphere\n(face on the dome): 3 rows'),
-                            (0.16, 'cyl.png', (330, 300, 1290, 970), '2 tool points on a cylinder\n(edge against the pipe): 2 rows')):
-        a2 = fig.add_axes([0.655, y0 + 0.09, 0.34, 0.25]); a2.imshow(crop(F + f, box)); a2.axis('off')
-        a2.text(0.5, -0.04, lab, transform=a2.transAxes, ha='center', va='top', fontsize=6.2, color='#222222', linespacing=1.15)
-    fig.text(0.825, 0.955, '(b) its basic constraints', ha='center', va='center', fontsize=7.5)
-    fig.text(0.825, 0.545, '+', ha='center', va='center', fontsize=10)
-    fig.text(0.5, 0.105, 'stacked: 5 rows, 2 free directions of the 7-DoF arm', ha='center', va='center', fontsize=6.8)
+    for y0, f, box, lab in ((0.575, 'tip.png', (350, 130, 1350, 830), 'torch tip on 2 cylinders\n(the seam): 2 rows'),
+                            (0.165, 'back.png', (240, 60, 1340, 830), '2nd torch point on 2 enlarged\ncylinders (torch angle): 2 rows')):
+        a2 = fig.add_axes([0.66, y0 + 0.09, 0.335, 0.25]); a2.imshow(crop(F + f, box)); a2.axis('off')
+        a2.text(0.5, -0.04, lab, transform=a2.transAxes, ha='center', va='top', fontsize=6.0, color='#222222', linespacing=1.15)
+    fig.text(0.828, 0.955, '(b) its basic constraints', ha='center', va='center', fontsize=7.5)
+    fig.text(0.828, 0.548, '+', ha='center', va='center', fontsize=10)
+    fig.text(0.5, 0.105, 'stacked: 4 rows; the seam is followed for one full turn', ha='center', va='center', fontsize=6.8)
     fig.text(0.5, 0.035, 'executed by a policy trained on brush–line only, without retraining', ha='center', va='center', fontsize=6.8, color=C['green'])
     fig.savefig(f'{OUT}/fig_motivation.pdf'); plt.close(fig); print('fig_motivation')
 

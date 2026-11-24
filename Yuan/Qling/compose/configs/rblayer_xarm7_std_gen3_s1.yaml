@@ -1,0 +1,44 @@
+env:
+  device: cuda
+  kind: compose
+  n_envs: 4096
+  seed: 1
+  families:
+  - pen_plane
+  - pen_line
+  - face_plane
+  ineq_clip: true
+  clip_k: 8
+  clip_margin: 0.1
+  clip_jl: true
+  clip_check: 3
+  clip_passes: 4
+  L0: 0.4
+  max_steps: 200
+  jl_start_margin: 0.15
+ppo:
+  anneal_lr: true
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.01
+  gae_lambda: 0.95
+  gamma: 0.99
+  hidden_dim: 512
+  init_log_std: -0.5
+  learning_rate: 0.0003
+  max_grad_norm: 0.5
+  n_minibatches: 32
+  n_steps: 32
+  norm_adv: true
+  normalize_returns: true
+  squashed_entropy: true
+  target_kl: 0.02
+  total_timesteps: 40000000
+  update_epochs: 10
+  vf_coef: 0.5
+  torch_seed: 1
+train:
+  ckpt_every_n_updates: 10
+  eval_every: 4000000
+  eval_n_envs: 512
+  eval_seed: 42

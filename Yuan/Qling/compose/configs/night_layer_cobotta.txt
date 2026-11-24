@@ -1,0 +1,6 @@
+rblayer_cobotta_hard_gen3_s0
+rblayer_cobotta_hard_gen3_s1
+rblayer_cobotta_hard_gen3_s2
+rblayer_cobotta_std_gen3_s0
+rblayer_cobotta_std_gen3_s1
+rblayer_cobotta_std_gen3_s2

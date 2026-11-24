@@ -750,25 +750,55 @@ class ComposeEnv:
                 Ae = torch.gather(Ae, 1, order.unsqueeze(-1).expand(n, e, nq)); re = torch.gather(re, 1, order)
             else:
                 Ae = Ae[:, :0]; re = re[:, :0]
-            Ju = torch.zeros((n, K + e, nq + K), device=dev)
-            Ju[:, :K, :nq] = Jk[idx]; Ju[:, :K, nq:] = torch.diag_embed(cfg.atacom_beta * mu[idx]); Ju[:, K:, :nq] = Ae
-            c = torch.cat([k[idx] + mu[idx], re], 1)
-            U_, S_, Vh = torch.linalg.svd(Ju, full_matrices=True)
-            Sinv = torch.where(S_ > 1e-6, 1.0 / S_, torch.zeros_like(S_))
-            pinv_c = (Vh[:, :K + e].transpose(1, 2) @ (Sinv.unsqueeze(-1) * (U_.transpose(1, 2) @ c.unsqueeze(-1)))).squeeze(-1)
-            Bn = Vh[:, K + e:].transpose(1, 2)                                   # (n, nq+K, d) orthonormal basis of the kernel
-            if d > 0:
-                T = torch.zeros((nq + K, d), device=dev); T[:d, :d] = torch.eye(d, device=dev)
-                W, _, Zh = torch.linalg.svd(Bn.transpose(1, 2) @ T)
-                Bn = Bn @ (W @ Zh)
-                us = (Bn @ (u[idx, :d] * cfg.qd_max).unsqueeze(-1)).squeeze(-1)[:, :nq]
+            if nq + K > 32:
+                us, sc = self._atacom_reduced(u[idx, :d], Jk[idx], k[idx], mu[idx], Ae, re)
             else:
-                us = torch.zeros((n, nq), device=dev)
+                Ju = torch.zeros((n, K + e, nq + K), device=dev)
+                Ju[:, :K, :nq] = Jk[idx]; Ju[:, :K, nq:] = torch.diag_embed(cfg.atacom_beta * mu[idx]); Ju[:, K:, :nq] = Ae
+                c = torch.cat([k[idx] + mu[idx], re], 1)
+                U_, S_, Vh = torch.linalg.svd(Ju, full_matrices=True)
+                Sinv = torch.where(S_ > 1e-6, 1.0 / S_, torch.zeros_like(S_))
+                pinv_c = (Vh[:, :K + e].transpose(1, 2) @ (Sinv.unsqueeze(-1) * (U_.transpose(1, 2) @ c.unsqueeze(-1)))).squeeze(-1)
+                Bn = Vh[:, K + e:].transpose(1, 2)                                   # (n, nq+K, d) orthonormal basis of the kernel
+                if d > 0:
+                    T = torch.zeros((nq + K, d), device=dev); T[:d, :d] = torch.eye(d, device=dev)
+                    W, _, Zh = torch.linalg.svd(Bn.transpose(1, 2) @ T)
+                    Bn = Bn @ (W @ Zh)
+                    us = (Bn @ (u[idx, :d] * cfg.qd_max).unsqueeze(-1)).squeeze(-1)[:, :nq]
+                else:
+                    us = torch.zeros((n, nq), device=dev)
+                sc = pinv_c[:, :nq]
             us = us / (us.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
-            corr = -cfg.atacom_lambda * pinv_c[:, :nq]
+            corr = -cfg.atacom_lambda * sc
             vv = us + corr
             v[idx] = vv / (vv.abs().amax(dim=1, keepdim=True) / cfg.qd_max).clamp_min(1.0)
         return v
+
+    def _atacom_reduced(self, ud, Jk, k, mu, Ae, re):
+        """The joint part of the two terms of _atacom_velocity from n x n matrices, for chains whose J_u has more than
+        32 columns (the batched SVD of the GPU stops there and falls back to one matrix at a time).
+        With M = beta diag(mu): ker J_u = {(s, -M^-1 J_k s) : A s = 0}, and the least-norm solution of J_u x = c minimises
+        |s|^2 + |M^-1 (c_k - J_k s)|^2 subject to A s = c_e.  ud (n,d), Jk (n,K,nq), k, mu (n,K), Ae (n,e,nq), re (n,e).
+        Returns the tangential joint velocity (n,nq) before scaling and the joint part (n,nq) of J_u^+ c."""
+        cfg = self.cfg; n, e, nq = Ae.shape; d = nq - e; dd = torch.float64
+        Mi = 1.0 / (cfg.atacom_beta * mu.to(dd)); JkM = Jk.to(dd) * Mi.unsqueeze(-1); A = Ae.to(dd)
+        H = torch.eye(nq, device=self.device, dtype=dd) + JkM.transpose(1, 2) @ JkM
+        g = JkM.transpose(1, 2) @ (Mi * (k + mu).to(dd)).unsqueeze(-1)
+        L = torch.linalg.cholesky(H); s = torch.cholesky_solve(g, L)
+        if e > 0:
+            HA = torch.cholesky_solve(A.transpose(1, 2), L)
+            lam = torch.linalg.pinv(A @ HA, hermitian=True) @ (A @ s - re.to(dd).unsqueeze(-1))
+            s = s - HA @ lam
+            N = torch.linalg.svd(A, full_matrices=True)[2][:, e:].transpose(1, 2)        # (n,nq,d) basis of ker A
+        else:
+            N = torch.eye(nq, device=self.device, dtype=dd).expand(n, nq, nq)
+        if d == 0:
+            return torch.zeros((n, nq), device=self.device), s.squeeze(-1).float()
+        w, V = torch.linalg.eigh(N.transpose(1, 2) @ H @ N)
+        Bq = N @ (V * w.rsqrt().unsqueeze(1)) @ V.transpose(1, 2)        # joint rows of an orthonormal basis of ker J_u
+        W, _, Zh = torch.linalg.svd(Bq[:, :d].transpose(1, 2))
+        us = (Bq @ (W @ Zh) @ (ud.to(dd) * cfg.qd_max).unsqueeze(-1)).squeeze(-1)
+        return us.float(), s.squeeze(-1).float()
 
     def _geo_preview(self, x0, tdir):
         """Geometric preview (B, n*NCH): for each of the first n offsets in geo_preview_ds, the point margins of every

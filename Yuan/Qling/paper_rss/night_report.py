@@ -8,9 +8,9 @@ from bd_data import load as load_tr, FAMS
 
 S, JL, LEFT, TO = 1, 2, 3, 0
 GROUPS = [('ref_gpm', 'GPM'), ('ref_gpm_margin', 'GPM + 限位项（权重 0.3）'), ('ref_layer', 'GPM + 关节限位修正层'), ('rbe2e_{R}_{D}_gen3_tol20', '端到端（通才，20 mm）'),
-          ('rbatacom_{R}_{D}_gen3', 'ATACOM（通才）'), ('rb_{R}_{D}_gen3', '本文（通才）'), ('rb_{R}_{D}_brush_line', '本文（刷–直线专家）'), ('rb_{R}_{D}_pen_plane', '本文（笔–平面专家）'),
+          ('rbatacom_{R}_{D}_gen3', 'ATACOM（通才）'), ('rb_{R}_{D}_gen3', '本文（通才）'), ('rb_{R}_{D}_gen3+layer', '本文（通才）+ 关节限位修正层，不重训'), ('rblayer_{R}_{D}_gen3', '本文（通才），在修正层后训练'), ('rb_{R}_{D}_brush_line', '本文（刷–直线专家）'), ('rb_{R}_{D}_pen_plane', '本文（笔–平面专家）'),
           ('rb_{R}_{D}_pen_line', '本文（笔–直线专家）'), ('rb_{R}_{D}_brush_plane', '本文（刷–平面专家）'), ('rb_{R}_{D}_face_plane', '本文（板–平面专家）')]
-XG = {'rbe2e_{R}_{D}_gen3_tol20': 'e2e_{D}_gen3_tol20', 'rbatacom_{R}_{D}_gen3': 'atacom_{D}_gen3', 'rb_{R}_{D}_gen3': 'tr_{D}_gen3', 'rb_{R}_{D}_brush_line': 'tr_{D}_brush_line', 'rb_{R}_{D}_pen_plane': 'tr_{D}_pen_plane'}
+XG = {'rbe2e_{R}_{D}_gen3_tol20': 'e2e_{D}_gen3_tol20', 'rbatacom_{R}_{D}_gen3': 'atacom_{D}_gen3', 'rb_{R}_{D}_gen3': 'tr_{D}_gen3', 'rb_{R}_{D}_gen3+layer': 'tr_{D}_gen3+layer', 'rb_{R}_{D}_brush_line': 'tr_{D}_brush_line', 'rb_{R}_{D}_pen_plane': 'tr_{D}_pen_plane'}
 P = print
 
 
@@ -18,16 +18,32 @@ def robot_records(R, D):
     """rec[group] = list over seeds of {family: outcome array}; solv[family]."""
     rec = {}
     for f in sorted(glob.glob(f'compose/runs/robots/{R}/{D}/*.npz')):
-        n = os.path.basename(f)[:-4]; z = np.load(f); rec.setdefault(re.sub(r'_s\d$', '', n), []).append({fam: z[f'{fam}/outcome'] for fam in FAMS})
+        n = os.path.basename(f)[:-4]; z = np.load(f); rec.setdefault(re.sub(r'_s\d(?=$|\+)', '', n), []).append({fam: z[f'{fam}/outcome'] for fam in FAMS})
     if R == 'xarm7':
         for f in sorted(glob.glob(f'compose/runs/failure/{D}/*.npz')):
             n = os.path.basename(f)[:-4]
             if n.startswith('ref_'): continue
-            z = np.load(f); rec.setdefault(re.sub(r'_s\d$', '', n), []).append({fam: z[f'{fam}/outcome'] for fam in FAMS})
+            z = np.load(f); rec.setdefault(re.sub(r'_s\d(?=$|\+)', '', n), []).append({fam: z[f'{fam}/outcome'] for fam in FAMS})
         solv = load_tr(D)[1]
     else:
         solv = {fam: np.any(np.stack([r[fam] == S for g, rs in rec.items() if 'tol20' not in g for r in rs]), 0) for fam in FAMS} if rec else {}
     return rec, solv
+
+
+def summary():
+    P('## 0 三台机器人一览（八个族合计；每格：可解任务上的完成率 / 全部任务上的完成率，多个种子取均值）\n')
+    for D in ('std', 'hard'):
+        data = {R: robot_records(R, D) for R in ('xarm7', 'cobotta', 'luna')}
+        P(f'**{"标准" if D == "std" else "困难"}级别**\n'); P('| 控制器 | xArm7 | Cobotta | Luna |'); P('|---|---|---|---|')
+        for g, name in GROUPS[:8]:
+            cells = []
+            for R, (rec, solv) in data.items():
+                key = (XG.get(g, g) if R == 'xarm7' else g).format(R=R, D=D)
+                if key not in rec: cells.append('未完成'); continue
+                a = np.mean([np.mean(np.concatenate([r[f][solv[f]] for f in FAMS]) == S) for r in rec[key]]); b = np.mean([np.mean(np.concatenate([r[f] for f in FAMS]) == S) for r in rec[key]])
+                cells.append(f'{a:.3f} / {b:.3f}' + ('' if len(rec[key]) in (1, 3) else f'（{len(rec[key])} 个种子）'))
+            P(f'| {name} | ' + ' | '.join(cells) + ' |')
+        P('')
 
 
 def robots():
@@ -113,6 +129,19 @@ def dynamics():
                 P(f'| {n} | {lab}（{len(fams)} 族） | {np.mean(o == S):.3f} | {np.mean(o == JL):.3f} | {np.mean(o == LEFT):.3f} | {np.mean(o == TO):.3f} | {np.median(r[o == S]):.2f} / {np.percentile(r[o == S], 95):.2f} | {s.mean():.3f} |')
         P('')
 
+    for f in sorted(glob.glob('compose/runs/failure/dynsurf_*.npz')):
+        z = np.load(f); names = sorted({k.split('/')[0] for k in z.files})
+        P(f'**真实接触 `{os.path.basename(f)}`**（笔–平面，256 个任务；平面是仿真里的刚性表面，笔尖是弹簧球，名义法向力 10 N，摩擦系数 0.5）\n')
+        P('| 控制器 | 方式 | 完成 | 撞限位 | 离开约束 | 超时 | 完成任务的最大残差中位 / 95% [mm] | 法向力均值 [N] | 一次任务内的法向力波动 [N] |'); P('|---|---|---|---|---|---|---|---|---|')
+        for n in names:
+            for mode, lab in (('kinematic', '运动学'), ('surface', '动力学 + 真实接触')):
+                k = f'{n}/{mode}/pen_plane/'
+                if k + 'outcome' not in z.files: continue
+                o = z[k + 'outcome']; r = z[k + 'resid_max']; ok = o == S
+                P(f'| {n} | {lab} | {np.mean(ok):.3f} | {np.mean(o == JL):.3f} | {np.mean(o == LEFT):.3f} | {np.mean(o == TO):.3f} | {np.median(r[ok]):.2f} / {np.percentile(r[ok], 95):.2f} | '
+                  + (f"{np.median(z[k + 'force_mean'][ok]):.1f} | {np.median(z[k + 'force_std'][ok]):.1f} |" if mode == 'surface' else '- | - |'))
+        P('')
+
 
 def tau():
     files = sorted(glob.glob('compose/runs/h3_tau/*.npz'))
@@ -130,7 +159,7 @@ def tau():
 
 
 if __name__ == '__main__':
-    for fn in (robots, gpm_margin, interface, snapshots, dynamics, tau):
+    for fn in (summary, robots, gpm_margin, interface, snapshots, dynamics, tau):
         try:
             fn()
         except Exception as e:          # a section whose data are not there yet

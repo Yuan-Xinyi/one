@@ -6,6 +6,8 @@
   snap_<level>_pen_plane_s<seed>                  xArm7 pen-plane specialist with a copy of the policy at every evaluation
                                                   (hard: 1.6e8 steps, standard: 4e7), for transfer against training time
   tau_<value>_s1                                  inequality generalist (h3_soft) with another soft-minimum temperature
+  rblayer_<robot>_<level>_gen3_s<seed>            proposed interface trained behind the joint-limit correction layer (the
+                                                  executed velocity is corrected, the observation is unchanged)
 Lists of names per machine and priority are written to compose/configs/night_*.txt.
 """
 import yaml
@@ -33,6 +35,9 @@ for rob in ('cobotta', 'luna'):
 lists['rawpg'] = [write(f'rawpg_{lv}_gen3_s{s}', dict(seed=s, families=GEN, obs_pg_raw=True, **env_kwargs('xarm7', lv))) for lv in ('hard', 'std') for s in (0, 1, 2)]
 lists['snap_hard'] = [write(f'snap_hard_pen_plane_s{s}', dict(seed=s, families=['pen_plane'], **env_kwargs('xarm7', 'hard')), steps=160_000_000) for s in (0, 1, 2)]
 lists['snap_std'] = [write(f'snap_std_pen_plane_s{s}', dict(seed=s, families=['pen_plane'], **env_kwargs('xarm7', 'std')), tr=dict(train, eval_every=2_000_000)) for s in (0, 1, 2)]
+CLIP = dict(ineq_clip=True, clip_k=8, clip_margin=0.1, clip_jl=True, clip_check=3, clip_passes=4)
+for rob in ('xarm7', 'cobotta', 'luna'):
+    lists[f'layer_{rob}'] = [write(f'rblayer_{rob}_{lv}_gen3_s{s}', dict(seed=s, families=GEN, **CLIP, **env_kwargs(rob, lv))) for lv in ('hard', 'std') for s in (0, 1, 2)]
 h3 = yaml.safe_load(open('compose/configs/h3_soft_s1.yaml'))
 lists['tau'] = []
 for tau in (0.02, 0.1, 0.2):

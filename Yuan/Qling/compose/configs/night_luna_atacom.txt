@@ -1,0 +1,6 @@
+rbatacom_luna_hard_gen3_s0
+rbatacom_luna_hard_gen3_s1
+rbatacom_luna_hard_gen3_s2
+rbatacom_luna_std_gen3_s0
+rbatacom_luna_std_gen3_s1
+rbatacom_luna_std_gen3_s2

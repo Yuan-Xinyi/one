@@ -8,7 +8,9 @@ Controllers without learning:
   ref_layer        GPM behind the correction layer: the joint limits as inequality channels, the velocity corrected by the
                    smallest change that keeps every near-active channel (the oracle configuration of the transfer study)
   ref_layer_n<k>   the same with a piecewise-constant random null-space direction added (diversity for the solvable set)
-Trained: every finished run rb_<robot>_<level>_*, rbatacom_*, rbe2e_* (on the xArm7: none here, see failure_study.py).
+Trained: every finished run rb_<robot>_<level>_*, rbatacom_*, rbe2e_*, rblayer_* (the other xArm7 runs: failure_study.py).
+  <run>+layer      a trained policy executed behind the same correction layer, without retraining (its observation is
+                   unchanged: only the executed velocity is corrected), e.g. tr_hard_gen3_s0+layer on the xArm7
 Saved to compose/runs/robots/<robot>/<level>/<name>.npz; a finished file is skipped.
 """
 import glob, os, sys, time
@@ -18,6 +20,7 @@ from compose.failure_study import rollout, FAMS, N, SEED, dev, Agent, SUCCESS, J
 from compose.robots import env_kwargs
 
 LAYER = dict(ineq_obs='topk', obs_drift=True, ineq_clip=True, clip_k=8, clip_margin=0.1, clip_jl=True, clip_check=3, clip_passes=4)
+CLIP = {k: v for k, v in LAYER.items() if k.startswith('clip') or k == 'ineq_clip'}
 
 
 def make_law(kind, noise_seed=0, k=0.3, tau=0.1, noise=0.7, hold=20):
@@ -42,7 +45,7 @@ def make_law(kind, noise_seed=0, k=0.3, tau=0.1, noise=0.7, hold=20):
 
 def main():
     rob, D = sys.argv[1], sys.argv[2]; out = f'compose/runs/robots/{rob}/{D}'; os.makedirs(out, exist_ok=True)
-    trained = sorted(os.path.basename(os.path.dirname(f)) for pat in ('rb', 'rbatacom', 'rbe2e') for f in glob.glob(f'compose/runs/{pat}_{rob}_{D}_*/agent_final.pt'))
+    trained = sorted(os.path.basename(os.path.dirname(f)) for pat in ('rb', 'rbatacom', 'rbe2e', 'rblayer') for f in glob.glob(f'compose/runs/{pat}_{rob}_{D}_*/agent_final.pt'))
     names = sys.argv[3:] or ['ref_gpm', 'ref_gpm_margin', 'ref_layer', 'ref_layer_n1', 'ref_layer_n2', 'ref_layer_n3'] + trained
     for name in names:
         if os.path.exists(f'{out}/{name}.npz'):
@@ -50,7 +53,9 @@ def main():
         if name.startswith('ref_'):
             kw = dict(env_kwargs(rob, D), **(LAYER if 'layer' in name else {})); ag = None
         else:
-            kw = yaml.safe_load(open(f'compose/configs/{name}.yaml'))['env']; kw.pop('kind', None); ag = None
+            run = name.replace('+layer', '')
+            kw = yaml.safe_load(open(f'compose/configs/{run}.yaml'))['env']; kw.pop('kind', None); ag = None
+            kw = dict(kw, **CLIP) if name.endswith('+layer') else kw
         saved = {}; t0 = time.time(); line = []
         for fam in FAMS:
             env = ComposeEnv(ComposeConfig(**dict(kw, n_envs=N, seed=SEED, families=[fam], device=dev)))
@@ -59,7 +64,7 @@ def main():
             else:
                 if ag is None:
                     ag = Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5, squashed_entropy=True).to(dev)
-                    ag.load_state_dict(torch.load(f'compose/runs/{name}/agent_final.pt', map_location=dev)); ag.eval()
+                    ag.load_state_dict(torch.load(f'compose/runs/{run}/agent_final.pt', map_location=dev)); ag.eval()
                 act = lambda env, obs: ag.actor_mean(obs)
             rec = rollout(env, act)
             saved.update({f'{fam}/{k}': v.cpu().numpy() for k, v in rec.items()})

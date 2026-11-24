@@ -1,7 +1,7 @@
 """Stills and video of the saddle-seam episode (compose.demo_seam) for the motivation figure: a torch on the xArm7 follows
 the seam of a branch pipe on a main pipe for one full turn.
 
-    python compose/render_seam.py compose/runs/demo_seam.npz out.png <view> [frame fraction] [camera direction x,y,z] [camera distance] [ghost fractions a,b,..] [ghost alpha]
+    python compose/render_seam.py compose/runs/demo_seam.npz out.png <view> [frame fraction] [camera direction x,y,z] [camera distance] [ghost fractions a,b,..] [ghost alpha] [width in pixels]
 views: main (arm, pipes, seam, welded part), tip / back (close-ups of the two groups of basic constraints),
        video (out is an mp4: the whole episode from the camera of `main`, real time x 0.5),
        pose (out is a json with the joint frame, the camera direction and the torch points of every frame)
@@ -35,6 +35,7 @@ def main():
     dist = float(sys.argv[6]) if len(sys.argv) > 6 else 1.25
     ghosts = [float(v) for v in sys.argv[7].split(',')] if len(sys.argv) > 7 and sys.argv[7] else []
     galpha = float(sys.argv[8]) if len(sys.argv) > 8 else 0.28
+    width = int(sys.argv[9]) if len(sys.argv) > 9 else 1600                # width of a still in pixels (4:3)
     d = np.load(npz, allow_pickle=True)
     qs = torch.tensor(d['q'], dtype=torch.float32); T = qs.shape[0]; t = int(round(frac * (T - 1)))
     s_pt, s_dir, s_rad, tcp = d['s_pt'], d['s_dir'], d['s_rad'], float(d['tcp_offset'])
@@ -57,7 +58,7 @@ def main():
         look = c0 + np.array([-0.30, 0.0, 0.10]); cam = look + dist * cdir
     else:
         look = tip[t] + 0.03 * a_b; cam = look + 1.05 * unit(cdir)          # the distance of the main view: the same perspective, cropped afterwards
-    base = ovw.World(cam_pos=tuple(cam), cam_lookat_pos=tuple(look), win_size=(1280, 960) if video else (1600, 1200))
+    base = ovw.World(cam_pos=tuple(cam), cam_lookat_pos=tuple(look), win_size=(1280, 960) if video else (width, width * 3 // 4))
     builtins.base = base; scene = base.scene
     if view == 'main':
         ossop.box(pos=(0.0, 0.0, -PED / 2), half_extents=(0.16, 0.16, PED / 2), rgb=(0.35, 0.36, 0.34)).attach_to(scene)

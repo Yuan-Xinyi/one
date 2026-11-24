@@ -1,5 +1,5 @@
 """The four basic geometric sets and the eight constraint families of the paper as schematics in the format of the motivation
-figure (flat tinted sets with a coloured outline, black tools with white tool points, dotted normals, 16 pt labels without a box,
+figure (flat grey sets with a dark outline as the pipes there, black tools with white tool points, dotted normals, 16 pt labels without a box,
 dashed panels with a title card).  One sheet as wide as a 16:9 slide (33.87 cm) and every picture alone on a transparent page.
 Plain numpy + matplotlib (orthographic view, painter's order); run from Yuan/Qling:
     python paper_rss/fig_family_schematic.py <dir> [width of the sheet in cm, default 33.867]
@@ -17,8 +17,8 @@ WIN_W = 0.43; WIN_H = WIN_W * PH / PW               # its window [m]
 LWM = 2.0 * PW / 7.2                                # line-width scale of fig_seam_schematic.py (slide mode) at this picture width
 SERIF = 'Tinos'                                     # metric-compatible with Times New Roman
 plt.rcParams.update({'font.family': 'STIXGeneral', 'mathtext.fontset': 'cm', 'pdf.fonttype': 42})
-SET = '#2a62b8'                                     # one colour for all geometric sets
-C = dict(plane=SET, plane2=SET, sphere=SET, cyl=SET, line=SET, cap='#5b6260', ink='#1c1c1c')
+SET = '#587683'                                     # base of the grey of all geometric sets: tint(SET) is the grey of the pipes of the motivation figure
+C = dict(plane=SET, plane2=SET, sphere=SET, cyl=SET, line='#1c1c1c', cap='#5b6260', ink='#1c1c1c')
 DOTS = (0, (0.05, 2.1))                             # round dots
 unit = lambda x: np.asarray(x, float) / np.linalg.norm(x)
 EX, EY, EZ = np.eye(3)
@@ -38,7 +38,7 @@ def patch(c, e1, e2, h1, h2, lo=-1.0, hi=1.0):
 
 
 def plane(ax, col, z=2, half=(0.165, 0.105)):
-    poly(ax, patch(np.zeros(3), EX, EY, *half), tint(col), col, z)
+    poly(ax, patch(np.zeros(3), EX, EY, *half), tint(col), C['ink'], z)
 
 
 def ring(c, a, R, s, n=181):
@@ -48,19 +48,19 @@ def ring(c, a, R, s, n=181):
 
 def cylinder(ax, a, R, half, col, z=2):
     pts = proj(np.concatenate([ring(0, a, R, -half), ring(0, a, R, half)])); h = ConvexHull(pts).vertices
-    ax.fill(*pts[h].T, fc=tint(col), ec=col, lw=1.5 * LWM * 1.6, joinstyle='round', zorder=z)
+    ax.fill(*pts[h].T, fc=tint(col), ec=C['ink'], lw=1.5 * LWM * 1.6, joinstyle='round', zorder=z)
     cap = proj(ring(0, a, R, half if a @ V > 0 else -half))
-    ax.fill(*cap.T, fc=C['cap'], ec=col, lw=1.5 * LWM * 1.6, zorder=z + 0.1)
+    ax.fill(*cap.T, fc=C['cap'], ec=C['ink'], lw=1.5 * LWM * 1.6, zorder=z + 0.1)
     s = proj(np.array([-(half + 0.035) * a, (half + 0.035) * a]))
     ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=1.9 * LWM * 1.6, ls=DOTS, dash_capstyle='round', zorder=z + 0.2)
 
 
 def sphere(ax, c, R, col, z=2):
     th = np.linspace(0, 2 * np.pi, 181); s = proj(c)
-    ax.fill(s[0] + R * np.cos(th), s[1] + R * np.sin(th), fc=tint(col), ec=col, lw=1.5 * LWM * 1.6, zorder=z)
+    ax.fill(s[0] + R * np.cos(th), s[1] + R * np.sin(th), fc=tint(col), ec=C['ink'], lw=1.5 * LWM * 1.6, zorder=z)
     eq = ring(c, EZ, R, 0.0); front = (eq - c) @ V >= 0; q = proj(eq)             # the equator: front half solid, back half faint
     for m, al in ((front, 0.9), (~front, 0.3)):
-        qq = np.where(m[:, None], q, np.nan); ax.plot(qq[:, 0], qq[:, 1], color=col, lw=1.0 * LWM * 1.6, alpha=al, zorder=z + 0.1)
+        qq = np.where(m[:, None], q, np.nan); ax.plot(qq[:, 0], qq[:, 1], color=C['ink'], lw=1.0 * LWM * 1.6, alpha=0.75 * al, zorder=z + 0.1)
     ax.plot(*s, 'o', ms=3.2 * LWM * 1.6, color=C['ink'], zorder=z + 0.2)
 
 
@@ -70,7 +70,7 @@ def line(ax, d, half=0.20, z=3):
 
 def normal(ax, A, B, col, z=6):
     """Dotted line from A to B with an open arrow head at B (page coordinates of 3-D points)."""
-    a, b = proj(A), proj(B); d = unit(b - a)
+    a, b = proj(A), proj(B); d = unit(b - a); col = C['ink']        # all normals in the dark of the outlines
     ax.plot([a[0], b[0] - 0.008 * d[0]], [a[1], b[1] - 0.008 * d[1]], color=col, lw=1.9 * LWM * 1.6, ls=DOTS, dash_capstyle='round', zorder=z)
     ax.annotate('', xy=b, xytext=b - 0.02 * d, arrowprops=dict(arrowstyle='->', color=col, lw=1.6 * LWM * 1.6, mutation_scale=24 * LWM, shrinkA=0, shrinkB=0), zorder=z)
 
@@ -97,19 +97,19 @@ def box(ax, c, e, half, color, z):
 def brush(ax, o, a, h, H=0.05):
     """Brush with the centre of its edge at o, the edge along a and the handle along h (perpendicular to a); returns the two tool points."""
     t = np.cross(a, h); e = (a, h, t)
-    box(ax, o + 0.022 * h, e, (H, 0.022, 0.007), '#ecd9a6', 7)                 # bristles: their lower edge is the constrained edge
-    box(ax, o + 0.053 * h, e, (H * 0.96, 0.009, 0.009), '#aab1b5', 7)           # ferrule
-    s = proj(np.array([o + 0.066 * h, o + 0.185 * h])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LWM * 1.6, solid_capstyle='round', zorder=8)
+    box(ax, o + 0.022 * h, e, (H, 0.022, 0.007), '#f3f3f1', 7)                 # bristles: their lower edge is the constrained edge
+    box(ax, o + 0.053 * h, e, (H * 0.96, 0.009, 0.009), '#8c9498', 7)           # ferrule
+    s = proj(np.array([o + 0.066 * h, o + 0.165 * h])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LWM * 1.6, solid_capstyle='round', zorder=8)
     p1, p2 = o - H * a, o + H * a; dot(ax, p1); dot(ax, p2)
     return p1, p2
 
 
 def plate(ax, a, o):
     """Plate lying on the plane z = 0 about o with its long side along a; three tool points on its lower face."""
-    b = np.cross(EZ, a); T = 0.010; e = (a, b, EZ); hx, hy = 0.072, 0.046
-    box(ax, o + T * EZ, e, (hx, hy, T), '#aab1b5', 7)
-    s = proj(np.array([o + 2 * T * EZ, o + 2 * T * EZ + 0.15 * unit([0.25, 0.25, 1.0])])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LWM * 1.6, solid_capstyle='round', zorder=8)
-    pts = [o - 0.8 * hx * a - 0.75 * hy * b, o + 0.8 * hx * a - 0.75 * hy * b, o + 0.75 * hy * b - 0.60 * hx * a]
+    b = np.cross(EZ, a); T = 0.004; e = (a, b, EZ); hx, hy = 0.085, 0.060          # thin: the points drawn on it are the points of its lower face
+    box(ax, o + T * EZ, e, (hx, hy, T), '#98a0a4', 7)
+    s = proj(np.array([o + 2 * T * EZ, o + 2 * T * EZ + 0.15 * unit([-0.1, 0.1, 1.0])])); ax.plot(s[:, 0], s[:, 1], color=C['ink'], lw=6.5 * LWM * 1.6, solid_capstyle='round', zorder=8)
+    pts = [o - 0.70 * hx * a - 0.60 * hy * b, o + 0.70 * hx * a - 0.60 * hy * b, o + 0.25 * hx * a + 0.40 * hy * b]
     for p in pts:
         dot(ax, p)
     return pts
@@ -130,13 +130,13 @@ PEN = unit([0.30, -0.10, 1.0])
 W_WALL = unit([0.0, 0.30, 1.0])                     # the second plane holds EX and W_WALL
 
 
-def two_planes(ax, c1=C['plane'], c2=C['plane2'], w1=0.20, w2=0.36, as_line=False):
+def two_planes(ax, c1=C['plane'], c2=C['plane2'], w1=0.19, w2=0.37, as_line=False):
     """Two planes through the X axis (the first level, the second leaning back).  as_line: their intersection as the thick line of the line set."""
     h1, hf, hw = 0.15, 0.105, 0.095           # the near half of the level plane is deeper (room for the labels)
-    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, -0.60, 0.0), tint(c2, w2), c2, 2.0)     # lower half of the second plane
-    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, 0.0, 1.0), tint(c1, w1), c1, 2.1)           # far half of the first plane
-    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, 0.0, 1.0), tint(c2, w2), c2, 2.2)       # upper half of the second plane
-    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, -1.5, 0.0), tint(c1, w1), c1, 2.3)          # near half of the first plane
+    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, -0.60, 0.0), tint(c2, w2), C['ink'], 2.0)     # lower half of the second plane
+    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, 0.0, 1.0), tint(c1, w1), C['ink'], 2.1)           # far half of the first plane
+    poly(ax, patch(np.zeros(3), EX, W_WALL, h1, hw, 0.0, 1.0), tint(c2, w2), C['ink'], 2.2)       # upper half of the second plane
+    poly(ax, patch(np.zeros(3), EX, EY, h1, hf, -1.5, 0.0), tint(c1, w1), C['ink'], 2.3)          # near half of the first plane
     s = proj(np.array([-h1 * EX, h1 * EX]))
     if as_line:
         ax.plot(s[:, 0], s[:, 1], color=C['line'], lw=3.2 * LWM * 1.6, solid_capstyle='butt', zorder=2.4)
@@ -146,7 +146,7 @@ def two_planes(ax, c1=C['plane'], c2=C['plane2'], w1=0.20, w2=0.36, as_line=Fals
 
 def line_set(ax):
     """The line as the intersection of two planes."""
-    two_planes(ax, C['line'], C['line'], 0.20, 0.36, as_line=True)
+    two_planes(ax, as_line=True)
 
 
 N_WALL = unit(np.cross(EX, W_WALL))                 # normal of the second plane, on the side of the viewer
@@ -196,24 +196,24 @@ def f_pen_two_planes(ax):
 
 
 def f_brush_plane(ax):
-    plane(ax, C['plane']); a = unit([1.0, 0.25, 0.0]); h = unit(EZ - 0.22 * np.cross(a, EZ))
-    p1, p2 = brush(ax, np.array([0.0, 0.01, 0.0]), a, unit(h - (h @ a) * a)); tag(ax, p1, '$p_1$', -18, -3); tag(ax, p2, '$p_2$', 18, -9)
+    plane(ax, C['plane'])                           # the brush edge parallel to the long side of the plane, the handle upright
+    p1, p2 = brush(ax, np.array([0.0, 0.0, 0.0]), EX, EZ); tag(ax, p1, '$p_1$', -18, -3); tag(ax, p2, '$p_2$', 18, -6)
 
 
 def f_plate_plane(ax):
-    plane(ax, C['plane'], half=(0.165, 0.115)); p = plate(ax, unit([1.0, 0.2, 0.0]), np.array([-0.01, 0.06, 0.0]))
-    tag(ax, p[0], '$p_1$', -19, -1); tag(ax, p[1], '$p_2$', 20, -3); tag(ax, p[2], '$p_3$', -9, 21)
+    plane(ax, C['plane'], half=(0.165, 0.135)); p = plate(ax, EX, np.array([-0.005, -0.015, 0.0]))       # the plate parallel to the sides of the plane
+    tag(ax, p[0], '$p_1$', -21, 4); tag(ax, p[1], '$p_2$', 22, -3); tag(ax, p[2], '$p_3$', 9, 14.5)
 
 
 def f_brush_line(ax):
-    line_set(ax); h = unit(EZ - 0.30 * EY); p1, p2 = brush(ax, -0.01 * EX, EX, h)
+    line_set(ax); p1, p2 = brush(ax, -0.01 * EX, EX, EZ)
     tag(ax, p1, '$p_1$', -10, -14); tag(ax, p2, '$p_2$', 8, -14)
 
 
 # name, function, centre of the window on the page [m], rows
 BASIC = [('Plane', g_plane, (0.0, 0.04), 1), ('Sphere', g_sphere, (0.02, 0.035), 1), ('Cylinder', g_cyl, (0.0, 0.035), 1), ('Line', g_line, (-0.0105, 0.0), 2)]
 FAMILY = [('Pen–Plane', f_pen_plane, (0.0, 0.05), 1), ('Pen–Sphere', f_pen_sphere, (0.007, 0.05), 1), ('Pen–Cylinder', f_pen_cyl, (0.0, 0.046), 1), ('Pen–Line', f_pen_line, (-0.0105, 0.01), 2),
-          ('Pen–Two Planes', f_pen_two_planes, (-0.0105, 0.01), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.053), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.05), 3), ('Brush–Line', f_brush_line, (-0.0105, 0.018), 4)]
+          ('Pen–Two Planes', f_pen_two_planes, (-0.0105, 0.01), 2), ('Brush–Plane', f_brush_plane, (0.0, 0.035), 2), ('Plate–Plane', f_plate_plane, (0.0, 0.03), 3), ('Brush–Line', f_brush_line, (-0.0105, 0.03), 4)]
 
 
 def setup(ax, centre):

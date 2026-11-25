@@ -2,7 +2,7 @@
 workers run parts of it in parallel.
     python -m compose.v3_jobs <job.npz> <part> <nparts>      # -> <job>_<part>of<nparts>.out.npz
 Job fields: taskset ('test' | 'val' | 'train'), method, cone, task (N,), q0 (N,n), sc_<key> (N,...) scenario columns of
-compose.v3_env, optional traj=1 (keep the executed configurations on the 1 cm grid, float16).
+compose.v3_env, optional traj: 1 keeps the executed configurations every 2 cm (float16), 2 keeps them at every 10 % of the path.
 """
 import glob, os, sys
 import numpy as np
@@ -38,8 +38,10 @@ def worker(job, part, nparts):
         r = v.run('xarm7', {k: x[t] for k, x in spec.items()}, z['q0'][i], L[t], cone, method, {k[3:]: z[k][i] for k in z.files if k.startswith('sc_')})
         for k in res:
             res[k].append(r[k])
-        if int(z['traj']):
+        if int(z['traj']) == 1:
             W.append(r['W'][:, ::2].astype(np.float16))          # every 2 cm
+        if int(z['traj']) == 2:      # the executed configuration at 0 %, 10 %, ..., 90 % of the path (NaN where the run did not get there)
+            gi = np.round(np.arange(10)[None] * 0.1 * L[t][:, None] / 0.01).astype(int); W.append(r['W'][np.arange(len(t))[:, None], gi])
     np.savez_compressed(out, ids=ids, **{k: np.concatenate(x) for k, x in res.items()}, **({'W': np.concatenate(W)} if W else {}))
 
 

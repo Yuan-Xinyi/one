@@ -51,6 +51,8 @@ def row(name):
         if name == 'loose':
             env.sw_at[:] = 9.0
         ok, prog, _ = run(env, make_law('progress'), env._obs()); return ok, prog
+    if name.startswith('critic'):
+        K, seed = name[6:].split('_s'); return row_critic(int(K), int(seed))
     if name.startswith('shoot'):
         K = int(name[5:]); R = 8; oks = []
         env = make(0, R); task = {f: getattr(env, f).clone() for f in SW}
@@ -68,6 +70,42 @@ def row(name):
     run_name = dict(gen='rblayer_xarm7_hard_gen3', when='sw_when', what='sw_what')[name.split('_')[0]] + '_' + name.split('_')[1]
     env = make(dict(gen=0, when=1, what=2)[name.split('_')[0]])
     ok, prog, _ = run(env, policy(env, run_name), env._obs()); return ok, prog
+
+
+CRITIC = dict(brush_line='brush_line', face_plane='face_plane', brush_plane='brush_plane', pen_line='pen_line', none='pen_plane')
+
+
+def row_critic(K, seed=0, R=8):
+    """The K first-part executions of `shoot`; instead of simulating the rest, the critic of the specialist of the coming
+    block scores the state at the change, and the execution with the highest value is kept (the rest by GPM + layer)."""
+    env = make(0, R); task = {f: getattr(env, f).clone() for f in SW}; B = env.cfg.n_envs; oks, vals = [], []
+    crit = []
+    for name in KINDS:
+        ag = Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5, squashed_entropy=True).to(dev)
+        ag.load_state_dict(torch.load(f'compose/runs/tr_hard_{CRITIC[name]}_s{seed}/agent_final.pt', map_location=dev)); crit.append(ag.eval())
+    for b in range(K // R):
+        for f in SW:
+            getattr(env, f)[:] = task[f]
+        env.steps[:] = 0; env.done_persistent[:] = False; env.succ_latch[:] = False
+        env.q_prev[:] = env.q; env.phi_prev[:] = env.phi; env.rho_prev[:] = 1.0; env.rate_prev[:] = 1.0
+        noisy, plain = make_law('progress', noise_seed=200 + b), make_law('progress'); obs = env._obs()
+        val = torch.full((B,), float('-inf'), device=dev)
+        with torch.no_grad():
+            for t in range(env.cfg.max_steps):
+                was = env.sw_done.clone()
+                obs, _, _, _, info = env.step(torch.where(env.sw_done.unsqueeze(1), plain(env, obs), noisy(env, obs)), auto_reset=False)
+                new = env.sw_done & ~was
+                if new.any():
+                    v = torch.zeros(B, device=dev)
+                    for i, ag in enumerate(crit):
+                        v = torch.where(env.sw_kind == i, ag.get_value(obs), v)
+                    val = torch.where(new, v, val)
+        oks.append(env.succ_latch.view(R, N).clone()); vals.append(val.view(R, N))
+    ok = torch.cat(oks, 0); val = torch.cat(vals, 0); pick = val.argmax(0); sel = ok[pick, torch.arange(N, device=dev)]
+    k = ok.sum(0); mixed = ((k > 0) & (k < K)).cpu().numpy(); okc, vc = ok.cpu().numpy(), val.cpu().numpy()
+    hi = np.mean([vc[:, j][okc[:, j]].mean() > vc[:, j][~okc[:, j]].mean() for j in np.nonzero(mixed)[0]])
+    print(f'critic{K} (seed {seed}): mean of K {ok.float().mean():.3f}, any {ok.any(0).float().mean():.3f}, picked {sel.float().mean():.3f}; tasks with mixed outcomes {mixed.mean():.3f}, successful executions have the higher value in {hi:.2f} of them', flush=True)
+    return sel, ok.float().mean(0)
 
 
 def main():

@@ -26,6 +26,8 @@ class ComposedEnv(ComposeEnv):
     beta_max = math.radians(20)  # tilt of the pipe axis from the dome normal at the start
     pad_half = 0.06              # half edge length of the pad [m]
     pipe_h = 0.10                # height of the drawn pipe above the pad [m] (clearance check and rendering)
+    loop = False                 # full turn around the pipe: the pipe axis passes the dome centre at the distance ecc, progress angle unwrapped
+    ecc_rng = (0.03, 0.08)       # [m]
 
     def _sample_tasks(self, rows):
         super()._sample_tasks(rows)
@@ -43,6 +45,9 @@ class ComposedEnv(ComposeEnv):
         c_s = p - 0.25 * h * yy + (rho ** 2 - (1.25 * h) ** 2).sqrt().unsqueeze(1) * zz
         # pipe: axis in the symmetry plane of the edge, tilted from the pad normal; the pad lies outside the pipe
         beta = U(-self.beta_max, self.beta_max); rp = U(*self.rp_rng)
+        if self.loop:            # in the plane (y, z) of the pad: distance of the dome centre from the axis = 0.75 h cos(beta) + q - d sin(beta) = ecc
+            d = (rho ** 2 - (1.25 * h) ** 2).sqrt(); q_ = (rp ** 2 - h ** 2).sqrt(); ecc = U(*self.ecc_rng) * torch.where(torch.rand((n,), generator=g).to(dev) < 0.5, -1.0, 1.0)
+            beta = torch.asin((q_ - ecc) / (d ** 2 + (0.75 * h) ** 2).sqrt()) + torch.atan(0.75 * h / d)
         ax = torch.cos(beta).unsqueeze(1) * zz + torch.sin(beta).unsqueeze(1) * yy
         n_out = self._unit(torch.cross(ax, xx, dim=-1)); n_out = n_out * torch.sign((n_out * yy).sum(-1, keepdim=True))
         c_c = p - h * yy - (rp ** 2 - h ** 2).sqrt().unsqueeze(1) * n_out
@@ -56,6 +61,18 @@ class ComposedEnv(ComposeEnv):
         x0 = p + torch.einsum('bij,j->bi', R, loc[0]); r0 = x0 - c_c
         self.prog_e1[rows] = self._unit(r0 - (r0 * self.prog_dir[rows]).sum(-1, keepdim=True) * self.prog_dir[rows])
         self.phi0[rows] = self._phi_of(x0, rows); self.phi[rows] = self.phi0[rows]; self.phi_prev[rows] = self.phi[rows]
+        if not hasattr(self, '_raw'):
+            self._raw = torch.zeros(self.cfg.n_envs, device=dev); self._acc = torch.zeros(self.cfg.n_envs, device=dev)
+        self._raw[rows] = self.phi0[rows]; self._acc[rows] = self.phi0[rows]
+
+    def _phi_of(self, x0, idx=None):
+        raw = super()._phi_of(x0, idx)
+        if idx is not None or not self.loop or not hasattr(self, '_raw'):
+            return raw
+        per = 2 * math.pi * self.prog_scale                      # unwrap the progress angle (arc length units) across +-pi
+        dlt = torch.remainder(raw - self._raw + 0.5 * per, per) - 0.5 * per
+        self._acc = self._acc + dlt; self._raw = raw
+        return self._acc
 
 
 def rollout(env, ag, n, seed, keep=False):
@@ -87,8 +104,11 @@ if __name__ == '__main__':
     ap.add_argument('--policies', nargs='*', default=['tr_std_brush_line', 'tr_std_gen3', 'tr_std_gen4', 'tr_std_gen5', 'tr_std_face_line', 'tr_std_pen_plane'])
     ap.add_argument('--record', default=None, help='run name (with seed) whose successful episode is saved'); ap.add_argument('--out', default='compose/runs/demo_composed.npz')
     ap.add_argument('--pick', type=int, default=-1, help='environment index to record (default: chosen by the view criteria)')
+    ap.add_argument('--loop', action='store_true', help='a full turn around the pipe (L0 = circumference of the cylinder, 400 steps)')
     args = ap.parse_args()
     kw = yaml.safe_load(open('compose/configs/tr_std_pen_plane_s0.yaml'))['env']; kw.pop('kind', None)
+    if args.loop:
+        ComposedEnv.loop = True; ComposedEnv.rp_rng = (0.15, 0.15); ComposedEnv.rho_rng = (0.40, 0.55); kw.update(L0=2 * math.pi * 0.15, max_steps=400)
     env = ComposedEnv(ComposeConfig(**dict(kw, n_envs=args.n, seed=args.seed, families=['pen_plane'])))
     load = lambda name: (lambda ag: (ag.load_state_dict(torch.load(f'compose/runs/{name}/agent_final.pt', map_location='cuda')), ag.eval(), ag)[2])(
         Agent(env.obs_dim, env.act_dim, hidden_dim=512, init_log_std=-0.5, squashed_entropy=True).to('cuda'))
@@ -112,6 +132,9 @@ if __name__ == '__main__':
         near = torch.stack([c_s[:, 0].clamp(-0.16, 0.16), c_s[:, 1].clamp(-0.16, 0.16), c_s[:, 2].clamp(fz, 0.0)], 1)   # closest point of the pedestal
         clear = (c_s - near).norm(dim=1) - rho
         ok = succ & (down > 0.8) & (front > 0.25) & (clear > 0.03) & (c_s[:, 2] - rho < fz + 0.05)   # tool pointing down, dome on the floor clear of the pedestal
+        if args.loop:        # pipe close to the vertical instead
+            up = (env.s_dir[:, 0] * torch.sign(((p0 - c_s) * env.s_dir[:, 0]).sum(-1, keepdim=True)))[:, 2]
+            ok = succ & (up > 0.93) & (clear > 0.03) & (c_s[:, 2] - rho < fz + 0.10); down = up
         # clearance of the arm (capsule model, tool excluded) from the dome and from the drawn pipe over the whole episode
         cand = ok.nonzero().squeeze(1); Qc = torch.stack(qs)[:, cand]; Tn, K = Qc.shape[:2]; arm = torch.full((args.n,), -9.0, device='cuda')
         pts, link, rad, _ = env.coll.points(env.kin.link_transforms(Qc.reshape(-1, 7))); pts = pts.reshape(Tn, K, -1, 3)

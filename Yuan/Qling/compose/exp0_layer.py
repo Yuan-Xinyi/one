@@ -55,10 +55,14 @@ class LayerEnv(NSRLBatchedEnv):
         self.lay_arc = torch.full((self.n_envs,), float('inf'), device=self.device)
         self.lay_n = torch.zeros(self.n_envs, dtype=torch.long, device=self.device); self.xi_des = None
         self.lay_solved = 0; self.lay_secs = 0.0; self.lay_calls = 0
+        # sub-steps without solution: per row, how often each hard constraint is given up (cone barrier, collision / tip-over barrier,
+        # braking-distance joint limit) and the largest shortfall (margin units per second for the barriers, rad/s for the joint bound)
+        self.lay_cnt = torch.zeros((self.n_envs, 3), dtype=torch.long, device=self.device); self.lay_max = torch.zeros((self.n_envs, 3), device=self.device)
+        self.lay_steps = torch.zeros(self.n_envs, dtype=torch.long, device=self.device)
 
     def reset(self, *a, **k):
         out = super().reset(*a, **k)
-        self.lay_arc.fill_(float('inf')); self.lay_n.zero_(); self.xi_des = None
+        self.lay_arc.fill_(float('inf')); self.lay_n.zero_(); self.xi_des = None; self.lay_cnt.zero_(); self.lay_max.zero_(); self.lay_steps.zero_()
         return out
 
     def margins(self, q):
@@ -138,6 +142,13 @@ class LayerEnv(NSRLBatchedEnv):
         # paper's map and is not counted; counted are the sub-steps where the box admits one and the barriers do not
         nosol = mine & ~ok_full & ok_box; first = nosol & torch.isinf(self.lay_arc)
         self.lay_arc = torch.where(first, self.arc_progress.to(self.lay_arc.dtype), self.lay_arc); self.lay_n += nosol.long()
+        self.lay_steps += mine.long()
+        if layer and bool(nosol.any()):          # what the executed (box-only) velocity gives up
+            short = torch.stack([(rows_m[1] + (g.double() * v_des.unsqueeze(1)).sum(-1) - (g.double() * v_out.unsqueeze(1)).sum(-1))[:, 0],
+                                 (rows_m[1] + (g.double() * v_des.unsqueeze(1)).sum(-1) - (g.double() * v_out.unsqueeze(1)).sum(-1))[:, 1],
+                                 torch.maximum(v_out - Uj, Lj - v_out).amax(1)], 1).clamp_min(0.0).float()
+            given = nosol.unsqueeze(1) & (short > 1e-6)
+            self.lay_cnt += given.long(); self.lay_max = torch.where(given, torch.maximum(self.lay_max, short), self.lay_max)
         n_mine = (v_out - t).to(qdot_task.dtype)
         t_exec = torch.where(use.unsqueeze(-1), qdot_task, t_exec); n_exec = torch.where(use.unsqueeze(-1), n_mine, n_exec)
         self._qn_exec = torch.where(use.unsqueeze(-1), n_mine, self._qn_exec)
@@ -205,7 +216,8 @@ def run(robot, family, spec, q_start, L_lo, cone, method, **params):
     extra = f'  | counting the first sub-step without solution as the end: S {ok_lay.mean() * 100:5.1f}  stroke {s_lay.mean():.3f}; rows with such a sub-step {np.isfinite(lay_arc).mean() * 100:.0f}%; ' \
             f'layer {1e3 * env.lay_secs / max(env.lay_calls, 1):.1f} ms per sub-step' if MODE['layer'] or MODE['law'] else ''
     print(f'[{robot} {family} cone {cone or 30:g}] {method:16s} S {ok.mean() * 100:5.1f}  stroke {stroke.mean():.3f}  failures {tm}{extra}', flush=True)
-    return dict(stroke=stroke, term=term, lay_arc=lay_arc, W=W.astype(np.float32), ok=ok)
+    return dict(stroke=stroke, term=term, lay_arc=lay_arc, W=W.astype(np.float32), ok=ok, lay_n=env.lay_n[:N].cpu().numpy(), lay_cnt=env.lay_cnt[:N].cpu().numpy(),
+                lay_max=env.lay_max[:N].cpu().numpy(), lay_steps=env.lay_steps[:N].cpu().numpy())
 
 
 def main():

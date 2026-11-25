@@ -170,6 +170,12 @@ class ComposeConfig:
     start_mode: str = 'wp0'         # trainer compatibility
     eps_cand: float = 0.0
     goal_eps: float = 0.05
+    # a constraint that tightens on the way (experiment F of the plan of 11-25; the families must have the pen--plane core)
+    switch_kinds: tuple = ()        # non-empty: at a progress fraction drawn in [switch_lo, switch_hi] the tool is held by one of these blocks, written at the configuration of that moment: brush_line | pen_line | brush_plane | face_plane | none
+    switch_lo: float = 0.3
+    switch_hi: float = 0.7
+    obs_switch: int = 0             # 1: phase flag and the progress left before the change; 2: + the null-space projector under the coming block (at the current configuration)
+    switch_end: bool = False        # the episode ends at the change, with the terminal reward switch_value_fn(observation under the new block)
 
 
 class ComposeEnv:
@@ -227,6 +233,8 @@ class ComposeEnv:
         self.done_persistent = torch.zeros(B, dtype=torch.bool, device=dev)
         self.succ_latch = torch.zeros(B, dtype=torch.bool, device=dev)
         self.value_fn = None
+        self.sw_kind = torch.zeros(B, dtype=torch.long, device=dev); self.sw_at = torch.ones(B, device=dev); self.sw_done = torch.zeros(B, dtype=torch.bool, device=dev)
+        self.sw_nrm = torch.zeros((B, 3), device=dev); self.switch_value_fn = None
         self.exec_fn = None         # optional: (q, q_target) -> q reached; replaces the kinematic integration (compose/dyn_closed.py)
         # trainer compatibility
         self.L0 = torch.full((B,), cfg.L0, device=dev)
@@ -237,6 +245,7 @@ class ComposeEnv:
                         + (2 if cfg.obs_feedback else 0) + (3 if cfg.obs_preview > 0 else 0) + (cfg.obs_geo_preview * NCH if cfg.obs_geo_preview > 0 else 0))
         self.q_prev = self.q.clone(); self.phi_prev = self.phi.clone(); self.rho_prev = torch.ones(B, device=dev); self.rate_prev = torch.ones(B, device=dev)
         self.v_prev = torch.zeros((B, n), device=dev)
+        self.obs_dim += (2 if cfg.obs_switch >= 1 else 0) + (n * (n + 1) // 2 if cfg.obs_switch == 2 else 0)
         self.act_dim = n + 1
 
     # ------------------------------------------------------------ kinematics
@@ -264,12 +273,13 @@ class ComposeEnv:
     def _unit(self, v):
         return v / v.norm(dim=-1, keepdim=True).clamp_min(1e-9)
 
-    def _eq_rows(self, x, Jx):
+    def _eq_rows(self, x, Jx, fields=None):
         """Stacked equality rows A (B,3*MAXP,n) and residuals (B,3*MAXP), zero rows where absent."""
         B = x.shape[0]
         A = torch.zeros((B, MAXP, 3, self.n), device=self.device); res = torch.zeros((B, MAXP, 3), device=self.device)
-        d = x - self.s_pt
-        n = self.s_dir
+        eq_type, s_dir, s_pt = (self.eq_type, self.s_dir, self.s_pt) if fields is None else fields     # fields: the blocks of another task on the same points
+        d = x - s_pt
+        n = s_dir
         # plane: 1 row along the normal
         r_pl = (d * n).sum(-1)
         # line: 2 rows in the normal plane of the direction
@@ -281,7 +291,7 @@ class ComposeEnv:
         # cylinder: radial row perpendicular to the axis
         dperp = d - (d * n).sum(-1, keepdim=True) * n
         rad_c = self._unit(dperp)
-        t = self.eq_type
+        t = eq_type
         N1 = torch.where((t == 1).unsqueeze(-1), n, torch.where((t == 3).unsqueeze(-1), rad, torch.where((t == 4).unsqueeze(-1), rad_c, e1)))
         R1 = torch.where(t == 1, r_pl, torch.where(t == 3, d.norm(dim=-1) - self.s_rad,
                          torch.where(t == 4, dperp.norm(dim=-1) - self.s_rad, (d * e1).sum(-1))))
@@ -660,6 +670,22 @@ class ComposeEnv:
         self.q_prev[rows] = q; self.phi_prev[rows] = self.phi[rows]; self.rho_prev[rows] = 1.0; self.rate_prev[rows] = 1.0
         if hasattr(self, 'v_prev'):
             self.v_prev[rows] = 0.0
+        if cfg.switch_kinds:
+            assert all(name == 'pen_plane' for name, _ in self.fam_parsed), 'the changing task starts from the pen--plane core'
+            self.r_tool[rows, 1] = torch.tensor([h, 0, 0], device=dev); self.r_tool[rows, 2] = torch.tensor([0, h, 0], device=dev)      # the later brush / plate points (no rows yet)
+            self.sw_kind[rows] = torch.randint(len(cfg.switch_kinds), (n,), generator=g).to(dev)
+            self.sw_at[rows] = cfg.switch_lo + (cfg.switch_hi - cfg.switch_lo) * torch.rand((n,), generator=g).to(dev)
+            self.sw_done[rows] = False; self.sw_nrm[rows] = s_dir[:, 0]
+
+    def _switch_fields(self, x):
+        """The equality blocks after the change, written at the tool points x (B,MAXP,3): types, directions, reference points.
+        The tip keeps its straight path: lines are parallel to the progress direction, planes to the plane of the first part."""
+        et = torch.zeros_like(self.eq_type); sd = torch.zeros_like(self.s_dir)
+        for i, name in enumerate(self.cfg.switch_kinds):
+            m = self.sw_kind == i
+            npt, typ = dict(none=(1, 1), pen_line=(1, 2), brush_line=(2, 2), brush_plane=(2, 1), face_plane=(3, 1))[name]
+            et[m, :npt] = typ; sd[m, :npt] = (self.prog_dir if typ == 2 else self.sw_nrm)[m].unsqueeze(1)
+        return et, sd, x.clone()
 
     # ------------------------------------------------------------- obs/step
     def _obs(self):
@@ -720,6 +746,13 @@ class ComposeEnv:
         if cfg.obs_geo_preview > 0:
             tdir0 = (Jx[:, 0] @ pg_dir.unsqueeze(-1)).squeeze(-1)
             parts.append(self._geo_preview(x0, tdir0 / tdir0.norm(dim=-1, keepdim=True).clamp_min(1e-6)))
+        if cfg.obs_switch:
+            left = ((self.sw_at - (self.phi - self.phi0) / cfg.L0) * (~self.sw_done).float()).clamp(0, 1)
+            parts.append(torch.stack([self.sw_done.float(), left], 1))
+            if cfg.obs_switch == 2:
+                A_next, _ = self._eq_rows(x, Jx, self._switch_fields(x)); P_next, _ = self._projector(A_next)
+                P_next = torch.where(self.sw_done.view(-1, 1, 1), P, P_next)
+                parts.append(P_next[:, iu[0], iu[1]])
         self.rate_prev = rate.squeeze(1).detach().clone()
         self._cache = (P, Ap, A, res, x0, mc, gc, dc); self._pg_dir = pg_dir
         return torch.cat(parts, 1)
@@ -937,6 +970,13 @@ class ComposeEnv:
         self.phi = self._phi_of(x[:, 0])
         prog = (self.phi - phi_old) / cfg.L0
         success = (self.phi - self.phi0 >= cfg.L0) & active
+        due = torch.zeros_like(active)
+        if cfg.switch_kinds:                       # the change: the new blocks pass through the tool points of this moment
+            due = active & ~frozen & ~died & ~self.sw_done & (self.phi - self.phi0 >= self.sw_at * cfg.L0)
+            if due.any():
+                et, sd, sp = self._switch_fields(x); d3 = due.view(-1, 1, 1)
+                self.eq_type = torch.where(due.unsqueeze(1), et, self.eq_type); self.p_act = torch.where(due.unsqueeze(1), et > 0, self.p_act)
+                self.s_dir = torch.where(d3, sd, self.s_dir); self.s_pt = torch.where(d3, sp, self.s_pt); self.sw_done = self.sw_done | due
         newly = success & ~self.succ_latch
         self.succ_latch |= success
         move = active & ~frozen & ~died
@@ -950,6 +990,9 @@ class ComposeEnv:
                     died_drift=died_drift & active & ~frozen, fam=self.fam,
                     progress=(self.phi - self.phi0) / cfg.L0)
         obs_pre = self._obs()                      # observation at the terminal state, before any reset
+        if cfg.switch_end and due.any():           # the first part alone: the value of the state handed to the next block closes the episode
+            v_next = self.switch_value_fn(obs_pre) if self.switch_value_fn is not None else torch.zeros_like(reward)
+            reward = reward + torch.where(due, v_next, torch.zeros_like(v_next)) * cfg.success_reward; term = term | due; self.done_persistent |= due
         info['terminal_obs'] = obs_pre
         info['episode_done'] = term | trunc
         if auto_reset:

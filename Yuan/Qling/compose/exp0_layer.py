@@ -57,7 +57,8 @@ class LayerEnv(NSRLBatchedEnv):
         self.lay_solved = 0; self.lay_secs = 0.0; self.lay_calls = 0
         # sub-steps without solution: per row, how often each hard constraint is given up (cone barrier, collision / tip-over barrier,
         # braking-distance joint limit) and the largest shortfall (margin units per second for the barriers, rad/s for the joint bound)
-        self.lay_cnt = torch.zeros((self.n_envs, 3), dtype=torch.long, device=self.device); self.lay_max = torch.zeros((self.n_envs, 3), device=self.device)
+        self.NB = 2      # barrier columns of margins(): cone, collision / tip-over (a subclass may add columns)
+        self.lay_cnt = torch.zeros((self.n_envs, 4), dtype=torch.long, device=self.device); self.lay_max = torch.zeros((self.n_envs, 4), device=self.device)
         self.lay_steps = torch.zeros(self.n_envs, dtype=torch.long, device=self.device)
 
     def reset(self, *a, **k):
@@ -144,10 +145,11 @@ class LayerEnv(NSRLBatchedEnv):
         self.lay_arc = torch.where(first, self.arc_progress.to(self.lay_arc.dtype), self.lay_arc); self.lay_n += nosol.long()
         self.lay_steps += mine.long()
         if layer and bool(nosol.any()):          # what the executed (box-only) velocity gives up
-            short = torch.stack([(rows_m[1] + (g.double() * v_des.unsqueeze(1)).sum(-1) - (g.double() * v_out.unsqueeze(1)).sum(-1))[:, 0],
-                                 (rows_m[1] + (g.double() * v_des.unsqueeze(1)).sum(-1) - (g.double() * v_out.unsqueeze(1)).sum(-1))[:, 1],
-                                 torch.maximum(v_out - Uj, Lj - v_out).amax(1)], 1).clamp_min(0.0).float()
-            given = nosol.unsqueeze(1) & (short > 1e-6)
+            sb = rows_m[1] + (g.double() * v_des.unsqueeze(1)).sum(-1) - (g.double() * v_out.unsqueeze(1)).sum(-1)       # (B, NB)
+            short = torch.zeros((B, 4), device=t.device); short[:, :2] = sb[:, :2].float(); short[:, 2] = torch.maximum(v_out - Uj, Lj - v_out).amax(1).float()
+            if sb.shape[1] > 2:
+                short[:, 3] = sb[:, 2].float()       # column 3: the added barrier (wall)
+            short = short.clamp_min(0.0); given = nosol.unsqueeze(1) & (short > 1e-6)
             self.lay_cnt += given.long(); self.lay_max = torch.where(given, torch.maximum(self.lay_max, short), self.lay_max)
         n_mine = (v_out - t).to(qdot_task.dtype)
         t_exec = torch.where(use.unsqueeze(-1), qdot_task, t_exec); n_exec = torch.where(use.unsqueeze(-1), n_mine, n_exec)
@@ -180,6 +182,10 @@ class LawAgent:
             d = (torch.softmax(-ms / MODE['tau'], dim=1).unsqueeze(-1) * gs).sum(1)
             J = env.kin.tcp_fk_jac(q)[2][:, :3]; P = torch.eye(q.shape[1], device=q.device, dtype=q.dtype) - torch.linalg.pinv(J) @ J
             d = (P @ d.unsqueeze(-1)).squeeze(-1); xi = MODE['speed'] * d / d.norm(dim=1, keepdim=True).clamp_min(1e-6)
+        if getattr(env, 'win_u', None) is not None:
+            J = env.kin.tcp_fk_jac(q)[2][:, :3]; P = torch.eye(q.shape[1], device=q.device, dtype=q.dtype) - torch.linalg.pinv(J) @ J
+            d = (P @ env.win_u.to(q.dtype).unsqueeze(-1)).squeeze(-1); inw = (env.arc_progress >= env.win0) & (env.arc_progress < env.win1)
+            xi = torch.where(inw.unsqueeze(1), MODE['speed'] * d / d.norm(dim=1, keepdim=True).clamp_min(1e-6), xi)
         env.xi_des = xi.detach().to(env.kin.dtype)
         # a dummy action: its unit null-space direction only serves the paper's map in the rows that have no solution in the box
         return torch.full((env.n_envs, env.act_dim_policy), 1e-3, device=q.device, dtype=env.kin.dtype)

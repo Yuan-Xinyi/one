@@ -37,6 +37,7 @@ class V3Env(e.LayerEnv):
         self.win0 = col('win0', INF); self.win1 = col('win1', -INF)
         self.win_u = col('win_u', 0.0, (self.kin.lmt_lo.shape[0],)) if 'win_u' in SC else None
         self.NB = 3 if 'wall_n' in SC else 2
+        self.len_b = col('L', 0.0)       # path length of the row (for the predictor's preview)
         return out
 
     def wall_margin(self, tfs):
@@ -81,7 +82,7 @@ def run(rob, spec, q0, L, cone, method, scenario=None, **params):
     """e.run on at most 2500 rows with a scenario; the base rule's parameters unless given."""
     assert len(q0) <= 2500
     SC.clear(); SC.update(scenario or {})
-    p = dict(BASE) if method.startswith('margin') else {}
+    p = dict(BASE) if method.startswith(('margin', 'fore')) else {}
     p.update(params)
     if method.endswith('+layer') and not method.startswith('margin'):
         p.setdefault('alpha', BASE['alpha']); p.setdefault('m_safe', BASE['m_safe'])

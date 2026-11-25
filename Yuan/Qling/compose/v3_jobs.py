@@ -33,9 +33,12 @@ def worker(job, part, nparts):
         return
     z = np.load(job); ids = np.arange(len(z['task']))[part::nparts]; spec, _, L = taskset(str(z['taskset'])); method, cone = str(z['method']), int(z['cone'])
     CH = int(os.environ.get('V3_CHUNK', 1500)); res = {k: [] for k in ('stroke', 'ok', 'term', 'lay_arc')}; W = []
+    if method.startswith('fore'):          # 'fore<seed>b<beta>+layer': the rule with foresight, predictor of that seed
+        import compose.v3_pred as P
+        sd, beta = method.split('+')[0][4:].split('b'); P.install(int(sd), float(beta)); method = 'fore+layer'
     for a in range(0, len(ids), CH):
         i = ids[a:a + CH]; t = z['task'][i]
-        r = v.run('xarm7', {k: x[t] for k, x in spec.items()}, z['q0'][i], L[t], cone, method, {k[3:]: z[k][i] for k in z.files if k.startswith('sc_')})
+        r = v.run('xarm7', {k: x[t] for k, x in spec.items()}, z['q0'][i], L[t], cone, method, dict({k[3:]: z[k][i] for k in z.files if k.startswith('sc_')}, L=L[t]))
         for k in res:
             res[k].append(r[k])
         if int(z['traj']) == 1:

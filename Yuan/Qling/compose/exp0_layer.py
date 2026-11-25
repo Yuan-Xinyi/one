@@ -175,6 +175,8 @@ class LawAgent:
             xi = MODE['gain'] * self.wq.q_dot_null(q, env.line_dir, env.n_target)
         elif law == 'nullspace':
             xi = MODE['gain'] * self.cn.q_dot_null(q, env.line_dir, env.n_target)
+        elif law == 'fore':          # a rule supplied from outside (plan v3: the base rule with the gradient of the survival predictor)
+            xi = MODE['fore_fn'](env)
         else:
             m, g, _, _ = env.margins(q)
             q_bar = (q - env.kin.q_mid) / env.q_half; m_jl = (1 - q_bar.abs()) / 0.10; g_jl = torch.diag_embed(-torch.sign(q_bar) / env.q_half) / 0.10

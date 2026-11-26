@@ -1,0 +1,12 @@
+runs/*
+!runs/checks.log
+!runs/cost.md
+!runs/cost.json
+!runs/sources_dev.json
+!runs/sources_dev.npz
+!runs/ref_trial.md
+!runs/e0/
+runs/e0/*
+!runs/e0/*.md
+!runs/e0/*.json
+__pycache__/

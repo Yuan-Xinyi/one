@@ -1,0 +1,22 @@
+1  kinematics, 5000 random configurations: tool point differs by at most 4.4e-16 m, tool axis 4.4e-16, link frames 6.1e-16
+2  collision: non-contact clearance differs by at most 2.9e-16 m, tool-table distance 3.3e-16 m; 164 spheres, 5714 pairs; configurations with a pair closer than the clearance: 831, arm below the clearance over the table: 869, tool in the table: 708
+   gradients against central differences (500 configurations; median / 99 % of the largest component difference): ang 1.5e-10 / 6.0e-10, clear 3.4e-11 / 1.2e-10, tool 5.4e-11 / 1.5e-10
+3  unit transform: 12 of 12 source demonstrations pass for their own request
+4  paths that are wrong in one known way (source loops0):
+   valid source path                                                  -> valid   ok          at 100.0 % (expected ok)
+   ends at 90 % of the path                                           -> invalid incomplete  at  89.7 % (expected incomplete)
+   progress runs backwards                                            -> invalid incomplete  at   0.0 % (expected incomplete)
+   20-40 % of the path left out                                       -> invalid path        at  21.7 % (expected path)
+   one loop skipped at the crossing (2.2 mm apart)                    -> invalid path        at  56.1 % (expected path)
+   request moved by 5 mm                                              -> invalid path        at   0.0 % (expected path)
+   request moved by 2 mm, 3 mm standard                               -> valid   ok          at 100.0 % (expected ok)
+   request moved by 2 mm, 1 mm standard                               -> invalid path        at   0.0 % (expected path)
+   scale 1.2 instead of 1 (pattern radius 35 mm: up to 7 mm off)      -> invalid path        at   0.0 % (expected path)
+   scale 1.05 instead of 1 (up to 1.75 mm off), 3 mm standard         -> valid   ok          at 100.0 % (expected ok)
+   scale 1.05 instead of 1, 1 mm standard                             -> invalid path        at   0.0 % (expected path)
+   cone 0.1 deg below the largest tilt (4.31 deg)                     -> invalid cone        at   0.0 % (expected cone)
+   joint 7 taken 0.01 rad past its limit                              -> invalid joint       at  49.9 % (expected joint)
+   first half of one valid path, second half of another               -> invalid path        at  54.5 % (expected path)
+   a configuration repeated (zero-length step)                        -> valid   ok          at 100.0 % (expected ok)
+   15 of 15 as expected
+5  resolution doubled (0.5 mm, 0.25 deg): 25 of 25 verdicts unchanged

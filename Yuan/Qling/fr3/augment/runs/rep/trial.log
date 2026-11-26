@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/e0.py", line 255, in <module>
+    {'pool': pool, 'trial': trial, 'sel': sel, 'ext': ext, 'sens': sens, 'diag': diag, 'warm': warm, 'recheck': recheck}.get(sys.argv[1], lambda: ref(sys.argv[2]))()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/e0.py", line 74, in trial
+    m = G.Model(); rq = reqs(); z = load('pool.npz'); starts = [np.concatenate([z['cands'][i, :z['n'][i]], z['src_q'][i:i + 1][z['src_ok'][i:i + 1]]]) for i in range(len(rq))]
+                                    ~~~~^^^^^^^^^^^^
+  File "/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/e0.py", line 28, in load
+    return pickle.load(open(f, 'rb')) if name.endswith('.pkl') else dict(np.load(f, allow_pickle=True))
+                                                                         ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/lqin/miniconda3/lib/python3.13/site-packages/numpy/lib/_npyio_impl.py", line 454, in load
+    fid = stack.enter_context(open(os.fspath(file), "rb"))
+                              ~~~~^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/runs/rep/pool.npz'

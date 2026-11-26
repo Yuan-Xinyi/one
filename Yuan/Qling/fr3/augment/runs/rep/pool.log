@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/e0.py", line 255, in <module>
+    {'pool': pool, 'trial': trial, 'sel': sel, 'ext': ext, 'sens': sens, 'diag': diag, 'warm': warm, 'recheck': recheck}.get(sys.argv[1], lambda: ref(sys.argv[2]))()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/e0.py", line 67, in pool
+    m = G.Model(); rq = reqs(); t0 = time.time(); cands, stats = ST.pools(m, rq, n_pool=NP); torch.cuda.synchronize(); t1 = time.time(); src = SRC.load(rq[0].split)
+                                                                                                                                               ~~~~~~~~^^^^^^^^^^^^^
+  File "/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/sources.py", line 20, in load
+    z = np.load(f'{OUT}/sources_{split}.npz'); info = json.load(open(f'{OUT}/sources_{split}.json'))
+  File "/home/lqin/miniconda3/lib/python3.13/site-packages/numpy/lib/_npyio_impl.py", line 454, in load
+    fid = stack.enter_context(open(os.fspath(file), "rb"))
+                              ~~~~^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/lqin/one/Yuan/Qling/.claude/worktrees/compassionate-murdock-a2d6d2/Yuan/Qling/fr3/augment/runs/sources_test.npz'

@@ -1,3 +1,4 @@
+0  pair clearance with and without the link-level shortcut: largest difference below the cap 0.0e+00 m
 1  kinematics, 5000 random configurations: tool point differs by at most 4.4e-16 m, tool axis 4.4e-16, link frames 6.1e-16
 2  collision: non-contact clearance differs by at most 2.9e-16 m, tool-table distance 3.3e-16 m; 164 spheres, 5714 pairs; configurations with a pair closer than the clearance: 831, arm below the clearance over the table: 869, tool in the table: 708
    gradients against central differences (500 configurations; median / 99 % of the largest component difference): ang 1.5e-10 / 6.0e-10, clear 3.4e-11 / 1.2e-10, tool 5.4e-11 / 1.5e-10

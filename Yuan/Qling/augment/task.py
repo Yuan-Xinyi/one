@@ -64,6 +64,17 @@ def raw(family, par, n=ND):
 DEV = {'s_curve': (dict(amp=0.22), dict(amp=0.34)), 'arc': (dict(angle=240.0), dict(angle=150.0)), 'spiral': (dict(turns=2.5, r0=0.12), dict(turns=3.25, r0=0.2)),
        'round_rect': (dict(aspect=0.62, corner=0.18), dict(aspect=0.85, corner=0.3)), 'switchback': (dict(passes=4, pitch=0.16), dict(passes=3, pitch=0.24)),
        'loops': (dict(loops=3, k=1.7), dict(loops=2, k=2.3))}
+# formal test sources: 6 families x 4 instances, parameters drawn once (numpy default_rng(20261126), uniform in the ranges
+# s_curve amp 0.15-0.40; arc angle 120-300 deg; spiral turns 2-3.5, r0 0.10-0.25; round_rect aspect 0.5-0.95, corner 0.12-0.35;
+# switchback passes 3-5, pitch 0.12-0.26; loops loops 2-4, k 1.4-2.5) and written out here; fixed on 2026-11-26 before any method was run on them
+TEST = {
+    's_curve': (dict(amp=0.375), dict(amp=0.156), dict(amp=0.266), dict(amp=0.23)),
+    'arc': (dict(angle=209.41), dict(angle=189.088), dict(angle=186.353), dict(angle=198.308)),
+    'spiral': (dict(turns=3.274, r0=0.185), dict(turns=3.464, r0=0.206), dict(turns=3.225, r0=0.199), dict(turns=2.835, r0=0.168)),
+    'round_rect': (dict(aspect=0.714, corner=0.123), dict(aspect=0.734, corner=0.166), dict(aspect=0.844, corner=0.245), dict(aspect=0.575, corner=0.273)),
+    'switchback': (dict(passes=3, pitch=0.226), dict(passes=4, pitch=0.15), dict(passes=5, pitch=0.188), dict(passes=4, pitch=0.233)),
+    'loops': (dict(loops=2, k=1.9), dict(loops=4, k=2.28), dict(loops=4, k=1.472), dict(loops=2, k=1.703)),
+}
 FAMILIES = tuple(DEV)
 
 
@@ -92,7 +103,7 @@ _PAT = {}
 def pattern(family, inst, split='dev'):
     key = (split, family, inst)
     if key not in _PAT:
-        _PAT[key] = Pattern(family, {'dev': DEV}[split][family][inst])
+        _PAT[key] = Pattern(family, {'dev': DEV, 'test': TEST}[split][family][inst])
     return _PAT[key]
 
 
@@ -130,6 +141,11 @@ SCALES = (0.5, 1.0, 2.0, 4.0, 6.0, 8.0)
 GRID_X = (0.25, 0.40, 0.55, 0.70, 0.85); GRID_Y = (-0.40, -0.20, 0.0, 0.20, 0.40)
 SRC_CENTRE = (0.55 * SC.L_REACH, 0.0)
 E0_CENTRES = dict(middle=(0.55, 0.0), near=(0.25, 0.0), outer=(0.85, 0.0), left=(0.55, 0.40), right=(0.55, -0.40), corner=(0.85, 0.40))
+
+
+def e1_requests():
+    """The 3600 requests of the main grid of E1: the 24 test sources x six scales x the 25 centres, cone 15 deg, no rotation."""
+    return [Request(f, i, a, (cx * SC.L_REACH, cy * SC.L_REACH), 15.0, split='test') for f in FAMILIES for i in range(4) for a in SCALES for cx in GRID_X for cy in GRID_Y]
 
 
 def e0_requests():

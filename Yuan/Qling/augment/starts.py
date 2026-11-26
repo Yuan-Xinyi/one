@@ -7,8 +7,8 @@ drawn axis, free rotation about the axis) by the repository's batched damped-lea
 seed's null-space offsets.  A candidate is legal when the projection converged (0.1 mm, 1 mrad) and the configuration passes
 the start test (joint range, cone, clearances).  Duplicates (joints rounded to 1 mrad) are removed, the first N_POOL legal ones
 in that order form the pool; prefixes of the pool are the nested candidate sets.  The sampling budget is fixed (N_SEED
-projections per request); a request may end with fewer than N_POOL candidates or none, which is recorded and is not a failure of
-the path controller.
+projections per request and block); a request may end with fewer than N_POOL candidates or none, which is recorded and is not a
+failure of the path controller.
 
 Source-IK: the first configuration of the source demonstration as the numerical seed, projected onto the first point of the new
 path with the tool axis it had in the demonstration (rotated with the request).  One configuration or none.
@@ -58,22 +58,28 @@ def project(model, q_seed, p, z):
 
 
 @torch.no_grad()
-def pools(model, reqs, n_pool=N_POOL, n_seed=N_SEED, n_dir=N_DIR, seed=0, shrink=0.9):
-    """Candidate pools of the requests.  Returns cands (R, n_pool, 7) with NaN in the empty slots and a list of per-request
-    statistics (projections tried, converged, legal, legal after removing duplicates, pool size).  Directions are drawn inside
-    `shrink` of the cone half-angle so that the projection tolerance cannot put a candidate outside."""
-    Tq, tree = table(model); R = len(reqs); k = n_seed // n_dir; T = lambda x: torch.as_tensor(np.asarray(x), device=model.dev, dtype=model.dt)
-    seeds = np.zeros((R, n_seed, 7), np.float32); zz = np.zeros((R, n_seed, 3)); p0 = np.zeros((R, 3))
-    for i, r in enumerate(reqs):
-        rng = np.random.default_rng([seed, zlib.crc32(r.id.encode())]); p0[i] = r.at([0.0])[0][0]; d = _cone_dirs(SC.AXIS_T, shrink * r.cone, n_dir, rng)
-        _, ids = tree.query(np.concatenate([np.repeat(p0[i][None] * POS_SCALE, n_dir, 0), d], 1).astype(np.float32), k=k)
-        perm = rng.permutation(n_seed); seeds[i] = Tq[ids.reshape(-1)][perm]; zz[i] = np.repeat(d, k, 0)[perm]
-    q, conv = project(model, T(seeds.reshape(-1, 7)), T(np.repeat(p0, n_seed, 0)), T(zz.reshape(-1, 3)))
-    cone = T(np.repeat([r.cone for r in reqs], n_seed)); ok = model.legal(q, cone); ok = (ok & conv).view(R, n_seed).cpu().numpy(); conv = conv.view(R, n_seed).cpu().numpy(); q = q.view(R, n_seed, 7).cpu().numpy()
-    cands = np.full((R, n_pool, 7), np.nan); stats = []
-    for i in range(R):
-        ql = q[i][ok[i]]; _, ui = np.unique(np.round(ql, 3), axis=0, return_index=True); ql = ql[np.sort(ui)]; m = min(len(ql), n_pool); cands[i, :m] = ql[:m]
-        stats.append(dict(tried=n_seed, converged=int(conv[i].sum()), legal=int(ok[i].sum()), unique=len(ui), pool=m))
+def pools(model, reqs, n_pool=N_POOL, n_block=1, seed=0, shrink=0.9, rows=65536, n_seed=N_SEED, n_dir=N_DIR):
+    """Candidate pools of the requests.  The projections of a request form one sequence of blocks of N_SEED (block b: N_DIR
+    directions inside `shrink` of the cone half-angle, each with its nearest table entries of rank b * k .. (b + 1) * k - 1, in a
+    random order); the pool is the first n_pool legal, distinct candidates of the first n_block blocks, so a pool from more
+    blocks begins with the pool from fewer.  Returns cands (R, n_pool, 7) with NaN in the empty slots and a list of per-request
+    statistics (projections tried, converged, legal, legal after removing duplicates, pool size).  n_seed, n_dir: size of a block
+    and its number of directions (the cost measurement also times a block of 128 projections)."""
+    Tq, tree = table(model); N_B, N_D = n_seed, n_dir; k = N_B // N_D; n_seed = n_block * N_B; T = lambda x: torch.as_tensor(np.asarray(x), device=model.dev, dtype=model.dt)
+    cands = np.full((len(reqs), n_pool, 7), np.nan); stats = []; step = max(1, rows // n_seed)
+    for a in range(0, len(reqs), step):
+        sub = reqs[a:a + step]; R = len(sub); seeds = np.zeros((R, n_seed, 7), np.float32); zz = np.zeros((R, n_seed, 3)); p0 = np.zeros((R, 3))
+        for i, r in enumerate(sub):
+            p0[i] = r.at([0.0])[0][0]
+            for b in range(n_block):
+                rng = np.random.default_rng([seed, zlib.crc32(r.id.encode())] + ([b] if b else [])); d = _cone_dirs(SC.AXIS_T, shrink * r.cone, N_D, rng)
+                _, ids = tree.query(np.concatenate([np.repeat(p0[i][None] * POS_SCALE, N_D, 0), d], 1).astype(np.float32), k=k * (b + 1)); ids = ids.reshape(N_D, -1)[:, k * b:]
+                perm = rng.permutation(N_B); seeds[i, b * N_B:(b + 1) * N_B] = Tq[ids.reshape(-1)][perm]; zz[i, b * N_B:(b + 1) * N_B] = np.repeat(d, k, 0)[perm]
+        q, conv = project(model, T(seeds.reshape(-1, 7)), T(np.repeat(p0, n_seed, 0)), T(zz.reshape(-1, 3)))
+        cone = T(np.repeat([r.cone for r in sub], n_seed)); ok = model.legal(q, cone); ok = (ok & conv).view(R, n_seed).cpu().numpy(); conv = conv.view(R, n_seed).cpu().numpy(); q = q.view(R, n_seed, 7).cpu().numpy()
+        for i in range(R):
+            ql = q[i][ok[i]]; _, ui = np.unique(np.round(ql, 3), axis=0, return_index=True); ql = ql[np.sort(ui)]; m = min(len(ql), n_pool); cands[a + i, :m] = ql[:m]
+            stats.append(dict(tried=n_seed, converged=int(conv[i].sum()), legal=int(ok[i].sum()), unique=len(ui), pool=m))
     return cands, stats
 
 

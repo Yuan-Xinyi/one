@@ -13,7 +13,8 @@ from . import gen as G, task as T, verify as V, scene as SC, sources as SRC, sta
 
 def main():
     m = G.Model(); rng = np.random.default_rng(0); q = rng.uniform(SC.LMT_LO, SC.LMT_UP, (5000, 7)); body = V.Body('marker'); tq = torch.as_tensor(q, device=m.dev, dtype=m.dt)
-    tip, ax, cp, ca, ct = body.measure(q)
+    tip, ax, cp, ca, ct = body.measure(q, full=True); cp2 = body.measure(q)[2]
+    print('0  pair clearance with and without the link-level shortcut: largest difference below the cap', f'{np.abs(np.minimum(cp, V.CAP) - cp2).max():.1e} m')
     with torch.no_grad():
         pk = {k: torch.cat([m.pack(tq[a:a + 1000], grad=False)[k] for a in range(0, 5000, 1000)]).cpu().numpy() for k in ('p', 'z', 'clear', 'tool')}; links = m.kin.link_transforms(tq).cpu().numpy()
     print('1  kinematics, 5000 random configurations: tool point differs by at most', f"{np.abs(tip - pk['p']).max():.1e} m, tool axis {np.abs(ax - pk['z']).max():.1e}, link frames {np.abs(V.fk(q) - links).max():.1e}")

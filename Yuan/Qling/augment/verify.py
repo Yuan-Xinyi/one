@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from . import scene as SC
 
-DS_MAX = 0.001; DQ_MAX = math.radians(0.5); NEAR = 0.2; CH = 64
+DS_MAX = 0.001; DQ_MAX = math.radians(0.5); NEAR = 0.2; CH = 64; CAP = 0.10          # CAP: pair clearances above it are reported as CAP [m]
 TOL_ANG = 1e-6; TOL_Q = 1e-9; TOL_PEN = 1e-6; TOL_S = 1e-9
 REASONS = ('ok', 'incomplete', 'path', 'cone', 'joint', 'self-collision', 'table clearance', 'tool penetration')
 
@@ -49,16 +49,28 @@ class Body:
             c.append([x, y, z]); r.append(rad); li.append(7); it.append(True)
         self.c, self.r, self.link, self.is_tool = np.asarray(c, float), np.asarray(r, float), np.asarray(li), np.asarray(it)
         i, j = np.nonzero(np.triu(np.abs(self.link[:, None] - self.link[None]) > 2, 1)); self.pi, self.pj, self.rsum = i, j, self.r[i] + self.r[j]
+        # bounding sphere of every link's spheres (link frame) and the sphere indices of every checked pair of links
+        self.bc = np.stack([self.c[self.link == k].mean(0) for k in range(SC.N_LINKS)]); self.br = np.array([(np.linalg.norm(self.c[self.link == k] - self.bc[k], axis=1) + self.r[self.link == k]).max() for k in range(SC.N_LINKS)])
+        self.lp = {(la, lb): (np.nonzero(self.link == la)[0], np.nonzero(self.link == lb)[0]) for la in range(SC.N_LINKS) for lb in range(la + 3, SC.N_LINKS)}
         self.arm_g = (~self.is_tool) & (self.link >= SC.GROUND_FROM_LINK); self.tip = np.asarray(SC.TOOLS[tool]['tip'], float); self.axis = np.asarray(SC.TOOLS[tool]['axis'], float)
 
-    def measure(self, q):
-        """Per configuration: tool point (n,3), tool axis (n,3), smallest pair clearance, smallest arm-table clearance, smallest tool-table distance."""
-        n = len(q); out = [np.zeros((n, 3)), np.zeros((n, 3)), np.zeros(n), np.zeros(n), np.zeros(n)]
+    def measure(self, q, full=False):
+        """Per configuration: tool point (n,3), tool axis (n,3), smallest pair clearance, smallest arm-table clearance, smallest
+        tool-table distance.  The pair clearance is exact below CAP and reported as CAP above it: a pair of links whose bounding
+        spheres are further apart than CAP is not expanded into its sphere pairs for that configuration (full: every pair, no cap)."""
+        n = len(q); out = [np.zeros((n, 3)), np.zeros((n, 3)), np.full(n, np.inf if full else CAP), np.zeros(n), np.zeros(n)]
         for a in range(0, n, CH):
             T = fk(q[a:a + CH]); R7, p7 = T[:, 7, :3, :3], T[:, 7, :3, 3]; sl = slice(a, a + CH)
             out[0][sl] = p7 + R7 @ self.tip; out[1][sl] = R7 @ self.axis
             Tl = T[:, self.link]; x = np.einsum('nkij,kj->nki', Tl[:, :, :3, :3], self.c) + Tl[:, :, :3, 3]
-            out[2][sl] = (np.linalg.norm(x[:, self.pi] - x[:, self.pj], axis=-1) - self.rsum).min(1)
+            if full:
+                out[2][sl] = (np.linalg.norm(x[:, self.pi] - x[:, self.pj], axis=-1) - self.rsum).min(1)
+            else:
+                cw = np.einsum('nkij,kj->nki', T[:, :, :3, :3], self.bc) + T[:, :, :3, 3]; best = out[2][sl]          # bounding spheres of the links
+                for (la, lb), (ia, ib) in self.lp.items():
+                    near = np.nonzero(np.linalg.norm(cw[:, la] - cw[:, lb], axis=-1) - self.br[la] - self.br[lb] < CAP)[0]
+                    if len(near):
+                        dd = np.linalg.norm(x[near][:, ia][:, :, None] - x[near][:, ib][:, None], axis=-1) - (self.r[ia][:, None] + self.r[ib][None]); best[near] = np.minimum(best[near], dd.reshape(len(near), -1).min(1))
             h = x[:, :, 2] - self.r[None] - SC.PLANE_Z; out[3][sl] = h[:, self.arm_g].min(1); out[4][sl] = h[:, self.is_tool].min(1)
         return out
 

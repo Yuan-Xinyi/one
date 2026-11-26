@@ -202,6 +202,12 @@ def e1b_cone_requests(cone):
     return [Request(f, i, a, (cx * SC.L_REACH, cy * SC.L_REACH), float(cone), split='test2') for f in FAMILIES for i in range(4) for a in SCALES for cx in GRID_X for cy in GRID_Y]
 
 
+def rep_requests():
+    """Replication on a second robot (plan, sections 4 and 6): the first two instances of each family of the formal test set x six
+    scales x the 25 centres (in units of that robot's nominal reach), cone 15 deg, no rotation: 1800 requests."""
+    return [Request(f, i, a, (cx * SC.L_REACH, cy * SC.L_REACH), 15.0, split='test') for f in FAMILIES for i in (0, 1) for a in SCALES for cx in GRID_X for cy in GRID_Y]
+
+
 def e0_requests():
     """The 432 development requests of E0: instance 0 of the six families x six scales x six centres x cone 5 / 30 deg."""
     return [Request(f, 0, a, (cx * SC.L_REACH, cy * SC.L_REACH), cone) for f in FAMILIES for a in SCALES for cx, cy in E0_CENTRES.values() for cone in (5.0, 30.0)]

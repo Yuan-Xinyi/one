@@ -32,7 +32,7 @@ def table(model):
     if 'tree' not in _T:
         f = os.path.join(os.path.dirname(__file__), 'runs', 'fk_table_marker.npz')
         if not os.path.exists(f):
-            q = np.load(SRC_TABLE)['q']; pos, zax = [], []
+            q = np.load(SRC_TABLE)['q'] if SC.SEED_TABLE is not None else np.random.default_rng(20261127).uniform(SC.LMT_LO, SC.LMT_UP, (300000, 7)); pos, zax = [], []
             with torch.no_grad():
                 for a in range(0, len(q), 50000):
                     p, R, _, _ = model.kin.tcp_fk_jac(torch.as_tensor(q[a:a + 50000], device=model.dev, dtype=model.dt)); pos.append(p.float().cpu().numpy()); zax.append(R[:, :, 2].float().cpu().numpy())

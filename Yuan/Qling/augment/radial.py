@@ -25,7 +25,7 @@ import multiprocessing as mp, os, sys, time
 import numpy as np
 from . import scene as SC, plane as PL, fast as F
 
-OUT = PL.OUT; HR = 0.01; R1 = 1.10          # bin width [m]; the table ends at R1 (beyond the area of the sheets' grid)
+OUT = PL.OUT; HR = 0.01; R1 = SC.R_TABLE          # bin width [m]; the table ends at R1 (beyond the area of the sheets' grid)
 GROW = 2          # tolerance of the return rule [bins]: on the development sets no known feasible request is returned with 1 bin (16 of 10,000 with 0); 2 keeps one bin of reserve
 WALK = os.environ.get('AUG_WALK', '1') == '1'          # 0: the table as the sampling and the continuation pass left it (ablation)
 

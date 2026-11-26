@@ -21,12 +21,12 @@ import numpy as np
 from scipy.spatial import cKDTree
 from . import scene as SC, fast as F, fastpipe as FP
 
-OUT = os.path.join(os.path.dirname(__file__), 'runs'); X0, X1, Y0, Y1 = -0.14, 0.92, -0.60, 0.60; N_DIR, K_NN, M, CAP = 32, 32, 16, 50; H = 0.01          # H: cell side used by the pipeline
+OUT = os.path.join(os.path.dirname(__file__), 'runs'); X0, X1, Y0, Y1 = SC.AREA; N_DIR, K_NN, M, CAP = 32, 32, 16, 50; H = 0.01          # H: cell side used by the pipeline
 _S = {}
 
 
 def cls_of(q):
-    q = np.asarray(q); return 2 * (q[..., 1] > 0).astype(int) + (q[..., 5] > 0).astype(int)
+    q = np.asarray(q); (ja, ta), (jb, tb) = SC.CLS; return 2 * (q[..., ja] > ta).astype(int) + (q[..., jb] > tb).astype(int)
 
 
 def grid(h):

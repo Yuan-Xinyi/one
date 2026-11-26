@@ -52,7 +52,11 @@ class Model:
 
     def __init__(self, tool='marker', device='cuda', dtype=torch.float64):
         self.dev, self.dt = torch.device(device), dtype; T = lambda x, **k: torch.as_tensor(np.asarray(x), device=self.dev, **({'dtype': dtype} | k))
-        self.kin = BatchedChainKinematics('xarm7', device=self.dev, dtype=dtype, tool_xyz=SC.TOOLS[tool]['tip'])
+        if SC.ROBOT == 'fr3':          # the FR3 chain of the line-following repository; the tool point lies on the axis of joint 7
+            from emg.robots.fr3.batched_fr3_kin import BatchedFR3Kinematics
+            self.kin = BatchedFR3Kinematics(device=self.dev, dtype=dtype, tcp_offset=SC.TOOLS[tool]['tip'][2] - SC.FLANGE); self.kin.axes = self.kin.axis_z.expand(7, 3).contiguous()
+        else:
+            self.kin = BatchedChainKinematics('xarm7', device=self.dev, dtype=dtype, tool_xyz=SC.TOOLS[tool]['tip'])
         self.lo, self.hi = T(SC.LMT_LO), T(SC.LMT_UP); assert torch.allclose(self.lo, self.kin.lmt_lo) and torch.allclose(self.hi, self.kin.lmt_up)
         self.mid, self.half = 0.5 * (self.lo + self.hi), 0.5 * (self.hi - self.lo); self.nt = T(SC.AXIS_T)
         c, r, li, it = [], [], [], []

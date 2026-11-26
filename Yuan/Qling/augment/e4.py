@@ -29,7 +29,7 @@ VAR = dict(full1=dict(k_max=1), full8=dict(k_max=8), k2=dict(k_max=2), k4=dict(k
 
 
 def reqs():
-    return dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests)[SET]()
+    return dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, rep=T.rep_requests)[SET]()
 
 
 def groups(rq):

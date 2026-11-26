@@ -11,7 +11,7 @@ SET = os.environ.get('AUG_SET', 'e0'); OUT = os.path.join(os.path.dirname(__file
 
 
 def main():
-    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0))[SET](); cap = int(sys.argv[1]) if len(sys.argv) > 1 else None; os.makedirs(OUT, exist_ok=True)
+    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0), rep=T.rep_requests)[SET](); cap = int(sys.argv[1]) if len(sys.argv) > 1 else None; os.makedirs(OUT, exist_ok=True)
     has_ref = os.path.exists(f'{OUT}/trial.npz'); valid = np.load(f'{OUT}/trial.npz')['valid'] if has_ref else None          # without the reference implementation's result the comparison fields repeat the lean result
     f = F.Fast(); fv = FV.FastVer(); FP.solve(f, rq[0], verifier=fv); res = []; t0 = time.time()
     for i, r in enumerate(rq):

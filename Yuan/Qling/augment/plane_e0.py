@@ -13,7 +13,7 @@ SET = os.environ.get('AUG_SET', 'e0'); OUT = os.path.join(os.path.dirname(__file
 
 def main():
     h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; ret = sys.argv[4] if len(sys.argv) > 4 else 'class'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '') + ('' if ret == 'class' else f'_{ret}') + ('_radial' if PP.TABLE == 'radial' else '') + (f'_s{PP.RD.SEED}' if PP.RD.SEED else '')
-    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0))[SET](); os.makedirs(OUT, exist_ok=True)
+    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0), rep=T.rep_requests)[SET](); os.makedirs(OUT, exist_ok=True)
     ref = np.load(f'{OUT}/trial.npz')['valid'].any(1) if os.path.exists(f'{OUT}/trial.npz') else np.zeros(len(rq), bool); f = F.Fast(); fv = FV.FastVer()
     for c in sorted({r.cone for r in rq}):
         PP.RD.load(c) if PP.TABLE == 'radial' else PL.load(c, h)

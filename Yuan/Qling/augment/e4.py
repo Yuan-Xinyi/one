@@ -43,6 +43,8 @@ def known_from_files(n):
         w = np.load(f'{OUT}/trial.npz')['valid'].any(1); src['try128_reference'] = int(w.sum()); ref |= w
     if os.path.exists(f'{OUT}/fast_cap50.npz'):
         w = np.load(f'{OUT}/fast_cap50.npz')['valid']; src['sequential_lean'] = int(w.sum()); ref |= w
+    if os.path.exists(f'{OUT}/ext.npz'):
+        e = np.load(f'{OUT}/ext.npz', allow_pickle=True); w = np.zeros(n, bool); w[e['todo'][(e['valid512'] > 0) | (e['valid1024'] > 0)]] = True; src['ext1024'] = int(w.sum()); ref |= w
     for nm in ('beam', 'iklink', 'opt'):
         if os.path.exists(f'{OUT}/ref_{nm}.pkl'):
             r = pickle.load(open(f'{OUT}/ref_{nm}.pkl', 'rb')); w = np.array([bool(r[i]['valid']) if i in r else False for i in range(n)]); src[nm] = int(w.sum()); ref |= w

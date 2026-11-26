@@ -24,6 +24,8 @@ def load():
     rq = reqs(); n = len(rq); z = np.load(f'{OUT}/{TAG}.npz'); sq = np.load(f'{OUT}/fast_cap50_pinned.npz' if os.path.exists(f'{OUT}/fast_cap50_pinned.npz') else f'{OUT}/fast_cap50.npz'); known = z['known'] | sq['valid']; src = {}
     if os.path.exists(f'{OUT}/trial.npz'):
         w = np.load(f'{OUT}/trial.npz')['valid'].any(1); src['参考实现 128 个候选'] = int(w.sum()); known = known | w
+    if os.path.exists(f'{OUT}/ext.npz'):          # requests the reference implementation solves with more candidates (512, 1024)
+        e = np.load(f'{OUT}/ext.npz', allow_pickle=True); w = np.zeros(n, bool); w[e['todo'][(e['valid512'] > 0) | (e['valid1024'] > 0)]] = True; src['参考实现加到 1024 个候选（新增）'] = int(w.sum()); known = known | w
     for nm, lab in (('beam', '束搜索'), ('iklink', 'IKLink'), ('opt', '全路径优化')):
         if os.path.exists(f'{OUT}/ref_{nm}.pkl'):
             r = pickle.load(open(f'{OUT}/ref_{nm}.pkl', 'rb')); w = np.array([bool(r[i]['valid']) if i in r else False for i in range(n)]); src[lab] = int(w.sum()); known = known | w

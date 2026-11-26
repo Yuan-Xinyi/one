@@ -10,12 +10,15 @@ configurations onto the cell centre with their own tool axis), until nothing cha
 neither the sampling nor the continuation from a neighbour found a legal configuration of that class there.  This is a
 sampling result, not a proof.
 
-    python -m augment.plane <cone> [h]          # -> augment/runs/plane_marker_c<cone>_h<mm>.npz
+    python -m augment.plane <cone> [h] [tool] [level]          # -> augment/runs/plane_<tool>[_<level>]_c<cone>_h<mm>.npz
+With the plate tool and a level (augment/plate.py) the stored configurations satisfy the level's rows at the cell centre (the
+lean core's level projection); at C3 the only tool axis is the plane normal.  C4 needs a heading and has no table here.
     load(cone, h) -> Plane;  Plane.cells(P) -> (ix, iy) of path points;  Plane.classes(P) -> (4,) bool: classes present in every
     cell the path visits;  Plane.any_legal(P) -> bool: every visited cell has a legal configuration of some class
 """
 import multiprocessing as mp, os, sys, time
 import numpy as np
+from scipy.spatial import cKDTree
 from . import scene as SC, fast as F, fastpipe as FP
 
 OUT = os.path.join(os.path.dirname(__file__), 'runs'); X0, X1, Y0, Y1 = -0.14, 0.92, -0.60, 0.60; N_DIR, K_NN, M, CAP = 32, 32, 16, 50; H = 0.01          # H: cell side used by the pipeline
@@ -30,14 +33,31 @@ def grid(h):
     xs = np.arange(X0 + h / 2, X1, h); ys = np.arange(Y0 + h / 2, Y1, h); return xs, ys
 
 
-def _init():
-    _S['f'] = F.Fast(); FP.table()
+def fname(cone, h, tool='marker', level=None):
+    return f"{OUT}/plane_{tool}{'' if level is None else '_' + level}_c{cone:g}_h{round(1e3 * h)}.npz"
+
+
+_TT = {}
+
+
+def tool_table(tool):
+    """The table of random configurations with the tool point and axis of the tool, and its search tree (runs/fk_table_<tool>.npz)."""
+    if tool not in _TT:
+        z = np.load(f'{OUT}/fk_table_{tool}.npz'); _TT[tool] = (z['q'].astype(np.float64), cKDTree(np.concatenate([z['pos'] * FP.POS_SCALE, z['zax']], 1).astype(np.float32)))
+    return _TT[tool]
+
+
+def _init(tool='marker', level=None):
+    _S['f'] = F.Fast(tool, level); _S['tool'] = tool; _S['flat'] = level in ('C3', 'C4'); tool_table(tool)
 
 
 def _cell(job):
     """Sampling pass of one cell: legal configurations at the centre, per class the count and up to M of them."""
-    k, p, cone, seed = job; f = _S['f']; Tq, tree = FP.table(); rng = np.random.default_rng([seed, k])
-    d = FP._cone_dirs(SC.AXIS_T, 0.9 * cone, N_DIR, rng); _, ids = tree.query(np.concatenate([np.repeat(p[None] * FP.POS_SCALE, N_DIR, 0), d], 1).astype(np.float32), k=K_NN)
+    k, p, cone, seed = job; f = _S['f']; Tq, tree = tool_table(_S['tool']); rng = np.random.default_rng([seed, k])
+    if _S['flat']:          # the face lies on the plane: one direction (the plane normal), its N_DIR * K_NN nearest entries
+        d = np.repeat(np.asarray(SC.AXIS_T, float)[None], N_DIR, 0); _, ids = tree.query(np.concatenate([p * FP.POS_SCALE, d[0]]).astype(np.float32), k=N_DIR * K_NN)
+    else:
+        d = FP._cone_dirs(SC.AXIS_T, 0.9 * cone, N_DIR, rng); _, ids = tree.query(np.concatenate([np.repeat(p[None] * FP.POS_SCALE, N_DIR, 0), d], 1).astype(np.float32), k=K_NN)
     q, ok = f.project(Tq[ids.reshape(-1)], p, np.repeat(d, K_NN, 0), cone, max_iters=CAP); q = q[ok]; cnt = np.zeros(4, int); ent = np.full((4, M, 7), np.nan)
     if len(q):
         _, ui = np.unique(np.round(q, 3), axis=0, return_index=True); q = q[np.sort(ui)]; c = cls_of(q)
@@ -57,9 +77,9 @@ def _carry(job):
     return k, cnt, ent
 
 
-def build(cone, h=0.02, proc=20, seed=0):
+def build(cone, h=0.02, proc=20, seed=0, tool='marker', level=None):
     xs, ys = grid(h); nx, ny = len(xs), len(ys); cen = np.stack(np.meshgrid(xs, ys, indexing='ij'), -1).reshape(-1, 2); P = np.concatenate([cen, np.full((len(cen), 1), SC.PLANE_Z)], 1); t0 = time.time()
-    pool = mp.get_context('spawn').Pool(proc, initializer=_init); cnt = np.zeros((len(P), 4), int); ent = np.full((len(P), 4, M, 7), np.nan)
+    pool = mp.get_context('spawn').Pool(proc, initializer=_init, initargs=(tool, level)); cnt = np.zeros((len(P), 4), int); ent = np.full((len(P), 4, M, 7), np.nan)
     for k, c, e in pool.imap_unordered(_cell, [(k, P[k], cone, seed) for k in range(len(P))], chunksize=8):
         cnt[k] = c; ent[k] = e
     t1 = time.time(); found = cnt > 0; rounds = 0; carried = np.zeros_like(found)
@@ -81,16 +101,16 @@ def build(cone, h=0.02, proc=20, seed=0):
         if new == 0 or rounds >= 200:
             break
     pool.close(); t2 = time.time()
-    f = f'{OUT}/plane_marker_c{cone:g}_h{round(1e3 * h)}.npz'
+    f = fname(cone, h, tool, level)
     np.savez_compressed(f, xs=xs, ys=ys, h=h, cone=cone, cnt=cnt.reshape(nx, ny, 4), ent=ent.reshape(nx, ny, 4, M, 7).astype(np.float32), carried=carried.reshape(nx, ny, 4), t_sample=t1 - t0, t_carry=t2 - t1, proc=proc)
-    print(f'plane table cone {cone:g} deg, cell {1e3 * h:g} mm: {nx} x {ny} = {len(P)} cells; sampling {t1 - t0:.1f} s, continuation {t2 - t1:.1f} s ({rounds} rounds, {int(carried.sum())} cell-classes added) with {proc} processes; '
+    print(f'plane table {tool} {level or ""} cone {cone:g} deg, cell {1e3 * h:g} mm: {nx} x {ny} = {len(P)} cells; sampling {t1 - t0:.1f} s, continuation {t2 - t1:.1f} s ({rounds} rounds, {int(carried.sum())} cell-classes added) with {proc} processes; '
           f'cells with a legal configuration {int((cnt > 0).any(1).sum())}; per class {(cnt > 0).sum(0).tolist()} (class = 2 * [q2 > 0] + [q6 > 0])')
     return f
 
 
 class Plane:
-    def __init__(self, cone, h=H):
-        z = np.load(f'{OUT}/plane_marker_c{cone:g}_h{round(1e3 * h)}.npz'); self.xs, self.ys, self.h = z['xs'], z['ys'], float(z['h']); self.has = z['cnt'] > 0; self.ent = z['ent']; self.nx, self.ny = len(self.xs), len(self.ys)
+    def __init__(self, cone, h=H, tool='marker', level=None):
+        z = np.load(fname(cone, h, tool, level)); self.xs, self.ys, self.h = z['xs'], z['ys'], float(z['h']); self.has = z['cnt'] > 0; self.ent = z['ent']; self.nx, self.ny = len(self.xs), len(self.ys)
         self.x0 = self.xs[0] - self.h / 2; self.y0 = self.ys[0] - self.h / 2
 
     def cells(self, P):
@@ -118,11 +138,11 @@ def _grow(has, g):
 _C = {}
 
 
-def load(cone, h=H):
-    if (cone, h) not in _C:
-        _C[(cone, h)] = Plane(cone, h)
-    return _C[(cone, h)]
+def load(cone, h=H, tool='marker', level=None):
+    if (cone, h, tool, level) not in _C:
+        _C[(cone, h, tool, level)] = Plane(cone, h, tool, level)
+    return _C[(cone, h, tool, level)]
 
 
-if __name__ == '__main__':
-    build(float(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 0.02)
+if __name__ == '__main__':          # python -m augment.plane <cone> [h] [tool] [level]
+    build(float(sys.argv[1]), float(sys.argv[2]) if len(sys.argv) > 2 else 0.02, tool=sys.argv[3] if len(sys.argv) > 3 else 'marker', level=sys.argv[4] if len(sys.argv) > 4 else None)

@@ -28,8 +28,12 @@ def margin(f, q, cone):
     th = np.radians(cone); pk = f.pack(q); return min((th - pk['ang']) / th, pk['clear'] / 0.05, float(((1 - np.abs((q - MID) / HALF)) / 0.10).min()))
 
 
-def _init():
-    _S['f'] = F.Fast()
+def fname(cone, tool='marker', level=None):
+    return f"{OUT}/sheets_{tool}{'' if level is None else '_' + level}_c{cone:g}.npz"
+
+
+def _init(tool='marker', level=None):
+    _S['f'] = F.Fast(tool, level)
 
 
 def _sheet(job):
@@ -47,8 +51,8 @@ def _sheet(job):
     return sid, reached, Q.astype(np.float32), mg, n_try
 
 
-def build(cone, proc=20):
-    z = np.load(f'{OUT}/plane_marker_c{cone:g}_h{round(1e3 * HS)}.npz'); ent = z['ent']; nx, ny = ent.shape[:2]; jobs = []; t0 = time.time()
+def build(cone, proc=20, tool='marker', level=None):
+    z = np.load(PL.fname(cone, HS, tool, level)); ent = z['ent']; nx, ny = ent.shape[:2]; jobs = []; t0 = time.time()
     for i in range(A // 2, nx, A):
         for j in range(A // 2, ny, A):
             for a in range(4):
@@ -56,18 +60,18 @@ def build(cone, proc=20):
                 for q in e:
                     jobs.append((len(jobs), q.astype(np.float64), i, j, cone))
     n = len(jobs); reached = np.zeros((n, nx, ny), bool); Q = np.zeros((n, nx, ny, 7), np.float32); mg = np.zeros((n, nx, ny), np.float32); cls = np.array([PL.cls_of(j[1]) for j in jobs]); anchor = np.array([(j[2], j[3]) for j in jobs]); tries = 0
-    with mp.get_context('spawn').Pool(proc, initializer=_init) as pool:
+    with mp.get_context('spawn').Pool(proc, initializer=_init, initargs=(tool, level)) as pool:
         for sid, r, q, m, nt in pool.imap_unordered(_sheet, jobs, chunksize=2):
             reached[sid] = r; Q[sid] = q; mg[sid] = m; tries += nt
-    dt = time.time() - t0; f = f'{OUT}/sheets_marker_c{cone:g}.npz'; np.savez_compressed(f, reached=reached, Q=Q, margin=mg, cls=cls, anchor=anchor, h=HS, cone=cone, t_build=dt, proc=proc)
-    area = reached.reshape(n, -1).sum(1); print(f'sheets cone {cone:g} deg: {n} sheets on the {nx} x {ny} grid of {1e3 * HS:g} mm cells, {dt:.1f} s with {proc} processes ({tries} short paths); cells reached per sheet: median {int(np.median(area))}, max {int(area.max())}, '
+    dt = time.time() - t0; f = fname(cone, tool, level); np.savez_compressed(f, reached=reached, Q=Q, margin=mg, cls=cls, anchor=anchor, h=HS, cone=cone, t_build=dt, proc=proc)
+    area = reached.reshape(n, -1).sum(1); print(f'sheets {tool} {level or ""} cone {cone:g} deg: {n} sheets on the {nx} x {ny} grid of {1e3 * HS:g} mm cells, {dt:.1f} s with {proc} processes ({tries} short paths); cells reached per sheet: median {int(np.median(area))}, max {int(area.max())}, '
                                                  f'sheets reaching fewer than 50 cells {int((area < 50).sum())}; cells reached by some sheet {int(reached.any(0).sum())}')
     return f
 
 
 class Sheets:
-    def __init__(self, cone):
-        z = np.load(f'{OUT}/sheets_marker_c{cone:g}.npz'); self.reached = z['reached']; n, self.nx, self.ny = self.reached.shape; self.R = self.reached.reshape(n, -1); self.Q = z['Q'].reshape(n, -1, 7); self.M = z['margin'].reshape(n, -1); self.cls = z['cls']
+    def __init__(self, cone, tool='marker', level=None):
+        z = np.load(fname(cone, tool, level)); self.reached = z['reached']; n, self.nx, self.ny = self.reached.shape; self.R = self.reached.reshape(n, -1); self.Q = z['Q'].reshape(n, -1, 7); self.M = z['margin'].reshape(n, -1); self.cls = z['cls']
         xs, ys = PL.grid(HS); self.x0 = xs[0] - HS / 2; self.y0 = ys[0] - HS / 2
         # per sheet and cell: the largest change of the configuration to a reached four-neighbour (0 where there is none)
         Q4 = z['Q']; R = self.reached; J = np.zeros(R.shape, np.float32)
@@ -99,11 +103,11 @@ class Sheets:
 _C = {}
 
 
-def load(cone):
-    if cone not in _C:
-        _C[cone] = Sheets(cone)
-    return _C[cone]
+def load(cone, tool='marker', level=None):
+    if (cone, tool, level) not in _C:
+        _C[(cone, tool, level)] = Sheets(cone, tool, level)
+    return _C[(cone, tool, level)]
 
 
-if __name__ == '__main__':
-    build(float(sys.argv[1]))
+if __name__ == '__main__':          # python -m augment.sheets <cone> [tool] [level]
+    build(float(sys.argv[1]), tool=sys.argv[2] if len(sys.argv) > 2 else 'marker', level=sys.argv[3] if len(sys.argv) > 3 else None)

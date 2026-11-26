@@ -47,16 +47,23 @@ pub struct Model {
     zero: [Tf; NJ], axes: [V3; NJ], lo: [f64; NJ], hi: [f64; NJ], tip: V3, tool_axis: V3, nt: V3,
     c: Vec<V3>, r: Vec<f64>, link: Vec<usize>, is_tool: Vec<bool>, plane_z: f64, clear: f64, ground_from: usize,
     by_link: Vec<Vec<usize>>, bc: [V3; 8], br: [f64; 8], lpairs: Vec<(usize, usize)>,
+    // constraint levels on a tool with face corners (augment/levels.py): corner offsets r1 - r0, r2 - r0, r3 - r0 in the flange frame,
+    // number of equality rows (3 .. 6), corners the level leaves free, offset of the tool-table barrier, tool spheres in the tool-table channel
+    npt: usize, rel: [V3; 3], level: usize, free: [bool; 3], tool_safe: f64, chan: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]
 struct Pack {
     p: V3, jp: [[f64; NJ]; 3], jw: [[f64; NJ]; 3], z: V3, ang: f64, clear: f64, tool: f64,
     g_ang: [f64; NJ], g_clear: [f64; NJ], g_tool: [f64; NJ],
+    ch: [f64; 3], cg: [[f64; NJ]; 3], rho1: V3,          // corner heights above the table, their gradients, and r1 - r0 in the world frame
 }
 
 impl Model {
-    fn eval(&self, q: &[f64; NJ], grad: bool) -> Pack {
+    fn eval(&self, q: &[f64; NJ], grad: bool) -> Pack { self.eval_opt(q, grad, true) }
+
+    /// coll = false: kinematic quantities only (the reference implementation's `lite`).
+    fn eval_opt(&self, q: &[f64; NJ], grad: bool, coll: bool) -> Pack {
         let id = Tf { r: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], t: [0.0; 3] };
         let mut links = [id; 8]; let mut axw = [[0.0; 3]; NJ]; let mut org = [[0.0; 3]; NJ];
         for i in 0..NJ {
@@ -71,6 +78,14 @@ impl Model {
             for k in 0..3 { jp[k][i] = v[k]; jw[k][i] = axw[i][k]; }
         }
         let ang = dot(&z, &self.nt).clamp(-1.0, 1.0).acos();
+        let mut ch = [0.0; 3]; let mut cg = [[0.0; NJ]; 3]; let mut rho1 = [0.0; 3];
+        if self.npt > 0 {
+            for i in 0..3 {
+                let rho = mv(&links[7].r, &self.rel[i]); ch[i] = p[2] + rho[2] - self.plane_z; if i == 0 { rho1 = rho; }
+                for j in 0..NJ { cg[i][j] = jp[2][j] - (-rho[1] * jw[0][j] + rho[0] * jw[1][j]); }          // Jp_z - (n x rho)^T Jw with n = (0, 0, 1)
+            }
+        }
+        if !coll { return Pack { p, jp, jw, z, ang, clear: f64::INFINITY, tool: f64::INFINITY, g_ang: [0.0; NJ], g_clear: [0.0; NJ], g_tool: [0.0; NJ], ch, cg, rho1 }; }
         let ns = self.c.len(); let mut x = [[0.0f64; 3]; MAXS];
         for s in 0..ns { let l = &links[self.link[s]]; x[s] = add(&mv(&l.r, &self.c[s]), &l.t); }
         // non-contact clearance: arm spheres above the table, sphere pairs of links more than two apart (link pairs in the order of their bounding-sphere distance)
@@ -97,8 +112,8 @@ impl Model {
             }
         }
         let mut tool = f64::INFINITY; let mut st = usize::MAX;
-        for s in 0..ns { if self.is_tool[s] { let h = x[s][2] - self.r[s] - self.plane_z; if h < tool { tool = h; st = s; } } }
-        let mut pk = Pack { p, jp, jw, z, ang, clear: best, tool, g_ang: [0.0; NJ], g_clear: [0.0; NJ], g_tool: [0.0; NJ] };
+        for s in 0..ns { if self.is_tool[s] && self.chan[s] { let h = x[s][2] - self.r[s] - self.plane_z; if h < tool { tool = h; st = s; } } }
+        let mut pk = Pack { p, jp, jw, z, ang, clear: best, tool, g_ang: [0.0; NJ], g_clear: [0.0; NJ], g_tool: [0.0; NJ], ch, cg, rho1 };
         if !grad { return pk; }
         let zxn = cross(&z, &self.nt); let sn = norm(&zxn).max(1e-9); let u = [zxn[0] / sn, zxn[1] / sn, zxn[2] / sn];
         for j in 0..NJ { pk.g_ang[j] = -(jw[0][j] * u[0] + jw[1][j] * u[1] + jw[2][j] * u[2]); }
@@ -122,6 +137,7 @@ impl Model {
     fn legal(&self, q: &[f64; NJ], cone: f64) -> bool {
         for j in 0..NJ { if q[j] < self.lo[j] + EPS_Q || q[j] > self.hi[j] - EPS_Q { return false; } }
         let pk = self.eval(q, false);
+        for i in 0..3 { if self.free[i] && pk.ch[i] < EPS_C { return false; } }
         pk.ang <= cone - EPS_ANG && pk.clear >= EPS_C && pk.tool >= EPS_C
     }
 }
@@ -196,21 +212,58 @@ fn pinv(jp: &[[f64; NJ]; 3], lam: f64) -> [[f64; 3]; NJ] {
     o
 }
 
+/// Equality rows of the model's level at a configuration: the tool point to its target, the heights of the constrained corners to
+/// zero and, with six rows, the long edge r0 -> r1 onto the direction dir.  Rows beyond the level are zero.
+fn rows(m: &Model, pk: &Pack, pt: &V3, dir: &V3) -> ([[f64; NJ]; 6], [f64; 6]) {
+    let mut a = [[0.0; NJ]; 6]; let mut b = [0.0; 6];
+    for i in 0..3 { a[i] = pk.jp[i]; b[i] = pt[i] - pk.p[i]; }
+    let nc = (m.level - 3).min(2);
+    for i in 0..nc { a[3 + i] = pk.cg[i]; b[3 + i] = -pk.ch[i]; }
+    if m.level == 6 {
+        let e = [-dir[1], dir[0], 0.0]; let ln = norm(&pk.rho1).max(1e-12); let v = cross(&pk.rho1, &e);
+        for j in 0..NJ { a[5][j] = (v[0] * pk.jw[0][j] + v[1] * pk.jw[1][j] + v[2] * pk.jw[2][j]) / ln; }
+        b[5] = -dot(&e, &pk.rho1) / ln;
+    }
+    (a, b)
+}
+
+/// A^T (A A^T + lam I)^-1 for the first k rows of A (k = 3: the closed-form inverse, as before; k > 3: Gauss-Jordan).
+fn pinv_k(a: &[[f64; NJ]; 6], k: usize, lam: f64) -> [[f64; 6]; NJ] {
+    let mut o = [[0.0; 6]; NJ];
+    if k == 3 {
+        let jp = [a[0], a[1], a[2]]; let p3 = pinv(&jp, lam);
+        for j in 0..NJ { for c in 0..3 { o[j][c] = p3[j][c]; } }
+        return o;
+    }
+    let mut g = [[0.0f64; 12]; 6];
+    for i in 0..k { for c in 0..k { g[i][c] = (0..NJ).map(|j| a[i][j] * a[c][j]).sum::<f64>() + if i == c { lam } else { 0.0 }; } g[i][6 + i] = 1.0; }
+    for c in 0..k {
+        let mut piv = c; for r in c + 1..k { if g[r][c].abs() > g[piv][c].abs() { piv = r; } }
+        g.swap(c, piv); let d = g[c][c]; if d.abs() < 1e-300 { continue; }
+        for x in 0..12 { g[c][x] /= d; }
+        for r in 0..k { if r != c { let f = g[r][c]; if f != 0.0 { for x in 0..12 { g[r][x] -= f * g[c][x]; } } } }
+    }
+    for j in 0..NJ { for c in 0..k { o[j][c] = (0..k).map(|i| a[i][j] * g[i][6 + c]).sum(); } }
+    o
+}
+
 fn viol(m: &Model, pk: &Pack, q: &[f64; NJ], th: f64) -> i32 {
     for j in 0..NJ { if q[j] < m.lo[j] + EPS_Q || q[j] > m.hi[j] - EPS_Q { return 1; } }
     if pk.ang > th - EPS_ANG { return 2; }
     if pk.clear < EPS_C { return 3; }
     if pk.tool < EPS_C { return 5; }
+    for i in 0..3 { if m.free[i] && pk.ch[i] < EPS_C { return 5; } }
     0
 }
 
 /// The stepper for one start.  Returns the index of the end reason (0 complete, 1 joint, 2 cone, 3 collision, 4 step, 5 tool).
-fn rollout(m: &Model, s_path: &[f64], p_path: &[f64], th: f64, q0: &[f64; NJ], pr: &Par, s_out: &mut [f64], q_out: &mut [f64], n_out: &mut usize, stat: &mut [f64; 4]) -> i32 {
+fn rollout(m: &Model, s_path: &[f64], p_path: &[f64], th: f64, q0: &[f64; NJ], dir: &V3, pr: &Par, s_out: &mut [f64], q_out: &mut [f64], n_out: &mut usize, stat: &mut [f64; 4]) -> i32 {
     let n = s_path.len(); let cap = s_out.len(); let pt_at = |k: usize| -> V3 { [p_path[3 * k], p_path[3 * k + 1], p_path[3 * k + 2]] };
+    let kr = m.level; let step = |ji: &[[f64; 6]; NJ], b: &[f64; 6], j: usize| -> f64 { let mut v = 0.0; for r in 0..kr { v += ji[j][r] * b[r]; } v };
     let mut q = *q0;
     for _ in 0..3 {
-        let pk = m.eval(&q, false); let ji = pinv(&pk.jp, pr.lam); let e = sub(&pt_at(0), &pk.p);
-        for j in 0..NJ { q[j] += ji[j][0] * e[0] + ji[j][1] * e[1] + ji[j][2] * e[2]; }
+        let pk = m.eval_opt(&q, false, false); let (a, b) = rows(m, &pk, &pt_at(0), dir); let ji = pinv_k(&a, kr, pr.lam);
+        for j in 0..NJ { q[j] += step(&ji, &b, j); }
     }
     let mut pk = m.eval(&q, true); let mut k = 1usize; let mut s = 0.0; let mut hcap = 1e9f64; let mut cnt = 0usize; let (mut iters, mut solves, mut layfail) = (0.0, 0.0, 0.0);
     s_out[0] = 0.0; q_out[..NJ].copy_from_slice(&q); cnt += 1;
@@ -220,11 +273,11 @@ fn rollout(m: &Model, s_path: &[f64], p_path: &[f64], th: f64, q0: &[f64; NJ], p
         iters += 1.0;
         let (s_hi, s_lo) = (s_path[k], s_path[k - 1]); let st = s_hi.min(s + hcap); let f = (st - s_lo) / (s_hi - s_lo).max(1e-12);
         let (pa, pb) = (pt_at(k - 1), pt_at(k)); let pt = [pa[0] + f * (pb[0] - pa[0]), pa[1] + f * (pb[1] - pa[1]), pa[2] + f * (pb[2] - pa[2])]; let h = st - s;
-        let ji = pinv(&pk.jp, pr.lam);
+        let (ar, br) = rows(m, &pk, &pt, dir); let ji = pinv_k(&ar, kr, pr.lam);
         let mut pn = [[0.0; NJ]; NJ];
-        for a in 0..NJ { for b in 0..NJ { pn[a][b] = (if a == b { 1.0 } else { 0.0 }) - (ji[a][0] * pk.jp[0][b] + ji[a][1] * pk.jp[1][b] + ji[a][2] * pk.jp[2][b]); } }
-        let e = sub(&pt, &pk.p); let mut dq_des = [0.0; NJ];
-        for j in 0..NJ { dq_des[j] = ji[j][0] * e[0] + ji[j][1] * e[1] + ji[j][2] * e[2]; }
+        for a in 0..NJ { for b in 0..NJ { let mut v = 0.0; for r in 0..kr { v += ji[a][r] * ar[r][b]; } pn[a][b] = (if a == b { 1.0 } else { 0.0 }) - v; } }
+        let mut dq_des = [0.0; NJ];
+        for j in 0..NJ { dq_des[j] = step(&ji, &br, j); }
         let m_cone = (th - pk.ang) / th; let m_coll = pk.clear / pr.coll_scale;
         let mut g_cone = [0.0; NJ]; let mut g_coll = [0.0; NJ]; let mut g_tool = [0.0; NJ];
         for j in 0..NJ { g_cone[j] = -pk.g_ang[j] / th; g_coll[j] = pk.g_clear[j] / pr.coll_scale; g_tool[j] = pk.g_tool[j] / pr.coll_scale; }
@@ -245,29 +298,33 @@ fn rollout(m: &Model, s_path: &[f64], p_path: &[f64], th: f64, q0: &[f64; NJ], p
         if pr.layer {
             let mut lo_e = [0.0; NJ]; let mut hi_e = [0.0; NJ]; let mut need = false;
             for j in 0..NJ { lo_e[j] = (m.lo[j] + BOX_Q - q[j]).min(0.0); hi_e[j] = (m.hi[j] - BOX_Q - q[j]).max(0.0); if dq_des[j] < lo_e[j] || dq_des[j] > hi_e[j] { need = true; } }
-            let gb = [g_cone, g_coll, g_tool]; let bb = [-pr.alpha * h * (m_cone - pr.m_safe), -pr.alpha * h * (m_coll - pr.m_safe), -pr.alpha * h * (pk.tool / pr.coll_scale)];
-            let mut gd = [0.0; 3];
-            for r in 0..3 { gd[r] = (0..NJ).map(|j| gb[r][j] * dq_des[j]).sum(); if gd[r] < bb[r] { need = true; } }
+            // barriers: cone, clearance, tool body above the table, and one per corner the level leaves free
+            let mut gb = [[0.0; NJ]; 6]; let mut bb = [0.0; 6]; let mut nb = 3usize;
+            gb[0] = g_cone; gb[1] = g_coll; gb[2] = g_tool; bb[0] = -pr.alpha * h * (m_cone - pr.m_safe); bb[1] = -pr.alpha * h * (m_coll - pr.m_safe); bb[2] = -pr.alpha * h * ((pk.tool - m.tool_safe) / pr.coll_scale);
+            for i in 0..3 { if m.free[i] { for j in 0..NJ { gb[nb][j] = pk.cg[i][j] / pr.coll_scale; } bb[nb] = -pr.alpha * h * (pk.ch[i] - m.tool_safe) / pr.coll_scale; nb += 1; } }
+            let mut gd = [0.0; 6];
+            for r in 0..nb { gd[r] = (0..NJ).map(|j| gb[r][j] * dq_des[j]).sum(); if gd[r] < bb[r] { need = true; } }
             if need {
                 solves += 1.0;
-                let mut g: Vec<[f64; NJ]> = Vec::with_capacity(17); let mut hh: Vec<f64> = Vec::with_capacity(17);
+                let mut g: Vec<[f64; NJ]> = Vec::with_capacity(20); let mut hh: Vec<f64> = Vec::with_capacity(20);
                 for a in 0..NJ { g.push(pn[a]); hh.push(lo_e[a] - dq_des[a]); }
                 for a in 0..NJ { let mut row = pn[a]; for b in 0..NJ { row[b] = -row[b]; } g.push(row); hh.push(dq_des[a] - hi_e[a]); }
                 let mut gfull = g.clone(); let mut hfull = hh.clone();
-                for r in 0..3 { let mut row = [0.0; NJ]; for b in 0..NJ { row[b] = (0..NJ).map(|a| gb[r][a] * pn[a][b]).sum(); } gfull.push(row); hfull.push(bb[r] - gd[r]); }
+                for r in 0..nb { let mut row = [0.0; NJ]; for b in 0..NJ { row[b] = (0..NJ).map(|a| gb[r][a] * pn[a][b]).sum(); } gfull.push(row); hfull.push(bb[r] - gd[r]); }
                 let mut y = ldp(&gfull, &hfull);
                 if y.is_none() { layfail += 1.0; y = ldp(&g, &hh); }
                 if let Some(yy) = y { for a in 0..NJ { dq[a] = dq_des[a] + (0..NJ).map(|b| pn[a][b] * yy[b]).sum::<f64>(); } }
             }
         }
         let mut q_try = [0.0; NJ]; for j in 0..NJ { q_try[j] = q[j] + dq[j]; }
-        let mut pk2 = m.eval(&q_try, true); let res = norm(&sub(&pk2.p, &pt)); let mut v = viol(m, &pk2, &q_try, th);
+        let mut pk2 = m.eval(&q_try, true); let (a2, b2) = rows(m, &pk2, &pt, dir); let res = (0..kr).map(|r| b2[r] * b2[r]).sum::<f64>().sqrt(); let mut v = viol(m, &pk2, &q_try, th);
         let dmax = dq.iter().map(|x| x.abs()).fold(0.0, f64::max); let num_bad = dmax > pr.dq_max || res > pr.tol_num || !dmax.is_finite();
-        let ji2 = pinv(&pk2.jp, pr.lam); let e2 = sub(&pt, &pk2.p); let mut q_new = q_try;
-        for j in 0..NJ { q_new[j] += ji2[j][0] * e2[0] + ji2[j][1] * e2[1] + ji2[j][2] * e2[2]; }
+        let ji2 = pinv_k(&a2, kr, pr.lam); let mut q_new = q_try;
+        for j in 0..NJ { q_new[j] += step(&ji2, &b2, j); }
         if v == 0 { for j in 0..NJ { if q_new[j] < m.lo[j] + EPS_Q || q_new[j] > m.hi[j] - EPS_Q { v = 1; } } }
         if !num_bad && v == 0 {
-            pk2.p = pt; pk = pk2; q = q_new; s = st; if st >= s_hi - 1e-12 { k += 1; }
+            if m.npt > 0 { let l = m.eval_opt(&q_new, false, false); pk2.p = l.p; pk2.jp = l.jp; pk2.jw = l.jw; pk2.ch = l.ch; pk2.cg = l.cg; pk2.rho1 = l.rho1; } else { pk2.p = pt; }          // the row quantities of the corrected configuration
+            pk = pk2; q = q_new; s = st; if st >= s_hi - 1e-12 { k += 1; }
             hcap *= 2.0;
             if cnt >= cap { *n_out = cnt; *stat = [iters, solves, layfail, s]; return 4; }
             s_out[cnt] = s; q_out[cnt * NJ..(cnt + 1) * NJ].copy_from_slice(&q); cnt += 1;
@@ -316,6 +373,23 @@ fn project(m: &Model, seed: &[f64; NJ], p0: &V3, zt: &V3, eps_pos: f64, theta_ma
     (q, pe <= eps_pos && re <= theta_max && inl)
 }
 
+/// The projection above followed, for a level with more than three rows, by Newton steps on the level's rows inside the joint
+/// range (augment/levels.py, pools): converged when the base projection converged, the rows' residuals are below 1e-5 and, with
+/// six rows, the long edge points along dir (not against it).
+fn project_level(m: &Model, seed: &[f64; NJ], p0: &V3, zt: &V3, dir: &V3, eps_pos: f64, theta_max: f64, max_iters: usize, iters_level: usize) -> ([f64; NJ], bool) {
+    let (mut q, mut conv) = project(m, seed, p0, zt, eps_pos, theta_max, max_iters, 1e-4);
+    if m.npt > 0 && m.level > 3 {
+        for _ in 0..iters_level {
+            let pk = m.eval_opt(&q, false, false); let (a, b) = rows(m, &pk, p0, dir); let ji = pinv_k(&a, m.level, 1e-10);
+            for j in 0..NJ { let mut v = 0.0; for r in 0..m.level { v += ji[j][r] * b[r]; } q[j] = (q[j] + v).clamp(m.lo[j], m.hi[j]); }
+        }
+        let pk = m.eval_opt(&q, false, false); let (_, b) = rows(m, &pk, p0, dir);
+        if (0..m.level).map(|r| b[r].abs()).fold(0.0, f64::max) >= 1e-5 { conv = false; }
+        if m.level == 6 && (dot(&pk.rho1, dir) / norm(&pk.rho1).max(1e-12)).clamp(-1.0, 1.0).acos() >= 1e-3 { conv = false; }
+    }
+    (q, conv)
+}
+
 // ------------------------------------------------------------------ C interface
 unsafe fn sl<'a>(p: *const f64, n: usize) -> &'a [f64] { std::slice::from_raw_parts(p, n) }
 unsafe fn slm<'a>(p: *mut f64, n: usize) -> &'a mut [f64] { std::slice::from_raw_parts_mut(p, n) }
@@ -343,35 +417,48 @@ pub unsafe extern "C" fn aug_new(zero: *const f64, axes: *const f64, lo: *const 
     }
     let mut lpairs = vec![]; for la in 0..8 { for lb in la + 3..8 { lpairs.push((la, lb)); } }
     Box::into_raw(Box::new(Model { zero: zt, axes: ax, lo: q7(sl(lo, 7)), hi: q7(sl(hi, 7)), tip: [*tip, *tip.add(1), *tip.add(2)], tool_axis: [*tool_axis, *tool_axis.add(1), *tool_axis.add(2)],
-                                   nt: [*nt, *nt.add(1), *nt.add(2)], c, r: rs.to_vec(), link, is_tool: ts.iter().map(|v| *v > 0.5).collect(), plane_z: sc[0], clear: sc[1], ground_from: sc[2] as usize, by_link, bc, br, lpairs }))
+                                   nt: [*nt, *nt.add(1), *nt.add(2)], c, r: rs.to_vec(), link, is_tool: ts.iter().map(|v| *v > 0.5).collect(), plane_z: sc[0], clear: sc[1], ground_from: sc[2] as usize, by_link, bc, br, lpairs,
+                                   npt: 0, rel: [[0.0; 3]; 3], level: 3, free: [false; 3], tool_safe: 0.0, chan: ts.iter().map(|v| *v > 0.5 && *v < 1.5).collect() }))
+}
+
+/// A tool with face corners and a constraint level: rel 3 x 3 (r1 - r0, r2 - r0, r3 - r0 in the flange frame), level = number of equality
+/// rows (3 .. 6), free 3 (1.0: the corner is left free by the level), offset of the tool-table barrier.  The corner points are the
+/// tool spheres given to aug_new with the flag 2.0 (they take part in the pair distances, not in the tool-table channel).
+#[no_mangle]
+pub unsafe extern "C" fn aug_set_level(m: *mut Model, rel: *const f64, level: usize, free: *const f64, tool_safe: f64) {
+    let (r, f) = (sl(rel, 9), sl(free, 3)); let md = &mut *m;
+    for i in 0..3 { md.rel[i] = [r[3 * i], r[3 * i + 1], r[3 * i + 2]]; md.free[i] = f[i] > 0.5; }
+    md.npt = 4; md.level = level; md.tool_safe = tool_safe;
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn aug_free(m: *mut Model) { if !m.is_null() { drop(Box::from_raw(m)); } }
 
-/// out (33): p 3, ang, clear, tool, g_ang 7, g_clear 7, g_tool 7, z 3, (3 spare)
+/// out (33): p 3, ang, clear, tool, g_ang 7, g_clear 7, g_tool 7, z 3, heights of the corners r1, r2, r3 above the table (0 without corners)
 #[no_mangle]
 pub unsafe extern "C" fn aug_pack(m: *const Model, q: *const f64, out: *mut f64) {
     let pk = (*m).eval(&q7(sl(q, 7)), true); let o = slm(out, 33);
     o[..3].copy_from_slice(&pk.p); o[3] = pk.ang; o[4] = pk.clear; o[5] = pk.tool; o[6..13].copy_from_slice(&pk.g_ang); o[13..20].copy_from_slice(&pk.g_clear); o[20..27].copy_from_slice(&pk.g_tool); o[27..30].copy_from_slice(&pk.z);
+    o[30..33].copy_from_slice(&pk.ch);
 }
 
-/// par: ks, alpha, m_safe, tau, coll_scale, jl_scale, dq_max, tol_num, h_min, lam, rule (0 / 1), layer (0 / 1).  stat: iterations, layer solves, steps whose barriers could not be kept, progress reached.
+/// par (15): ks, alpha, m_safe, tau, coll_scale, jl_scale, dq_max, tol_num, h_min, lam, rule (0 / 1), layer (0 / 1), heading direction 3 (six rows only).  stat: iterations, layer solves, steps whose barriers could not be kept, progress reached.
 #[no_mangle]
 pub unsafe extern "C" fn aug_rollout(m: *const Model, s_path: *const f64, p_path: *const f64, n: usize, cone: f64, q0: *const f64, par: *const f64,
                                      s_out: *mut f64, q_out: *mut f64, cap: usize, n_out: *mut usize, stat: *mut f64) -> i32 {
     let p = sl(par, 12); let pr = Par { ks: p[0], alpha: p[1], m_safe: p[2], tau: p[3], coll_scale: p[4], jl_scale: p[5], dq_max: p[6], tol_num: p[7], h_min: p[8], lam: p[9], rule: p[10] > 0.5, layer: p[11] > 0.5 };
-    let mut st = [0.0; 4]; let mut no = 0usize;
-    let t = rollout(&*m, sl(s_path, n), sl(p_path, 3 * n), cone, &q7(sl(q0, 7)), &pr, slm(s_out, cap), slm(q_out, cap * NJ), &mut no, &mut st);
+    let mut st = [0.0; 4]; let mut no = 0usize; let d = sl(par, 15); let dir = [d[12], d[13], d[14]];
+    let t = rollout(&*m, sl(s_path, n), sl(p_path, 3 * n), cone, &q7(sl(q0, 7)), &dir, &pr, slm(s_out, cap), slm(q_out, cap * NJ), &mut no, &mut st);
     *n_out = no; slm(stat, 4).copy_from_slice(&st); t
 }
 
-/// Projection of k seeds onto the point p with the axes z (k x 3); q_out k x 7, ok k (1.0: converged and legal for the cone).
+/// Projection of k seeds onto the point p with the axes z (k x 3), then onto the rows of the model's level (dir: heading direction, used
+/// with six rows); q_out k x 7, ok k (1.0: converged and legal for the cone).
 #[no_mangle]
-pub unsafe extern "C" fn aug_project(m: *const Model, seeds: *const f64, k: usize, p: *const f64, z: *const f64, cone: f64, eps_pos: f64, theta_max: f64, max_iters: usize, q_out: *mut f64, ok: *mut f64) {
-    let (sd, zz, qo, oo) = (sl(seeds, 7 * k), sl(z, 3 * k), slm(q_out, 7 * k), slm(ok, k)); let p0 = [*p, *p.add(1), *p.add(2)];
+pub unsafe extern "C" fn aug_project(m: *const Model, seeds: *const f64, k: usize, p: *const f64, z: *const f64, cone: f64, eps_pos: f64, theta_max: f64, max_iters: usize, q_out: *mut f64, ok: *mut f64, dir: *const f64) {
+    let (sd, zz, qo, oo) = (sl(seeds, 7 * k), sl(z, 3 * k), slm(q_out, 7 * k), slm(ok, k)); let p0 = [*p, *p.add(1), *p.add(2)]; let dv = [*dir, *dir.add(1), *dir.add(2)];
     for i in 0..k {
-        let (q, conv) = project(&*m, &q7(&sd[7 * i..]), &p0, &[zz[3 * i], zz[3 * i + 1], zz[3 * i + 2]], eps_pos, theta_max, max_iters, 1e-4);
+        let (q, conv) = project_level(&*m, &q7(&sd[7 * i..]), &p0, &[zz[3 * i], zz[3 * i + 1], zz[3 * i + 2]], &dv, eps_pos, theta_max, max_iters, 40);
         qo[7 * i..7 * i + 7].copy_from_slice(&q); oo[i] = if conv && (*m).legal(&q, cone) { 1.0 } else { 0.0 };
     }
 }

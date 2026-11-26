@@ -50,7 +50,10 @@ def starts(fast, pl, p0, cone, classes, cap=50, rule='q4'):
 
 
 def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, ret='class', verify=True, tol_pos=0.003, verifier=None, **par):
-    t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; pl = PL.load(req.cone, h); out = dict(valid=False, verdict='failed', attempts=0, starts=0, path=None, complete_invalid=0, t_start=0.0, t_trial=0.0, t_verify=0.0)
+    tool = getattr(req, 'tool', 'marker'); level = getattr(req, 'level', None) if tool != 'marker' else None; dr = req.dir if level == 'C4' else None          # a request with a constraint level (augment/plate.py): its own table and sheets
+    t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; pl = PL.load(req.cone, h, tool, level); out = dict(valid=False, verdict='failed', attempts=0, starts=0, path=None, complete_invalid=0, t_start=0.0, t_trial=0.0, t_verify=0.0)
+    if not pl.cells(P)[2].all() and tool != 'marker':
+        out.update(verdict='outside', t_lookup=time.perf_counter() - t0, t_total=time.perf_counter() - t0); return out
     if not pl.cells(P)[2].all():
         o = FP.solve(fast, req, verify=verify, tol_pos=tol_pos, verifier=verifier, ik_iters=50, **par); o.update(outside=True, verdict='valid' if o['valid'] else 'failed', starts=o['candidates'], t_lookup=o['t_seed'], t_start=o['t_project']); return o
     com, hv = pl.classes(P, 0)
@@ -62,7 +65,7 @@ def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, ret='clas
     share = hv.mean(0)          # share of the visited cells in which each class is present
     ta = time.perf_counter(); q0 = np.zeros((0, 7)); out['sheets'] = 0
     if sheets:          # the sheets that reach every cell of the path, largest smallest margin along the path first; their configuration in the first cell is carried onto the first point
-        _, _, qs = SH.load(req.cone).query(P, k=1 if k_max == 1 else 64, partial=ret == 'point', jump=ret == 'point'); out['sheets'] = len(qs)
+        _, _, qs = SH.load(req.cone, tool, level).query(P, k=1 if k_max == 1 else 64, partial=ret == 'point', jump=ret == 'point'); out['sheets'] = len(qs)
         if len(qs) > 1:          # further attempts: only sheets whose start differs from the ones already taken (0.1 rad in some joint)
             keep = [0]
             for a in range(1, len(qs)):
@@ -70,14 +73,14 @@ def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, ret='clas
                     keep.append(a)
             qs = qs[keep]
         if len(qs):
-            z = np.stack([fast.pack(x)['z'] for x in qs]); q, ok = fast.project(qs, P[0], z, req.cone, max_iters=50); q0 = q[ok]
+            z = np.stack([fast.pack(x)['z'] for x in qs]); q, ok = fast.project(qs, P[0], z, req.cone, max_iters=50, dir=dr); q0 = q[ok]
     if len(q0) < k_max:
         q0 = np.concatenate([q0, starts(fast, pl, P[0], req.cone, [a for a in ORDER if com[a]] if com.any() else [int(a) for a in np.argsort(-share) if share[a] > 0], rule=rule)])
     out['t_start'] = time.perf_counter() - ta; out['starts'] = len(q0)
     if len(q0) == 0:
         out.update(verdict='no start', t_total=time.perf_counter() - t0); return out
     for q in q0[:k_max]:
-        ta = time.perf_counter(); t, so, qo, st = fast.rollout(S, P, req.cone, q, **par); out['t_trial'] += time.perf_counter() - ta; out['attempts'] += 1
+        ta = time.perf_counter(); t, so, qo, st = fast.rollout(S, P, req.cone, q, dir=dr, **par); out['t_trial'] += time.perf_counter() - ta; out['attempts'] += 1
         if t == 0:
             if verify:
                 ta = time.perf_counter(); v = (V.verify if verifier is None else verifier.verify)(req, so, qo, tol_pos=tol_pos); out['t_verify'] += time.perf_counter() - ta

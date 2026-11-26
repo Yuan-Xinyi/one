@@ -74,8 +74,7 @@ def queue(pipe, nw, rep):
 
 
 def timed(pipe, nw, budget, seed):
-    rate = dict(try1=75, try4=280)          # upper guesses of requests per second, only to size the stream
-    n = int(budget * (rate.get(f'try{nw}', 300) if pipe == 'try' else 330 * nw) * 1.5) + 2000; reqs, cls = stream(n, seed); jobs = [(i, dict(r.spec(), uid=r.uid)) for i, r in enumerate(reqs)]; t0 = time.time()
+    n = int(budget * (65 * nw if pipe == 'try' else 230 * nw) * 1.3) + 2000; reqs, cls = stream(n, seed)          # upper guesses of requests per second and worker, only to size the stream (a run that uses it up is marked); jobs = [(i, dict(r.spec(), uid=r.uid)) for i, r in enumerate(reqs)]; t0 = time.time()
     pool = mp.get_context('spawn').Pool(nw, initializer=_init, initargs=(pipe,)); pool.map(abs, range(4 * nw)); t_load = time.time() - t0; t1 = time.time(); res = []
     for d in pool.imap_unordered(_one, jobs, chunksize=8):
         d['path'] = None; res.append(d)
@@ -95,10 +94,10 @@ def cold(pipe):
     print(json.dumps(dict(pipe=pipe, t_import=t1 - t0, t_load=t2 - t1, t_first=t3 - t2, t_second=t4 - t3, valid=bool(o['valid']))), flush=True)
 
 
-def build(nw):
+def build(nw, rep=0):
     from . import radial as RD, sheets as SH
     t0 = time.time(); RD.build(15.0, proc=nw, out=f'{OUT}/build_radial.npz'); t1 = time.time(); SH.build(15.0, proc=nw, src='radial', out=f'{OUT}/build_sheets.npz'); t2 = time.time()          # written apart: the tables in use are not touched
-    S = dict(workers=nw, radial=t1 - t0, sheets=t2 - t1, total=t2 - t0); json.dump(S, open(f'{OUT}/build_{nw}.json', 'w'), indent=1); print(json.dumps(S), flush=True)
+    S = dict(workers=nw, rep=rep, radial=t1 - t0, sheets=t2 - t1, total=t2 - t0); json.dump(S, open(f'{OUT}/build_{nw}_r{rep}.json', 'w'), indent=1); print(json.dumps(S), flush=True)
 
 
 def dup():
@@ -119,6 +118,6 @@ if __name__ == '__main__':
     elif m == 'cold':
         cold(sys.argv[2])
     elif m == 'build':
-        build(int(sys.argv[2]))
+        build(int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0)
     elif m == 'dup':
         dup()

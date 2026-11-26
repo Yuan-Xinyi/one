@@ -39,6 +39,9 @@ def groups(rq):
 def known_from_files(n):
     """A request with a verified path from the reference implementation, a reference route or sequential trying (files of the set)."""
     ref = np.zeros(n, bool); src = {}
+    import glob
+    for g_ in glob.glob(f'{OUT}/plane_h10_q4_sheets_point*.npz') + glob.glob(f'{OUT}/fast_cap50*.npz'):          # every run of either pipeline on this set (other versions, seeds)
+        w = np.load(g_); ref |= (w['known'] if 'known' in w.files else w['valid'])
     if os.path.exists(f'{OUT}/trial.npz'):
         w = np.load(f'{OUT}/trial.npz')['valid'].any(1); src['try128_reference'] = int(w.sum()); ref |= w
     if os.path.exists(f'{OUT}/fast_cap50.npz'):

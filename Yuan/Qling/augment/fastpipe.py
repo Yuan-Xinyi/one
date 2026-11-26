@@ -4,6 +4,7 @@ stepper; the first complete path goes to the independent verifier and the reques
     solve(fast, req, k_max=128) -> dict(valid, attempts, candidates, projections, path, t_seed, t_project, t_trial, t_verify, t_total)
 The time of a request is measured from the call to the end of the verification of its valid path (or to the end of the budget).
 verifier: None = the reference verifier (augment/verify.py); a fastver.FastVer = its compiled copy (same verdicts, checked).
+ik_iters: cap on the iterations of a start projection (None: 300 as in augment/starts.py).  par: stepper options (rule, layer, ks, ...).
 """
 import os, time, zlib
 import numpy as np
@@ -34,22 +35,22 @@ def seeds(req, block=0, seed=0, shrink=0.9):
     perm = rng.permutation(N_SEED); return Tq[ids.reshape(-1)][perm], np.repeat(d, k, 0)[perm], p0
 
 
-def solve(fast, req, k_max=128, n_block=1, budget=None, verify=True, tol_pos=0.003, verifier=None):
+def solve(fast, req, k_max=128, n_block=1, budget=None, verify=True, tol_pos=0.003, verifier=None, ik_iters=None, **par):
     t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; out = dict(valid=False, attempts=0, candidates=0, projections=0, path=None, complete_invalid=0, t_seed=0.0, t_project=0.0, t_trial=0.0, t_verify=0.0); seen = set()
     for b in range(n_block):
         ta = time.perf_counter(); sd, zz, p0 = seeds(req, b); out['t_seed'] += time.perf_counter() - ta
         for a in range(0, N_SEED, CHUNK):
-            ta = time.perf_counter(); q, ok = fast.project(sd[a:a + CHUNK], p0, zz[a:a + CHUNK], req.cone); out['t_project'] += time.perf_counter() - ta; out['projections'] += len(q)
+            ta = time.perf_counter(); q, ok = fast.project(sd[a:a + CHUNK], p0, zz[a:a + CHUNK], req.cone, max_iters=ik_iters); out['t_project'] += time.perf_counter() - ta; out['projections'] += len(q)
             for j in np.nonzero(ok)[0]:
                 key = tuple(np.round(q[j], 3))
                 if key in seen:
                     continue
-                seen.add(key); out['candidates'] += 1; ta = time.perf_counter(); t, so, qo, st = fast.rollout(S, P, req.cone, q[j]); out['t_trial'] += time.perf_counter() - ta; out['attempts'] += 1
+                seen.add(key); out['candidates'] += 1; ta = time.perf_counter(); t, so, qo, st = fast.rollout(S, P, req.cone, q[j], **par); out['t_trial'] += time.perf_counter() - ta; out['attempts'] += 1
                 if t == 0:
                     if verify:
                         ta = time.perf_counter(); v = (V.verify if verifier is None else verifier.verify)(req, so, qo, tol_pos=tol_pos); out['t_verify'] += time.perf_counter() - ta
                     if not verify or v['status'] == 'valid':
-                        out.update(valid=True, path=(so, qo), t_total=time.perf_counter() - t0); return out
+                        out.update(valid=True, path=(so, qo), t_total=time.perf_counter() - t0, stats=v if verify else None); return out
                     out['complete_invalid'] += 1
                 if out['candidates'] >= k_max or (budget is not None and time.perf_counter() - t0 > budget):
                     out['t_total'] = time.perf_counter() - t0; return out

@@ -47,8 +47,8 @@ class Fast:
         t = self.lib.aug_rollout(self.h, _c(S), _c(np.asarray(P).reshape(-1)), n, math.radians(cone_deg), _c(q0), _c([pr[k] for k in PAR] + [float(rule == 'margin'), float(layer)]), so, qo.reshape(-1), cap, ctypes.byref(no), st)
         return t, so[:no.value], qo[:no.value], st
 
-    def project(self, seeds, p, z, cone_deg):
+    def project(self, seeds, p, z, cone_deg, max_iters=None):
         """Seeds (k,7) onto the tool point p and the tool axes z (k,3).  Returns q (k,7) and ok (k,): converged and legal."""
         k = len(seeds); qo = np.zeros((k, 7)); ok = np.zeros(k)
-        self.lib.aug_project(self.h, _c(np.asarray(seeds).reshape(-1)), k, _c(p), _c(np.asarray(z).reshape(-1)), math.radians(cone_deg), IK['eps_pos'], IK['theta_max'], IK['max_iters'], qo.reshape(-1), ok)
+        self.lib.aug_project(self.h, _c(np.asarray(seeds).reshape(-1)), k, _c(p), _c(np.asarray(z).reshape(-1)), math.radians(cone_deg), IK['eps_pos'], IK['theta_max'], IK['max_iters'] if max_iters is None else int(max_iters), qo.reshape(-1), ok)
         return qo, ok > 0.5

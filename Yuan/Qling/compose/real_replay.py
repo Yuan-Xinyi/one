@@ -28,7 +28,14 @@ dev = 'cuda'; F64 = torch.float64; DT = 1.0 / 15.0; SUB = 2; H = DT / SUB
 TOL_P, TOL_R = 0.02, math.radians(5.0); KFB = 10.0; LAM2 = 1e-4
 SHIFTS = {'0': (0, 0, 0, 0), 'x+10': (0.10, 0, 0, 0), 'x-10': (-0.10, 0, 0, 0), 'y+15': (0, 0.15, 0, 0), 'y-15': (0, -0.15, 0, 0), 'z+10': (0, 0, 0.10, 0), 'z-10': (0, 0, -0.10, 0),
           'rz+30': (0, 0, 0, 30.0), 'rz-30': (0, 0, 0, -30.0)}
-RULES = ('pinv', 'pull', 'margin', 'pull+layer', 'margin+layer')
+RULES = ('pinv', 'pull', 'zero03', 'margin', 'pull+layer', 'margin+layer')
+TAUS = (0.01, 0.02)      # position tolerances recorded besides the stopping tolerance
+# joint ranges from DROID's own solver files (droid/robot_ik/franka/{panda,fr3}.xml); speed and acceleration limits: Panda from the manufacturer's
+# table, FR3 the datasheet speeds and the more conservative accelerations (see reports/real_prereg_1126_zh.md)
+LIMITS = dict(panda=([-2.8973, -1.7628, -2.8973, -3.0718, -2.8973, -0.0175, -2.8973], [2.8973, 1.7628, 2.8973, -0.0698, 2.8973, 3.7525, 2.8973],
+                     [2.175, 2.175, 2.175, 2.175, 2.61, 2.61, 2.61], [15.0, 7.5, 10.0, 12.5, 15.0, 20.0, 20.0]),
+              fr3=([-2.7437, -1.7837, -2.9007, -3.0421, -2.8065, 0.5445, -3.0159], [2.7437, 1.7837, 2.9007, -0.1518, 2.8065, 4.5169, 3.0159],
+                   [2.62, 2.62, 2.62, 2.62, 3.14, 3.14, 3.14], [10.0, 7.5, 10.0, 10.0, 10.0, 10.0, 10.0]))
 T = lambda x: torch.as_tensor(np.asarray(x), device=dev, dtype=F64)
 
 
@@ -47,11 +54,14 @@ def so3_exp(w):
 
 class Robot:
     def __init__(self, name):
-        if name == 'fr3':
+        if name in LIMITS:           # the two Franka models share the kinematics and differ in their limits
             from emg.robots.fr3.batched_fr3_kin import BatchedFR3Kinematics
             from emg.robots.fr3.sphere_collision import FR3SphereCollision
-            self.kin = BatchedFR3Kinematics(device=dev, dtype=F64, tcp_offset=0.0); self.coll = FR3SphereCollision(device=dev)
-            self.qd = T([2.62, 2.62, 2.62, 2.62, 5.26, 4.18, 5.26]); self.qdd = T([10.0] * 7); self.home = T([0, -math.pi / 5, 0, -4 * math.pi / 5, 0, 3 * math.pi / 5, 0])
+            lo, hi, qd, qdd = LIMITS[name]; self.kin = BatchedFR3Kinematics(device=dev, dtype=F64, tcp_offset=0.0, lmt_lo=lo, lmt_up=hi); self.coll = FR3SphereCollision(device=dev)
+            # the recorded joint trajectories must pass the criteria themselves (compose/real_data_checks.py): the arms are torque controlled and reach
+            # 27 rad/s^2 in the 15 Hz differences, above the table values, and one frame is 1.4 % above a speed limit.  Speed: table x 1.05;
+            # acceleration: 30 rad/s^2 on every joint (the table values of LIMITS are kept for reference only)
+            self.qd = 1.05 * T(qd); self.qdd = T([30.0] * 7); self.home = T([0, -math.pi / 5, 0, -4 * math.pi / 5, 0, 3 * math.pi / 5, 0])
         else:
             from emg.kinematics.batched_chain_kin import BatchedChainKinematics
             from emg.kinematics.chain_sphere_collision import ChainSphereCollision
@@ -79,12 +89,12 @@ def task_velocity(rob, q, p, R, J, tp, tR, vff, wff):
     return (J.transpose(1, 2) @ torch.linalg.solve(JJt, xd.unsqueeze(-1))).squeeze(-1)
 
 
-def box_interval(rob, q, qd_prev, t, n, viable):
+def box_interval(rob, q, qd_prev, t, n, viable, pad=0.0):
     """Interval of the null-space speed a with t + a n inside the velocity-acceleration box (and, if viable, inside the speeds
     from which every joint can still brake before its limit).  Returns a_lo, a_hi, L, U."""
     L = torch.maximum(-rob.qd, qd_prev - rob.qdd * H); U = torch.minimum(rob.qd, qd_prev + rob.qdd * H)
     if viable:
-        ad = rob.qdd * H; vmax = -ad + torch.sqrt(ad ** 2 + 2 * rob.qdd * (rob.hi - q).clamp_min(0)); vmin = ad - torch.sqrt(ad ** 2 + 2 * rob.qdd * (q - rob.lo).clamp_min(0))
+        ad = rob.qdd * H; vmax = -ad + torch.sqrt(ad ** 2 + 2 * rob.qdd * (rob.hi - pad - q).clamp_min(0)); vmin = ad - torch.sqrt(ad ** 2 + 2 * rob.qdd * (q - rob.lo - pad).clamp_min(0))
         U2 = torch.minimum(U, vmax); L2 = torch.maximum(L, vmin); bad = L2 > U2; L = torch.where(bad, L, L2); U = torch.where(bad, U, U2)
     big = torch.full_like(t, 1e9); pos = n > 1e-9; neg = n < -1e-9
     lo = torch.where(pos, (L - t) / n.clamp_min(1e-9), torch.where(neg, (U - t) / n.clamp_max(-1e-9), torch.where((t < L) | (t > U), big, -big)))
@@ -98,6 +108,8 @@ def rule_speed(rob, rule, q, n, w, speed=0.5, k_pull=1.0, tau=0.1):
         return torch.zeros(q.shape[0], device=dev, dtype=F64)
     if base == 'pull':
         return k_pull * (n * (rob.home - q)).sum(1)
+    if base == 'zero03':      # DROID's resolver, approximately: pull to the zero posture with its gain (0.025 per 1/15 s), 0.3 rad kept from the limits
+        return 0.375 * (n * (0.0 - q)).sum(1)
     eps = 1e-3; m0 = rob.margins(q, w)
     qa, qb = q + eps * n, q - eps * n; wa = rob.kine(qa)[3].norm(dim=1); wb = rob.kine(qb)[3].norm(dim=1)
     dm = (rob.margins(qa, wa) - rob.margins(qb, wb)) / (2 * eps)
@@ -107,28 +119,29 @@ def rule_speed(rob, rule, q, n, w, speed=0.5, k_pull=1.0, tau=0.1):
 class Rollout:
     """State of B rows following their own target sequences P (B,Tm,3), Rm (B,Tm,3,3) of length ln (B,)."""
 
-    def __init__(self, rob, P, Rm, ln, q0):
-        self.rob, self.P, self.Rm, self.ln = rob, P, Rm, ln; B = q0.shape[0]; self.q = q0.clone(); self.ar = torch.arange(B, device=dev)
+    def __init__(self, rob, P, Rm, ln, q0, tol_p=TOL_P):
+        self.rob, self.P, self.Rm, self.ln = rob, P, Rm, ln; B = q0.shape[0]; self.q = q0.clone(); self.ar = torch.arange(B, device=dev); self.tol_p = tol_p
+        self.t_lag = torch.full((B, len(TAUS)), -1, dtype=torch.long, device=dev); self.max_lag = torch.zeros(B, device=dev, dtype=F64)
         self.alive = torch.ones(B, dtype=torch.bool, device=dev); self.done = torch.zeros(B, dtype=torch.bool, device=dev)
-        self.reason = torch.zeros(B, dtype=torch.long, device=dev)          # 1 joint limit, 2 self-collision, 3 lag
+        self.reason = torch.zeros(B, dtype=torch.long, device=dev)          # 1 joint limit, 2 self-collision, 3 position lag, 4 orientation lag
         self.kfail = torch.full((B,), -1, dtype=torch.long, device=dev); self.qd = None
         self.min_res = torch.full((B,), 9.0, device=dev, dtype=F64); self.min_w = torch.full((B,), 9.0, device=dev, dtype=F64)
 
-    def step(self, k, a_fn, viable):
+    def step(self, k, a_fn, viable, pad=0.0):
         """One control period k -> k + 1 for the rows that are still running; a_fn(q, n, w) -> wanted null-space speed."""
         rob = self.rob; run = self.alive & ~self.done & (k + 1 < self.ln)
         self.done |= self.alive & (k + 1 >= self.ln)
         if not bool(run.any()):
             return False
         kk = torch.full_like(self.ln, k).clamp(max=self.P.shape[1] - 2)
-        p0, p1 = self.P[self.ar, kk], self.P[self.ar, kk + 1]; R0, R1 = self.Rm[self.ar, kk], self.Rm[self.ar, kk + 1]
+        p0, p1 = self.P[self.ar, kk].to(F64), self.P[self.ar, kk + 1].to(F64); R0, R1 = self.Rm[self.ar, kk].to(F64), self.Rm[self.ar, kk + 1].to(F64)
         vff = (p1 - p0) / DT; wrel = so3_log(R1 @ R0.transpose(1, 2)); wff = wrel / DT
         for j in range(SUB):
             p, R, J, nr = rob.kine(self.q); w = nr.norm(dim=1); n = nr / w.clamp_min(1e-9).unsqueeze(1)
             s0 = j / SUB; t = task_velocity(rob, self.q, p, R, J, p0 + s0 * (p1 - p0), so3_exp(s0 * wrel) @ R0, vff, wff)
             if self.qd is None:
                 self.qd = t.clone()                      # the arm is already moving with the task at the first instant
-            a_lo, a_hi, L, U = box_interval(rob, self.q, self.qd, t, n, viable)
+            a_lo, a_hi, L, U = box_interval(rob, self.q, self.qd, t, n, viable, pad)
             a = a_fn(self.q, n, w); ok = a_lo <= a_hi
             v = torch.where(ok.unsqueeze(1), t + torch.minimum(torch.maximum(a, a_lo), a_hi).unsqueeze(1) * n, torch.minimum(torch.maximum(t, L), U))
             v = torch.minimum(torch.maximum(v, torch.maximum(-rob.qd, self.qd - rob.qdd * H)), torch.minimum(rob.qd, self.qd + rob.qdd * H))
@@ -136,23 +149,28 @@ class Rollout:
             p, R, _, _ = rob.kin.tcp_fk_jac(self.q); s1 = (j + 1) / SUB
             ep = (p0 + s1 * (p1 - p0) - p).norm(dim=1); er = so3_log((so3_exp(s1 * wrel) @ R0) @ R.transpose(1, 2)).norm(dim=1)
             res = (1 - ((self.q - rob.mid) / rob.half).abs()).amin(1); mc = rob.coll.min_margin(rob.kin.link_transforms(self.q)).to(F64)
-            why = torch.where(res < 0, 1, torch.where(mc < 0, 2, torch.where((ep > TOL_P) | (er > TOL_R), 3, 0)))
+            for i_, tau in enumerate(TAUS):
+                hit = run & (ep > tau) & (self.t_lag[:, i_] < 0); self.t_lag[:, i_] = torch.where(hit, torch.full_like(self.t_lag[:, i_], k), self.t_lag[:, i_])
+            self.max_lag = torch.where(run, torch.maximum(self.max_lag, ep), self.max_lag)
+            why = torch.where(res < 0, 1, torch.where(mc < 0, 2, torch.where(er > TOL_R, 4, torch.where(ep > self.tol_p, 3, 0))))
             new = run & (why > 0); self.reason[new] = why[new]; self.kfail[new] = k; self.alive &= ~new; run = run & ~new
             self.min_res = torch.where(run, torch.minimum(self.min_res, res), self.min_res); self.min_w = torch.where(run, torch.minimum(self.min_w, w), self.min_w)
         return True
 
 
-def run_rule(rob, P, Rm, ln, q0, rule):
-    ro = Rollout(rob, P, Rm, ln, q0); fn = lambda q, n, w: rule_speed(rob, rule, q, n, w)
+def run_rule(rob, P, Rm, ln, q0, rule, tol_p=0.05):
+    """One rule on all rows, stopped at the loosest position tolerance; t_lag gives the first period above each tolerance of TAUS."""
+    ro = Rollout(rob, P, Rm, ln, q0, tol_p); fn = lambda q, n, w: rule_speed(rob, rule, q, n, w); z03 = rule.startswith('zero03')
     with torch.no_grad():
         for k in range(int(ln.max()) - 1):
-            if not ro.step(k, fn, rule.endswith('+layer')):
+            if not ro.step(k, fn, rule.endswith('+layer') or z03, 0.3 if z03 else 0.0):
                 break
     ro.done |= ro.alive
-    return dict(ok=ro.alive.cpu().numpy(), reason=ro.reason.cpu().numpy(), kfail=ro.kfail.cpu().numpy(), min_res=ro.min_res.cpu().numpy(), min_w=ro.min_w.cpu().numpy())
+    return dict(ok=ro.alive.cpu().numpy(), reason=ro.reason.cpu().numpy(), kfail=ro.kfail.cpu().numpy(), min_res=ro.min_res.cpu().numpy(), min_w=ro.min_w.cpu().numpy(),
+                t_lag=ro.t_lag.cpu().numpy(), max_lag=ro.max_lag.cpu().numpy())
 
 
-def beam(rob, P, Rm, ln, Q0, M=32, A=1.0):
+def beam(rob, P, Rm, ln, Q0, M=32, A=1.0, tol_p=TOL_P):
     """Hindsight reference.  Q0 (E, S, 7): S start configurations per row (NaN = unused).  Returns ok (E,), furthest step (E,)."""
     E, S = Q0.shape[:2]; br = T([-1.0, -0.5, 0.0, 0.5, 1.0]) * A; nb = len(br)
     q = torch.full((E, M, 7), float('nan'), device=dev, dtype=F64); q[:, :S] = Q0[:, :M]; qd = torch.zeros_like(q); has_qd = False
@@ -167,7 +185,7 @@ def beam(rob, P, Rm, ln, Q0, M=32, A=1.0):
             qq = q[ei].unsqueeze(2).expand(e, M, nb, 7).reshape(-1, 7); vv = qd[ei].unsqueeze(2).expand(e, M, nb, 7).reshape(-1, 7)
             aa = br.view(1, 1, nb).expand(e, M, nb).reshape(-1); valid = torch.isfinite(qq[:, 0]); qq = torch.nan_to_num(qq); vv = torch.nan_to_num(vv)
             rl = torch.arange(e, device=dev).view(e, 1, 1).expand(e, M, nb).reshape(-1)          # only the two targets of this period are expanded
-            ro = Rollout(rob, P[ei, k:k + 2][rl], Rm[ei, k:k + 2][rl], torch.full((e * M * nb,), 2, device=dev), qq); ro.qd = vv if has_qd else None; ro.alive = valid.clone()
+            ro = Rollout(rob, P[ei, k:k + 2][rl], Rm[ei, k:k + 2][rl], torch.full((e * M * nb,), 2, device=dev), qq, tol_p); ro.qd = vv if has_qd else None; ro.alive = valid.clone()
             ro.step(0, lambda q_, n_, w_: aa, False); has_qd = True
             live = (ro.alive & valid).view(e, M * nb); qn = ro.q.view(e, M * nb, 7); vn = ro.qd.view(e, M * nb, 7)
             far[ei] = torch.where(live.any(1), torch.full_like(far[ei], k + 1), far[ei])
@@ -183,7 +201,7 @@ def beam(rob, P, Rm, ln, Q0, M=32, A=1.0):
     return ok.cpu().numpy(), far.cpu().numpy()
 
 
-def ik(rob, q, p, R, iters=60):
+def ik(rob, q, p, R, iters=60, tol_p=1e-4, tol_r=1e-3):
     """Damped Newton steps towards the pose from q (minimum-norm); returns q and the converged mask (inside the limits)."""
     with torch.no_grad():
         for _ in range(iters):
@@ -191,7 +209,7 @@ def ik(rob, q, p, R, iters=60):
             e = e * (0.2 / e.norm(dim=1, keepdim=True).clamp_min(0.2))
             q = q + (J.transpose(1, 2) @ torch.linalg.solve(J @ J.transpose(1, 2) + LAM2 * torch.eye(6, device=dev, dtype=F64), e.unsqueeze(-1))).squeeze(-1)
         pc, Rc, _, _ = rob.kin.tcp_fk_jac(q)
-        good = ((p - pc).norm(dim=1) < 1e-4) & (so3_log(R @ Rc.transpose(1, 2)).norm(dim=1) < 1e-3) & ((q >= rob.lo) & (q <= rob.hi)).all(1) \
+        good = ((p - pc).norm(dim=1) < tol_p) & (so3_log(R @ Rc.transpose(1, 2)).norm(dim=1) < tol_r) & ((q >= rob.lo) & (q <= rob.hi)).all(1) \
             & (rob.coll.min_margin(rob.kin.link_transforms(q)) > 0)
     return q, good
 

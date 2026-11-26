@@ -12,7 +12,7 @@ from . import gen as G, task as T, starts as ST, run as R
 OUT = os.path.join(os.path.dirname(__file__), 'runs')
 
 
-NINST = dict(dev=2, test=4)
+NINST = dict(dev=2, test=4, test2=4)
 
 
 def load(split='dev'):

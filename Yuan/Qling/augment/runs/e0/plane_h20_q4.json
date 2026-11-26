@@ -1,0 +1,98 @@
+{
+ "set": "e0",
+ "h": 0.02,
+ "rule": "q4",
+ "n": 432,
+ "known": 323,
+ "k1": {
+  "valid": 317,
+  "valid_of_known": 317,
+  "new": 0,
+  "verdicts": {
+   "valid": 317,
+   "no start": 4,
+   "no start class": 90,
+   "failed": 21
+  },
+  "returned_without_trial": 90,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 90,
+  "attempts_mean_valid": 1.0,
+  "t_valid_ms": [
+   3.599521704018116,
+   11.407697200775146,
+   18.913812935352325
+  ],
+  "t_without_trial_ms": [
+   0.47172466292977333,
+   0.6313548889011145,
+   0.7345564663410187
+  ],
+  "t_failed_ms": [
+   3.1042713671922684,
+   4.7443490475416175,
+   7.199830375611782
+  ],
+  "t_sum_s": 1.6182720260694623,
+  "split_s": {
+   "t_lookup": 0.1778548378497362,
+   "t_start": 0.4180563185364008,
+   "t_trial": 0.32364403549581766,
+   "t_verify": 0.6980724465101957
+  },
+  "complete_invalid": 0
+ },
+ "k8": {
+  "valid": 321,
+  "valid_of_known": 321,
+  "new": 0,
+  "verdicts": {
+   "valid": 321,
+   "no start": 4,
+   "no start class": 90,
+   "failed": 17
+  },
+  "returned_without_trial": 90,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 90,
+  "attempts_mean_valid": 1.02803738317757,
+  "t_valid_ms": [
+   3.6012111231684685,
+   12.903447262942791,
+   24.015557020902634
+  ],
+  "t_without_trial_ms": [
+   0.4873247817158699,
+   0.6494701839983462,
+   0.8057942613959312
+  ],
+  "t_failed_ms": [
+   10.48457995057106,
+   27.489510364830494,
+   28.60762644559145
+  ],
+  "t_sum_s": 1.8932576533406973,
+  "split_s": {
+   "t_lookup": 0.1803297009319067,
+   "t_start": 0.41898964531719685,
+   "t_trial": 0.5497472118586302,
+   "t_verify": 0.7435137331485748
+  },
+  "complete_invalid": 0
+ },
+ "try_k": {
+  "valid": 323,
+  "t_sum_s": 18.868527917191386,
+  "t_valid_ms": [
+   4.859329201281071,
+   14.881301950663326,
+   50.677014514803886
+  ],
+  "t_unsolved_ms": [
+   140.5036561191082,
+   306.9595411419867,
+   403.6842742934823
+  ],
+  "attempts_mean_valid": 1.2538699690402477
+ }
+}

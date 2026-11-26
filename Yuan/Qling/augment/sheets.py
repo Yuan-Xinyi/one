@@ -1,0 +1,92 @@
+"""Continuous families of configurations over the task plane ("sheets"; a candidate mechanism of the plan, section 0: feasible
+start regions).  Built once per tool, plane and cone from the plane table of augment/plane.py; independent of the source
+demonstration and of the pattern.
+
+A sheet starts from one stored legal configuration of the table at an anchor cell (anchors every A cells, E configurations per
+class) and is spread over the grid breadth-first: the configuration of a reached cell is carried to each of its four neighbours
+by the path controller itself (the stepper of augment/fast, same options as in the trials) along the straight segment between
+the two cell centres; the neighbour is reached when that short path is complete.  Stored per sheet and cell: reached or not, the
+configuration, and its start margin (the smallest of the normalised cone, clearance and joint-range margins).
+
+Query for a path: the sheets that reach every cell the path visits, ordered by their smallest margin over these cells.  The
+start is the sheet's configuration in the cell of the first path point, carried onto that point.
+    python -m augment.sheets <cone>          # -> augment/runs/sheets_marker_c<cone>.npz
+"""
+import multiprocessing as mp, os, sys, time
+from collections import deque
+import numpy as np
+from . import scene as SC, fast as F, plane as PL
+
+OUT = PL.OUT; HS = 0.02; A, E = 6, 2
+_S = {}
+LO, UP = np.asarray(SC.LMT_LO, float), np.asarray(SC.LMT_UP, float); MID, HALF = (LO + UP) / 2, (UP - LO) / 2
+
+
+def margin(f, q, cone):
+    th = np.radians(cone); pk = f.pack(q); return min((th - pk['ang']) / th, pk['clear'] / 0.05, float(((1 - np.abs((q - MID) / HALF)) / 0.10).min()))
+
+
+def _init():
+    _S['f'] = F.Fast()
+
+
+def _sheet(job):
+    sid, q0, i0, j0, cone = job; f = _S['f']; xs, ys = PL.grid(HS); nx, ny = len(xs), len(ys); reached = np.zeros((nx, ny), bool); Q = np.full((nx, ny, 7), np.nan); mg = np.full((nx, ny), -np.inf, np.float32)
+    reached[i0, j0] = True; Q[i0, j0] = q0; mg[i0, j0] = margin(f, q0, cone); dq = deque([(i0, j0)]); S = np.linspace(0.0, HS, 11); w = (S / HS)[:, None]; n_try = 0
+    while dq:
+        i, j = dq.popleft(); pa = np.array([xs[i], ys[j], SC.PLANE_Z])
+        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            a, b = i + di, j + dj
+            if not (0 <= a < nx and 0 <= b < ny) or reached[a, b]:
+                continue
+            pb = np.array([xs[a], ys[b], SC.PLANE_Z]); t, so, qo, st = f.rollout(S, pa + (pb - pa) * w, cone, Q[i, j]); n_try += 1
+            if t == 0:
+                reached[a, b] = True; Q[a, b] = qo[-1]; mg[a, b] = margin(f, qo[-1], cone); dq.append((a, b))
+    return sid, reached, Q.astype(np.float32), mg, n_try
+
+
+def build(cone, proc=20):
+    z = np.load(f'{OUT}/plane_marker_c{cone:g}_h{round(1e3 * HS)}.npz'); ent = z['ent']; nx, ny = ent.shape[:2]; jobs = []; t0 = time.time()
+    for i in range(A // 2, nx, A):
+        for j in range(A // 2, ny, A):
+            for a in range(4):
+                e = ent[i, j, a]; e = e[np.isfinite(e[:, 0])][:E]
+                for q in e:
+                    jobs.append((len(jobs), q.astype(np.float64), i, j, cone))
+    n = len(jobs); reached = np.zeros((n, nx, ny), bool); Q = np.zeros((n, nx, ny, 7), np.float32); mg = np.zeros((n, nx, ny), np.float32); cls = np.array([PL.cls_of(j[1]) for j in jobs]); anchor = np.array([(j[2], j[3]) for j in jobs]); tries = 0
+    with mp.get_context('spawn').Pool(proc, initializer=_init) as pool:
+        for sid, r, q, m, nt in pool.imap_unordered(_sheet, jobs, chunksize=2):
+            reached[sid] = r; Q[sid] = q; mg[sid] = m; tries += nt
+    dt = time.time() - t0; f = f'{OUT}/sheets_marker_c{cone:g}.npz'; np.savez_compressed(f, reached=reached, Q=Q, margin=mg, cls=cls, anchor=anchor, h=HS, cone=cone, t_build=dt, proc=proc)
+    area = reached.reshape(n, -1).sum(1); print(f'sheets cone {cone:g} deg: {n} sheets on the {nx} x {ny} grid of {1e3 * HS:g} mm cells, {dt:.1f} s with {proc} processes ({tries} short paths); cells reached per sheet: median {int(np.median(area))}, max {int(area.max())}, '
+                                                 f'sheets reaching fewer than 50 cells {int((area < 50).sum())}; cells reached by some sheet {int(reached.any(0).sum())}')
+    return f
+
+
+class Sheets:
+    def __init__(self, cone):
+        z = np.load(f'{OUT}/sheets_marker_c{cone:g}.npz'); self.reached = z['reached']; n, self.nx, self.ny = self.reached.shape; self.R = self.reached.reshape(n, -1); self.Q = z['Q'].reshape(n, -1, 7); self.M = z['margin'].reshape(n, -1); self.cls = z['cls']
+        xs, ys = PL.grid(HS); self.x0 = xs[0] - HS / 2; self.y0 = ys[0] - HS / 2
+
+    def query(self, P, k=8):
+        """Sheets reaching every cell of the path, best first: (sheet ids, their smallest margin along the path, start configurations in the first cell)."""
+        i = np.floor((P[:, 0] - self.x0) / HS).astype(int); j = np.floor((P[:, 1] - self.y0) / HS).astype(int)
+        if (i < 0).any() or (i >= self.nx).any() or (j < 0).any() or (j >= self.ny).any():
+            return np.zeros(0, int), np.zeros(0), np.zeros((0, 7))
+        c = i * self.ny + j; u = np.unique(c); cov = np.nonzero(self.R[:, u].all(1))[0]
+        if len(cov) == 0:
+            return cov, np.zeros(0), np.zeros((0, 7))
+        s = self.M[cov][:, u].min(1); o = np.argsort(-s)[:k]; return cov[o], s[o], self.Q[cov[o], c[0]].astype(np.float64)
+
+
+_C = {}
+
+
+def load(cone):
+    if cone not in _C:
+        _C[cone] = Sheets(cone)
+    return _C[cone]
+
+
+if __name__ == '__main__':
+    build(float(sys.argv[1]))

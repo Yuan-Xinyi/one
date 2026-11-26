@@ -1,0 +1,103 @@
+{
+ "set": "e0",
+ "h": 0.01,
+ "rule": "q4",
+ "sheets": true,
+ "n": 432,
+ "known": 323,
+ "sources": {
+  "try128": 323,
+  "beam": 322,
+  "iklink": 288,
+  "opt": 322
+ },
+ "k1": {
+  "valid": 317,
+  "valid_of_known": 317,
+  "new": 0,
+  "verdicts": {
+   "valid": 317,
+   "no start class": 102,
+   "failed": 13
+  },
+  "returned_without_trial": 102,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 102,
+  "attempts_mean_valid": 1.0,
+  "t_valid_ms": [
+   2.2769132629036903,
+   12.714735232293604,
+   25.72444174438715
+  ],
+  "t_without_trial_ms": [
+   0.49693556502461433,
+   0.6640829611569643,
+   0.757112167775631
+  ],
+  "t_failed_ms": [
+   2.446991391479969,
+   5.142021179199217,
+   5.717650055885315
+  ],
+  "t_sum_s": 1.298466557636857,
+  "split_s": {
+   "t_lookup": 0.17800918128341436,
+   "t_start": 0.1251226831227541,
+   "t_trial": 0.32426332775503397,
+   "t_verify": 0.6704083168879151
+  },
+  "complete_invalid": 0
+ },
+ "k8": {
+  "valid": 320,
+  "valid_of_known": 320,
+  "new": 0,
+  "verdicts": {
+   "valid": 320,
+   "no start class": 102,
+   "failed": 10
+  },
+  "returned_without_trial": 102,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 102,
+  "attempts_mean_valid": 1.01875,
+  "t_valid_ms": [
+   2.4745678529143333,
+   13.117050286382439,
+   35.50851345062256
+  ],
+  "t_without_trial_ms": [
+   0.49338722601532936,
+   0.6696652155369518,
+   0.7824739441275597
+  ],
+  "t_failed_ms": [
+   13.839281629770994,
+   24.2058444302529,
+   28.399880975484848
+  ],
+  "t_sum_s": 1.5091853365302086,
+  "split_s": {
+   "t_lookup": 0.17677780613303185,
+   "t_start": 0.1851407280191779,
+   "t_trial": 0.45907111279666424,
+   "t_verify": 0.6875015711411834
+  },
+  "complete_invalid": 0
+ },
+ "try_k": {
+  "valid": 323,
+  "t_sum_s": 18.868527917191386,
+  "t_valid_ms": [
+   4.859329201281071,
+   14.881301950663326,
+   50.677014514803886
+  ],
+  "t_unsolved_ms": [
+   140.5036561191082,
+   306.9595411419867,
+   403.6842742934823
+  ],
+  "attempts_mean_valid": 1.2538699690402477
+ }
+}

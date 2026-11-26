@@ -1,0 +1,103 @@
+{
+ "set": "e0",
+ "h": 0.01,
+ "rule": "q4",
+ "sheets": false,
+ "n": 432,
+ "known": 323,
+ "sources": {
+  "try128": 323,
+  "beam": 322,
+  "iklink": 288,
+  "opt": 322
+ },
+ "k1": {
+  "valid": 318,
+  "valid_of_known": 318,
+  "new": 0,
+  "verdicts": {
+   "valid": 318,
+   "no start class": 102,
+   "failed": 12
+  },
+  "returned_without_trial": 102,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 102,
+  "attempts_mean_valid": 1.0,
+  "t_valid_ms": [
+   3.4859213046729565,
+   11.964217526838176,
+   21.120293997228146
+  ],
+  "t_without_trial_ms": [
+   0.5094893276691437,
+   0.7090548984706401,
+   0.7670735940337181
+  ],
+  "t_failed_ms": [
+   2.877395134419203,
+   4.1242088191211215,
+   4.5999400317668915
+  ],
+  "t_sum_s": 1.5764442337676883,
+  "split_s": {
+   "t_lookup": 0.182734495960176,
+   "t_start": 0.3625773638486862,
+   "t_trial": 0.3083424000069499,
+   "t_verify": 0.7221099082380533
+  },
+  "complete_invalid": 0
+ },
+ "k8": {
+  "valid": 322,
+  "valid_of_known": 322,
+  "new": 0,
+  "verdicts": {
+   "valid": 322,
+   "no start class": 102,
+   "failed": 8
+  },
+  "returned_without_trial": 102,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 102,
+  "attempts_mean_valid": 1.0248447204968945,
+  "t_valid_ms": [
+   3.538386430591345,
+   12.868149625137445,
+   22.15050533413887
+  ],
+  "t_without_trial_ms": [
+   0.5160183645784855,
+   0.7260467857122419,
+   0.8629634976387024
+  ],
+  "t_failed_ms": [
+   13.292432762682438,
+   25.00662053935229,
+   28.546792455017567
+  ],
+  "t_sum_s": 1.728191839531064,
+  "split_s": {
+   "t_lookup": 0.18696422968059778,
+   "t_start": 0.36291947308927774,
+   "t_trial": 0.41226738411933184,
+   "t_verify": 0.7653608890250325
+  },
+  "complete_invalid": 0
+ },
+ "try_k": {
+  "valid": 323,
+  "t_sum_s": 18.868527917191386,
+  "t_valid_ms": [
+   4.859329201281071,
+   14.881301950663326,
+   50.677014514803886
+  ],
+  "t_unsolved_ms": [
+   140.5036561191082,
+   306.9595411419867,
+   403.6842742934823
+  ],
+  "attempts_mean_valid": 1.2538699690402477
+ }
+}

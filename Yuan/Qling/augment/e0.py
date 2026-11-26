@@ -13,13 +13,14 @@ import json, math, os, pickle, sys, time
 import numpy as np, torch
 from . import gen as G, task as T, starts as ST, run as R, verify as V, scene as SC, sources as SRC
 
-TAG, EVERY = os.environ.get('E0_TAG', ''), int(os.environ.get('E0_EVERY', 1))          # a smoke run on every EVERY-th request writes to runs/e0<TAG>
-OUT = os.path.join(os.path.dirname(__file__), 'runs', 'e0' + TAG); os.makedirs(OUT, exist_ok=True); NP = 128; PROC = 16
+TAG, EVERY = os.environ.get('E0_TAG', ''), int(os.environ.get('E0_EVERY', 1))          # a smoke run on every EVERY-th request writes to runs/<set><TAG>
+SET = os.environ.get('AUG_SET', 'e0')          # e0: the 432 development requests; e1: the 3600 test requests of the main grid; e1rot: the rotation subset
+OUT = os.path.join(os.path.dirname(__file__), 'runs', SET + TAG); os.makedirs(OUT, exist_ok=True); NP = 128; PROC = 16
 VK = ('min_joint_margin', 'min_pair_clear', 'min_table_clear', 'min_tool_table', 'max_cone_deg', 'max_pos_err', 'joint_travel', 't_verify')
 
 
 def reqs():
-    return T.e0_requests()[::EVERY]
+    return dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests)[SET]()[::EVERY]
 
 
 def load(name):
@@ -63,7 +64,7 @@ def pack_rows(res, width):
 
 
 def pool():
-    m = G.Model(); rq = reqs(); t0 = time.time(); cands, stats = ST.pools(m, rq, n_pool=NP); torch.cuda.synchronize(); t1 = time.time(); src = SRC.load()
+    m = G.Model(); rq = reqs(); t0 = time.time(); cands, stats = ST.pools(m, rq, n_pool=NP); torch.cuda.synchronize(); t1 = time.time(); src = SRC.load(rq[0].split)
     q_src = np.stack([src[(r.family, r.inst)]['Q'][0] for r in rq]); qs, oks = ST.source_ik(m, rq, q_src)
     np.savez_compressed(f'{OUT}/pool.npz', cands=cands, n=np.array([s['pool'] for s in stats]), src_q=qs, src_ok=oks, t_pool=t1 - t0, **{k: np.array([s[k] for s in stats]) for k in ('tried', 'converged', 'legal', 'unique')})
     n = np.array([s['pool'] for s in stats]); print(f'pools: {t1 - t0:.1f} s for {len(rq)} requests; pool size 128: {(n == 128).sum()}, 1-127: {((n > 0) & (n < 128)).sum()}, empty: {(n == 0).sum()}; Source-IK legal: {int(oks.sum())}')
@@ -122,7 +123,7 @@ def ref(route):
     m = G.Model(); rq = reqs(); z = load('pool.npz'); out = {}; t0 = time.time()
     if route == 'iklink':
         from . import iklink_ref as IK
-        print(IK.setup(m).splitlines()[-1]); res = IK.run(rq, 'e0' + TAG, samples=300, proc=PROC)
+        print(IK.setup(m).splitlines()[-1]); res = IK.run(rq, SET + TAG, samples=300, proc=PROC)
         for i, (r, x) in enumerate(zip(rq, res)):
             d = dict(valid=False, t=np.nan, note='no result', path=None)
             if x is not None and x.get('first'):
@@ -187,10 +188,33 @@ def first_valid(m, rq, starts, group=96, **par):
 
 def sens():
     m = G.Model(); rq = reqs(); z = load('pool.npz'); starts = [z['cands'][i, :z['n'][i]] for i in range(len(rq))]; out = {}
+    keep = os.environ.get('AUG_SENS', 'ks10,ks40,ks0.6,norule,nolayer,none').split(',')
     for name, par in (('ks10', dict(ks=10.0)), ('ks40', dict(ks=40.0)), ('ks0.6', dict(ks=0.625)), ('norule', dict(rule='none')), ('nolayer', dict(layer=False)), ('none', dict(rule='none', layer=False))):
+        if name not in keep:
+            continue
         t0 = time.time(); term, prog, solved, n_rej = first_valid(m, rq, starts, **par); out[f'{name}/term'] = term; out[f'{name}/prog'] = prog; out[f'{name}/solved'] = solved; out[f'{name}/rejected'] = n_rej
         print(f'{name}: complete {int((term == 0).sum())}, requests with a valid path {int(solved.sum())}, complete paths rejected before a valid one {n_rej}; {time.time() - t0:.0f} s', flush=True)
         np.savez_compressed(f'{OUT}/sens.npz', **out)
+
+
+def warm():
+    """Frame-by-frame reuse from the Source-IK start: minimum-norm tracking with the correction layer and without it (no margin
+    rule in either), every complete path verified."""
+    m = G.Model(); rq = reqs(); z = load('pool.npz'); starts = [z['src_q'][i:i + 1][z['src_ok'][i:i + 1]] for i in range(len(rq))]; out = {}
+    for name, par in (('layer', dict(rule='none')), ('plain', dict(rule='none', layer=False))):
+        res, _, _ = run_verified(m, rq, starts, **par); out[f'{name}_valid'] = np.array([bool(d['valid'].any()) for d in res]); out[f'{name}_term'] = np.array([int(d['term'][0]) if len(d['term']) else -1 for d in res])
+        out[f'{name}_prog'] = np.array([float(d['prog'][0]) if len(d['prog']) else 0.0 for d in res]); print(f'warm start, {name}: valid {int(out[f"{name}_valid"].sum())} of {len(rq)} (Source-IK start legal for {int(z["src_ok"].sum())})', flush=True)
+    np.savez_compressed(f'{OUT}/warm.npz', **out)
+
+
+def recheck(n=300):
+    """Precision recheck: the first valid path of n solved requests, drawn in equal shares from the six scales with a fixed seed,
+    through the reference verifier at the 1 mm position standard."""
+    rq = reqs(); first = load('first.pkl'); rng = np.random.default_rng(20261129); ids = np.array(sorted(first)); a = np.array([rq[i].a for i in ids]); pick = []
+    for sc in sorted(set(a)):
+        c = ids[a == sc]; pick += list(rng.choice(c, min(len(c), n // len(set(a))), replace=False))
+    vr = R.verify_many([(rq[i], first[i][1], first[i][2]) for i in pick], proc=PROC, tol=0.001); ok = np.array([v['status'] == 'valid' for v in vr]); err = np.array([v['max_pos_err'] for v in vr])
+    np.savez_compressed(f'{OUT}/recheck.npz', ids=np.array(pick), valid=ok, max_pos_err=err); print(f'1 mm standard: {int(ok.sum())} of {len(pick)} first valid paths pass; largest tool-point error {1e6 * err.max():.0f} um, median {1e6 * np.median(err):.0f} um')
 
 
 def diag():
@@ -228,4 +252,4 @@ def diag():
 
 
 if __name__ == '__main__':
-    {'pool': pool, 'trial': trial, 'sel': sel, 'ext': ext, 'sens': sens, 'diag': diag}.get(sys.argv[1], lambda: ref(sys.argv[2]))()
+    {'pool': pool, 'trial': trial, 'sel': sel, 'ext': ext, 'sens': sens, 'diag': diag, 'warm': warm, 'recheck': recheck}.get(sys.argv[1], lambda: ref(sys.argv[2]))()

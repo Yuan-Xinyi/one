@@ -144,6 +144,18 @@ SRC_CENTRE = (0.55 * SC.L_REACH, 0.0)
 E0_CENTRES = dict(middle=(0.55, 0.0), near=(0.25, 0.0), outer=(0.85, 0.0), left=(0.55, 0.40), right=(0.55, -0.40), corner=(0.85, 0.40))
 
 
+def e1rot_requests():
+    """The rotation subset of E1 (576 requests): for every test source six scale-position combinations fixed here (one per scale,
+    its centre drawn once from the 25 with numpy default_rng(20261128)), each at in-plane rotations of 45, 90, 135 and 180 deg."""
+    rng = np.random.default_rng(20261128); out = []
+    for f in FAMILIES:
+        for i in range(4):
+            for a in SCALES:
+                cx, cy = GRID_X[rng.integers(5)], GRID_Y[rng.integers(5)]
+                out += [Request(f, i, a, (cx * SC.L_REACH, cy * SC.L_REACH), 15.0, psi=psi, split='test') for psi in (45.0, 90.0, 135.0, 180.0)]
+    return out
+
+
 def stream(n, sources, seed=0, cone=15.0, split='dev'):
     """Request stream of the throughput experiment (plan, section 13): four classes in equal shares, continuous parameters.
       mild   scale 0.8-1.2, centre within 0.10 L of the source centre        large  scale 4-8, centre within 0.10 L

@@ -16,3 +16,6 @@ wide beam: valid paths for 1 of 110 requests (1 of the 1 the first beam search h
   requests 110/110: trials 285 s, verification 4 s
 pipeline with rate 10 rad/m and up to 1024 candidates: requests with a valid path 1 of 110 (0 of the unsolved ones)
   requests 48/110: trials 498 s, verification 0 s
+  requests 96/110: trials 932 s, verification 10 s
+  requests 110/110: trials 1038 s, verification 10 s
+pipeline with rate 40 rad/m and up to 1024 candidates: requests with a valid path 1 of 110 (0 of the unsolved ones)

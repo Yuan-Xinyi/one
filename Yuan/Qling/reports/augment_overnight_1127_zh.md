@@ -436,4 +436,6 @@
 | E4 | `augment/e4.py`，`augment/runs/e1b/e4.md` |
 | FR3 | `fr3/augment/runs/` |
 | 三维补充 | `augment/frames.py`，`augment/runs/frames/run_test.md` |
+| 开发集上的几个试验（修正层的参数、修正后再查硬条件、两个没采用的排序想法）| `augment/dev_*.py`，输出在 `reports/augment_dev_experiments_1127.log` |
+| 图 | `reports/figs/`：`speed_e1b.png`、`cover_v3_e1b.png`、`e2_levels.png`、`e3_speed.png`、`fail_first_attempt.png` |
 | 层级验证器的编译版和核对 | `augment/fastver/`，`augment/runs/fastver_levels_check.log` |

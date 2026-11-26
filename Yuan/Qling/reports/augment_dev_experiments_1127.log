@@ -1,0 +1,39 @@
+Development experiments of 2026-11-27 (development sources only; outputs as printed).  Scripts: augment/dev_msafe.py,
+augment/dev_recheck.py, augment/dev_edge.py, augment/dev_c4_rank.py (run from Yuan/Qling as  python -m augment.dev_<name>).
+
+1  dev_msafe: level at which the correction layer stops the margins from shrinking (table pipeline, third version; times on efficiency cores)
+queue, large-scale classes   m_safe 0.10: attempts <= 1: valid 4214, rejected by the verifier 1, time 87.7 s (verify 56.4); attempts <= 8: valid 4303, rejected by the verifier 1, time 99.6 s (verify 59.1); share of the cone used by valid paths: median 0.69, 90% 0.899
+queue, large-scale classes   m_safe 0.05: attempts <= 1: valid 4241, rejected by the verifier 0, time 89.0 s (verify 57.8); attempts <= 8: valid 4308, rejected by the verifier 1, time 100.2 s (verify 60.2); share of the cone used by valid paths: median 0.69, 90% 0.949
+queue, large-scale classes   m_safe 0.02: attempts <= 1: valid 4244, rejected by the verifier 0, time 89.0 s (verify 57.9); attempts <= 8: valid 4312, rejected by the verifier 0, time 101.1 s (verify 61.0); share of the cone used by valid paths: median 0.69, 90% 0.979
+queue, large-scale classes   m_safe 0.00: attempts <= 1: valid 4010, rejected by the verifier 1, time 79.7 s (verify 49.3); attempts <= 8: valid 4171, rejected by the verifier 1, time 95.7 s (verify 53.9); share of the cone used by valid paths: median 0.67, 90% 0.997
+E0                           m_safe 0.10: attempts <= 1: valid 319, rejected by the verifier 0, time 3.5 s (verify 1.8); attempts <= 8: valid 321, rejected by the verifier 0, time 4.7 s (verify 2.0); share of the cone used by valid paths: median 0.40, 90% 0.898
+E0                           m_safe 0.05: attempts <= 1: valid 319, rejected by the verifier 0, time 3.8 s (verify 2.0); attempts <= 8: valid 321, rejected by the verifier 0, time 4.5 s (verify 2.0); share of the cone used by valid paths: median 0.40, 90% 0.945
+E0                           m_safe 0.02: attempts <= 1: valid 318, rejected by the verifier 0, time 3.3 s (verify 1.7); attempts <= 8: valid 323, rejected by the verifier 0, time 4.1 s (verify 1.8); share of the cone used by valid paths: median 0.41, 90% 0.974
+E0                           m_safe 0.00: attempts <= 1: valid 303, rejected by the verifier 0, time 2.9 s (verify 1.3); attempts <= 8: valid 309, rejected by the verifier 0, time 3.8 s (verify 1.5); share of the cone used by valid paths: median 0.40, 90% 0.968
+
+2  dev_recheck: the stepper checks the hard conditions once more after the Newton correction of a step (experimental build of the
+   core, AUG_FAST_LIB; source difference in augment/fast/recheck_experiment.diff; times on efficiency cores)
+E0                           k1  : check off: valid 319, complete paths rejected by the verifier 0, attempts 344, time 3.3 s | check on : valid 319, complete paths rejected by the verifier 0, attempts 344, time 3.8 s |
+E0                           k8  : check off: valid 321, complete paths rejected by the verifier 0, attempts 504, time 4.0 s | check on : valid 321, complete paths rejected by the verifier 0, attempts 504, time 5.0 s |
+E0                           seq : check off: valid 323, complete paths rejected by the verifier 0, attempts 10995, time 36.7 s | check on : valid 323, complete paths rejected by the verifier 0, attempts 10995, time 53.9 s |
+queue, large-scale classes   k1  : check off: valid 4214, complete paths rejected by the verifier 1, attempts 4558, time 83.4 s | check on : valid 4215, complete paths rejected by the verifier 0, attempts 4558, time 100.1 s |
+queue, large-scale classes   k8  : check off: valid 4303, complete paths rejected by the verifier 1, attempts 6563, time 94.8 s | check on : valid 4303, complete paths rejected by the verifier 0, attempts 6561, time 116.7 s |
+queue, large-scale classes   seq : check off: valid 4278, complete paths rejected by the verifier 1, attempts 72142, time 352.0 s | check on : valid 4278, complete paths rejected by the verifier 0, attempts 72140, time 507.2 s |
+
+3  dev_edge: does a sheet's consistency along the path (the controller run from the sheet's configuration in a cell to the next cell of the
+   path lands on the sheet's configuration there) predict completion with the first start?  (marker, 15 deg, development queue)
+344 requests (104 known feasible and failed with one attempt, 240 completed large-scale ones), 33 s
+failed with one attempt: 104 requests, 75 with a sheet reaching every cell; some start among the 64 completes: 64
+    current (jump): first start completes 1; margin: 24; consistency, ties by jump: 34; consistency <= 0.05 / 0.1 / 0.2 first, then jump: 1 / 7 / 16; no failed edge first, then jump: 7; fewest failed edges, then consistency: 34
+    inconsistency of the starts that complete: 10/50/90% [0.156, 0.287, 9.99] (n 1929, with a failed edge 0.12); of the starts that fail: [0.167, 0.303, 9.99] (n 2128, with a failed edge 0.19)
+completed sample: 240 requests, 237 with a sheet reaching every cell; some start among the 64 completes: 237
+    current (jump): 234; margin: 230; consistency, ties by jump: 230; consistency <= 0.05 / 0.1 / 0.2 first: 234 / 234 / 233; no failed edge first: 234; fewest failed edges, then consistency: 229
+    inconsistency of the starts that complete: 10/50/90% [0.04, 0.119, 0.344] (n 14690, with a failed edge 0.01); of the starts that fail: [0.212, 0.305, 1.115] (n 404, with a failed edge 0.09)
+
+4  dev_c4_rank: rules for ordering the C4 sheets, development transforms (126 known feasible): requests completed with the first start
+current (capped margin top 64, then smallest jump) 116; smallest jump over all 116; uncapped margin top 64, then smallest jump 117; uncapped margin 118; smallest singular value of [Jv; 0.1 Jw] 113; that top 64, then jump 115; top 16, then jump 112;
+min(uncapped margin, sigma / 0.02) 112; that top 16, then jump 112; jump top 16, then sigma 116
+
+5  same first start of the sheets with and without the stepper's margin rule (development transforms)
+C3: end reasons with the rule {complete 140, step 8, tool 2, joint 1}, without {complete 146, step 3, joint 2}; pairs (with / without): complete/complete 140, step/complete 5, step/step 3, tool/joint 1, joint/joint 1, tool/complete 1; joint travel per metre of path, median: 10.1 rad with, 7.8 rad without
+C4: with {complete 116, step 20, cone 5, collision 2, joint 1, tool 1}, without {complete 122, step 18, collision 2, joint 2, cone 1}; pairs: complete/complete 115, step/step 14, cone/step 2, cone/complete 3, step/collision 1, collision/joint 1, step/complete 4, collision/collision 1, complete/step 1, joint/joint 1, step/cone 1, tool/step 1; joint travel 12.1 rad with, 9.4 rad without

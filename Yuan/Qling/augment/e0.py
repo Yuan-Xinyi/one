@@ -120,7 +120,7 @@ def sel():
 
 
 def ref(route):
-    m = G.Model(); rq = reqs(); z = load('pool.npz'); out = {}; t0 = time.time()
+    m = G.Model(); rq = reqs(); z = load('pool.npz') if route == 'opt' else None; out = {}; t0 = time.time()          # only the optimisation route starts from the pool
     if route == 'iklink':
         from . import iklink_ref as IK
         print(IK.setup(m).splitlines()[-1]); res = IK.run(rq, SET + TAG, samples=300, proc=PROC)

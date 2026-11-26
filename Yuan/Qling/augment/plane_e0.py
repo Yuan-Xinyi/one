@@ -12,16 +12,16 @@ SET = os.environ.get('AUG_SET', 'e0'); OUT = os.path.join(os.path.dirname(__file
 
 
 def main():
-    h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; ret = sys.argv[4] if len(sys.argv) > 4 else 'class'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '') + ('' if ret == 'class' else f'_{ret}') + ('_radial' if PP.TABLE == 'radial' else '') + (f'_s{PP.RD.SEED}' if PP.RD.SEED else '')
-    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0), rep=T.rep_requests)[SET](); os.makedirs(OUT, exist_ok=True)
+    h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; ret = sys.argv[4] if len(sys.argv) > 4 else 'class'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '') + ('' if ret == 'class' else f'_{ret}') + ('_radial' if PP.TABLE == 'radial' else '') + (f'_s{PP.RD.SEED}' if PP.RD.SEED else '') + F.VTAG
+    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0), rep=T.rep_requests, e1c=T.e1c_requests)[SET](); os.makedirs(OUT, exist_ok=True)
     ref = np.load(f'{OUT}/trial.npz')['valid'].any(1) if os.path.exists(f'{OUT}/trial.npz') else np.zeros(len(rq), bool); f = F.Fast(); fv = FV.FastVer()
     for c in sorted({r.cone for r in rq}):
         PP.RD.load(c) if PP.TABLE == 'radial' else PL.load(c, h)
         if sh:
             PP.SH.load(c, src=PP.TABLE)
     tried = int(ref.sum()); src = dict(try128=tried)
-    if os.path.exists(f'{OUT}/fast_cap50.npz'):          # sequential trying on the lean core: its verified paths count as known feasible too
-        w = np.load(f'{OUT}/fast_cap50.npz')['valid']; src['sequential_lean'] = int(w.sum()); ref = ref | w
+    if os.path.exists(f'{OUT}/fast_cap50{F.VTAG}.npz'):          # sequential trying on the lean core: its verified paths count as known feasible too
+        w = np.load(f'{OUT}/fast_cap50{F.VTAG}.npz')['valid']; src['sequential_lean'] = int(w.sum()); ref = ref | w
     for nm in ('beam', 'iklink', 'opt'):          # every finished reference route: a request with a verified path from any source is known feasible
         if os.path.exists(f'{OUT}/ref_{nm}.pkl'):
             r = pickle.load(open(f'{OUT}/ref_{nm}.pkl', 'rb')); w = np.array([bool(r[i]['valid']) if i in r else False for i in range(len(rq))]); src[nm] = int(w.sum()); ref = ref | w
@@ -35,7 +35,7 @@ def main():
         print(f'k_max {k}:', json.dumps(S[f'k{k}'], ensure_ascii=False)); keep.update({f'valid{k}': ok, f'attempts{k}': att, f't{k}': t, f'rejected{k}': rej})
         if k == 1:
             miss = [rq[i].id + ' -> ' + res[i]['verdict'] for i in np.nonzero(ref & ~ok)[0]]; print('  known feasible, not solved with one attempt:', len(miss)); [print('    ', m) for m in miss[:40]]
-    lean = f'{OUT}/fast_cap50.npz'
+    lean = f'{OUT}/fast_cap50{F.VTAG}.npz'
     if os.path.exists(lean):
         z = np.load(lean); S['try_k'] = dict(valid=int(z['valid'].sum()), t_sum_s=float(z['t'].sum()), t_valid_ms=[1e3 * float(np.percentile(z['t'][z['valid']], p)) for p in (50, 95, 100)], t_unsolved_ms=[1e3 * float(np.percentile(z['t'][~z['valid']], p)) for p in (50, 95, 100)], attempts_mean_valid=float(z['attempts'][z['valid']].mean()))
         print('sequential Try-K (cap 50):', json.dumps(S['try_k']))

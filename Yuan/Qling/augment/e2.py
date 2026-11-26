@@ -86,10 +86,10 @@ def run(levels):
     from . import fast as F, fastver as FV, planepipe as PP, levels as LV, plane_e2 as PE
     cls = np.load(os.path.join(os.path.dirname(OUT), 'e2dev', 'C1.npz'))['cls'] if DEV else np.array([t[2] for t in transforms()]); PP.TABLE = 'radial'
     for lv in levels:
-        rq = requests(lv); f = F.Fast('plate', lv); fv = FV.FastVer('plate', lv); has_tab = lv != 'C4' or os.path.exists(os.path.join(PP.PL.OUT, 'polar_plate_C4_c15.npz')); S = dict(level=lv, n=len(rq), table=has_tab); keep = dict(cls=cls)
+        rq = requests(lv); f = F.Fast('plate', lv); fv = FV.FastVer('plate', lv); has_tab = lv != 'C4' or os.path.exists(os.path.join(PP.PL.OUT, f'polar_plate_C4_c15{F.VTAG}.npz')); S = dict(level=lv, n=len(rq), table=has_tab); keep = dict(cls=cls)
         if has_tab and lv != 'C4':
             PP.RD.load(15.0, 'plate', lv); PP.SH.load(15.0, 'plate', lv, 'radial')
-        ASC = os.environ.get('AUG_E2_ASCENT', '1') == '1'; step = {} if ASC else dict(rule='none'); tag = '' if ASC else '_noascent'          # AUG_E2_ASCENT=0: every pipeline with the stepper's margin rule switched off (-> run_<level>_noascent)
+        ASC = os.environ.get('AUG_E2_ASCENT', '1') == '1'; step = {} if ASC else dict(rule='none'); tag = ('' if ASC else '_noascent') + F.VTAG          # AUG_E2_ASCENT=0: every pipeline with the stepper's margin rule switched off (-> run_<level>_noascent)
         solve = (lambda r, k: PP.solve(f, r, k_max=k, sheets=True, ret='point', verifier=fv, table='radial', ascent=ASC))
         if lv == 'C4' and has_tab:
             from . import polar as PO

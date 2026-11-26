@@ -31,7 +31,7 @@ def margin(f, q, cone):
 
 def fname(cone, tool='marker', level=None, src='plane'):
     from . import radial as RD
-    return f"{OUT}/sheets_{tool}{'' if level is None else '_' + level}_c{cone:g}{'' if src == 'plane' else '_' + src}{'' if RD.SEED == 0 or src == 'plane' else f'_s{RD.SEED}'}.npz"
+    return f"{OUT}/sheets_{tool}{'' if level is None else '_' + level}_c{cone:g}{'' if src == 'plane' else '_' + src}{'' if RD.SEED == 0 or src == 'plane' else f'_s{RD.SEED}'}{'' if src == 'plane' else F.VTAG}.npz"
 
 
 def _init(tool='marker', level=None):

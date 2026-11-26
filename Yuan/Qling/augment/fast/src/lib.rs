@@ -202,7 +202,7 @@ fn ldp(g: &[[f64; NJ]], h: &[f64]) -> Option<[f64; NJ]> {
     Some(y)
 }
 
-struct Par { ks: f64, alpha: f64, m_safe: f64, tau: f64, coll_scale: f64, jl_scale: f64, dq_max: f64, tol_num: f64, h_min: f64, lam: f64, rule: bool, layer: bool }
+struct Par { ks: f64, alpha: f64, m_safe: f64, tau: f64, coll_scale: f64, jl_scale: f64, dq_max: f64, tol_num: f64, h_min: f64, lam: f64, rule: bool, layer: bool, recheck: bool }
 
 fn pinv(jp: &[[f64; NJ]; 3], lam: f64) -> [[f64; 3]; NJ] {
     let mut a = [[0.0; 3]; 3];
@@ -322,6 +322,7 @@ fn rollout(m: &Model, s_path: &[f64], p_path: &[f64], th: f64, q0: &[f64; NJ], d
         let ji2 = pinv_k(&a2, kr, pr.lam); let mut q_new = q_try;
         for j in 0..NJ { q_new[j] += step(&ji2, &b2, j); }
         if v == 0 { for j in 0..NJ { if q_new[j] < m.lo[j] + EPS_Q || q_new[j] > m.hi[j] - EPS_Q { v = 1; } } }
+        if pr.recheck && !num_bad && v == 0 { let pk3 = m.eval(&q_new, false); let v3 = viol(m, &pk3, &q_new, th); if v3 != 0 { v = v3; } }          // the hard conditions once more at the corrected configuration
         if !num_bad && v == 0 {
             if m.npt > 0 { let l = m.eval_opt(&q_new, false, false); pk2.p = l.p; pk2.jp = l.jp; pk2.jw = l.jw; pk2.ch = l.ch; pk2.cg = l.cg; pk2.rho1 = l.rho1; } else { pk2.p = pt; }          // the row quantities of the corrected configuration
             pk = pk2; q = q_new; s = st; if st >= s_hi - 1e-12 { k += 1; }
@@ -446,7 +447,7 @@ pub unsafe extern "C" fn aug_pack(m: *const Model, q: *const f64, out: *mut f64)
 #[no_mangle]
 pub unsafe extern "C" fn aug_rollout(m: *const Model, s_path: *const f64, p_path: *const f64, n: usize, cone: f64, q0: *const f64, par: *const f64,
                                      s_out: *mut f64, q_out: *mut f64, cap: usize, n_out: *mut usize, stat: *mut f64) -> i32 {
-    let p = sl(par, 12); let pr = Par { ks: p[0], alpha: p[1], m_safe: p[2], tau: p[3], coll_scale: p[4], jl_scale: p[5], dq_max: p[6], tol_num: p[7], h_min: p[8], lam: p[9], rule: p[10] > 0.5, layer: p[11] > 0.5 };
+    let p = sl(par, 16); let pr = Par { ks: p[0], alpha: p[1], m_safe: p[2], tau: p[3], coll_scale: p[4], jl_scale: p[5], dq_max: p[6], tol_num: p[7], h_min: p[8], lam: p[9], rule: p[10] > 0.5, layer: p[11] > 0.5, recheck: p[15] > 0.5 };          // p[12..15]: heading direction; p[15]: the hard conditions once more after the Newton correction of a step
     let mut st = [0.0; 4]; let mut no = 0usize; let d = sl(par, 15); let dir = [d[12], d[13], d[14]];
     let t = rollout(&*m, sl(s_path, n), sl(p_path, 3 * n), cone, &q7(sl(q0, 7)), &dir, &pr, slm(s_out, cap), slm(q_out, cap * NJ), &mut no, &mut st);
     *n_out = no; slm(stat, 4).copy_from_slice(&st); t

@@ -12,6 +12,14 @@ from . import scene as SC, plate as PT          # plate: the tool with face corn
 HERE = os.path.dirname(os.path.abspath(__file__)); LIB = os.environ.get('AUG_FAST_LIB', f'{HERE}/fast/target/release/libaugfast.so')          # AUG_FAST_LIB: another build of the core (experiments)
 PAR = dict(ks=2.5, alpha=25.0, m_safe=0.1, tau=0.1, coll_scale=0.05, jl_scale=0.10, dq_max=0.05, tol_num=2e-4, h_min=3e-5, lam=1e-10)          # = gen.PAR
 TERM = ('complete', 'joint', 'cone', 'collision', 'step', 'tool'); IK = dict(eps_pos=1e-4, theta_max=1e-3, max_iters=300)
+# Version of the stepper (AUG_STEP).  3: as used up to the third version of the table pipeline.  4 (settings of 2026-11-27, section 10):
+# the correction layer lets the margins go down to 5 % instead of 10 % (m_safe), and the margin rule is off at the levels whose
+# rows fix the tool axis (C3, C4).  Tables and sheets built under version 4 have their own files (suffix _v4).
+# AUG_RECHECK=1 (either version): the hard conditions are checked again after the Newton correction of a step; on the development
+# sets this removes the complete paths the verifier rejects and costs 15 to 40 % of the generation time, so it is not part of version 4.
+VERSION = int(os.environ.get('AUG_STEP', '3')); VTAG = '' if VERSION == 3 else f'_v{VERSION}'
+if VERSION >= 4:
+    PAR['m_safe'] = 0.05
 _D = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS'); _c = lambda x: np.ascontiguousarray(x, dtype=np.float64)
 
 
@@ -47,12 +55,13 @@ class Fast:
         o = np.zeros(33); self.lib.aug_pack(self.h, _c(q), o)
         return dict(p=o[:3], ang=o[3], clear=o[4], tool=o[5], g_ang=o[6:13], g_clear=o[13:20], g_tool=o[20:27], z=o[27:30], ch=o[30:33])
 
-    def rollout(self, S, P, cone_deg, q0, rule='margin', layer=True, dir=None, recheck=False, **par):
+    def rollout(self, S, P, cone_deg, q0, rule=None, layer=True, dir=None, recheck=None, **par):
         """One start.  S (n,), P (n,3): path samples; dir (3,): heading direction of the long edge (level C4 only).  Returns term
         (index into TERM), the output path (S_out, Q_out) and [iterations, layer solves, steps whose barriers could not be kept,
         progress reached]."""
+        rule = ('none' if VERSION >= 4 and self.level in ('C3', 'C4') else 'margin') if rule is None else rule; recheck = (os.environ.get('AUG_RECHECK', '0') == '1') if recheck is None else recheck
         pr = dict(PAR); pr.update(par); n = len(S); cap = 4 * n + 64; so = np.zeros(cap); qo = np.zeros((cap, 7)); no = ctypes.c_size_t(0); st = np.zeros(4)
-        t = self.lib.aug_rollout(self.h, _c(S), _c(np.asarray(P).reshape(-1)), n, math.radians(cone_deg), _c(q0), _c([pr[k] for k in PAR] + [float(rule == 'margin'), float(layer)] + list(np.zeros(3) if dir is None else dir) + [float(recheck)]), so, qo.reshape(-1), cap, ctypes.byref(no), st)          # recheck: read by the experimental build only (the hard conditions again after the Newton correction of a step); the standard build takes 15 values
+        t = self.lib.aug_rollout(self.h, _c(S), _c(np.asarray(P).reshape(-1)), n, math.radians(cone_deg), _c(q0), _c([pr[k] for k in PAR] + [float(rule == 'margin'), float(layer)] + list(np.zeros(3) if dir is None else dir) + [float(recheck)]), so, qo.reshape(-1), cap, ctypes.byref(no), st)
         return t, so[:no.value], qo[:no.value], st
 
     def project(self, seeds, p, z, cone_deg, max_iters=None, dir=None):

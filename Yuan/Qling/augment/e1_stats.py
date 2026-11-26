@@ -17,11 +17,14 @@ TAG = os.environ.get('AUG_TAG', 'plane_h10_q4_sheets_point_radial')
 
 
 def reqs():
-    return dict(e1=T.e1_requests, e1b=T.e1b_requests, e1rot=T.e1rot_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0), rep=T.rep_requests)[SET]()
+    return dict(e1=T.e1_requests, e1b=T.e1b_requests, e1rot=T.e1rot_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0), rep=T.rep_requests, e1c=T.e1c_requests)[SET]()
 
 
 def load():
-    rq = reqs(); n = len(rq); z = np.load(f'{OUT}/{TAG}.npz'); sq = np.load(f'{OUT}/fast_cap50_pinned.npz' if os.path.exists(f'{OUT}/fast_cap50_pinned.npz') else f'{OUT}/fast_cap50.npz'); known = z['known'] | sq['valid']; src = {}
+    rq = reqs(); n = len(rq); z = np.load(f'{OUT}/{TAG}.npz'); sq = np.load(f"{OUT}/{os.environ['AUG_SEQ']}.npz" if 'AUG_SEQ' in os.environ else (f'{OUT}/fast_cap50_pinned.npz' if os.path.exists(f'{OUT}/fast_cap50_pinned.npz') else f'{OUT}/fast_cap50.npz')); known = z['known'] | sq['valid']; src = {}
+    import glob
+    for g in glob.glob(f'{OUT}/plane_h10_q4_sheets_point*.npz') + glob.glob(f'{OUT}/fast_cap50*.npz'):          # every run of either pipeline on this set (other versions, other seeds): a verified path counts
+        w = np.load(g); known = known | (w['known'] if 'known' in w.files else w['valid'])
     if os.path.exists(f'{OUT}/trial.npz'):
         w = np.load(f'{OUT}/trial.npz')['valid'].any(1); src['参考实现 128 个候选'] = int(w.sum()); known = known | w
     if os.path.exists(f'{OUT}/ext.npz'):          # requests the reference implementation solves with more candidates (512, 1024)
@@ -54,7 +57,7 @@ def stats():
                      only_sequential=int((M['顺序尝试'][0] & ~M[nm][0]).sum()), only_table=int((M[nm][0] & ~M['顺序尝试'][0]).sum()))
     ret = z['rejected1']; S['returned'] = dict(n=int(ret.sum()), of_known=int((ret & known).sum()), of_not_known=int((ret & ~known).sum()), not_known=int((~known).sum()))
     S['known_by_group'] = {GROUPS[g]: [int(known[grp == g].sum()), int((grp == g).sum())] for g in range(4)}; S['known_by_scale'] = {f'{a:g}': int(known[np.array([r.a for r in rq]) == a].sum()) for a in T.SCALES}
-    json.dump(S, open(f'{OUT}/stats_v3.json', 'w'), indent=1, ensure_ascii=False); pc = lambda x: f'{100 * x:.1f}%'
+    ST = os.environ.get('AUG_STATS', 'stats_v3'); json.dump(S, open(f'{OUT}/{ST}.json', 'w'), indent=1, ensure_ascii=False); pc = lambda x: f'{100 * x:.1f}%'
     W = [f"请求 {n} 个，{ns} 条源示范；已知可行 {known.sum()} 个（" + '、'.join(f'{k} {v}' for k, v in src.items()) + '，以及两条流水线自己的有效输出）。', '',
          '| 方法 | 有效 | 有效率 A（对源示范平均，95% 区间）| 已知可行里的召回 R_ref | 完整尝试次数 | 总时间 (s) | 有效请求耗时 中位数 / 95% / 最大 (ms) | 其余请求耗时中位数 (ms) |', '|' + '---|' * 8]
     for nm in M:
@@ -66,7 +69,7 @@ def stats():
           '| 单请求预算内拿到有效路径的请求数 | 5 ms | 20 ms | 0.1 s | 0.5 s | 2 s |', '|---|---|---|---|---|---|'] + [f"| {nm} | " + ' | '.join(str(S[nm]['within'][b]) for b in ('0.005', '0.02', '0.1', '0.5', '2.0')) + ' |' for nm in M]
     W += ['', '| 组 | 请求 | 已知可行 | ' + ' | '.join(M) + ' |', '|---|---|---|' + '---|' * len(M)] + [f"| {g} | {S['known_by_group'][g][1]} | {S['known_by_group'][g][0]} | " + ' | '.join(str(S[nm]['by_group'][g]) for nm in M) + ' |' for g in GROUPS]
     W += ['', '| 尺度 | 已知可行 | ' + ' | '.join(M) + ' |', '|---|---|' + '---|' * len(M)] + [f"| {a:g} | {S['known_by_scale'][f'{a:g}']} | " + ' | '.join(str(S[nm]['by_scale'][f'{a:g}']) for nm in M) + ' |' for a in T.SCALES]
-    open(f'{OUT}/stats_v3.md', 'w').write('\n'.join(W) + '\n'); print('\n'.join(W))
+    open(f'{OUT}/{ST}.md', 'w').write('\n'.join(W) + '\n'); print('\n'.join(W))
 
 
 def mm():

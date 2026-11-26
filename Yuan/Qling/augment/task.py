@@ -86,6 +86,17 @@ TEST2 = {
     'switchback': (dict(passes=4, pitch=0.133), dict(passes=4, pitch=0.2), dict(passes=3, pitch=0.135), dict(passes=3, pitch=0.246)),
     'loops': (dict(loops=4, k=1.609), dict(loops=3, k=2.269), dict(loops=4, k=1.906), dict(loops=2, k=1.69)),
 }
+# third test batch (2026-11-27 05:15), for the fourth version of the stepper (reports/augment_overnight_settings_1127_zh.md, section 10):
+# the same draw as TEST2 (checked: the draw with seed 20261127 gives TEST2 exactly) with numpy default_rng(20261130), written out
+# before any method was run on them
+TEST3 = {
+    's_curve': (dict(amp=0.314), dict(amp=0.231), dict(amp=0.27), dict(amp=0.151)),
+    'arc': (dict(angle=198.521), dict(angle=203.102), dict(angle=211.293), dict(angle=242.69)),
+    'spiral': (dict(turns=3.206, r0=0.237), dict(turns=3.352, r0=0.19), dict(turns=3.108, r0=0.157), dict(turns=3.014, r0=0.209)),
+    'round_rect': (dict(aspect=0.662, corner=0.282), dict(aspect=0.546, corner=0.215), dict(aspect=0.527, corner=0.316), dict(aspect=0.758, corner=0.176)),
+    'switchback': (dict(passes=5, pitch=0.143), dict(passes=3, pitch=0.175), dict(passes=3, pitch=0.239), dict(passes=5, pitch=0.195)),
+    'loops': (dict(loops=2, k=2.327), dict(loops=4, k=1.804), dict(loops=2, k=2.414), dict(loops=4, k=1.697)),
+}
 FAMILIES = tuple(DEV)
 
 
@@ -114,7 +125,7 @@ _PAT = {}
 def pattern(family, inst, split='dev'):
     key = (split, family, inst)
     if key not in _PAT:
-        _PAT[key] = Pattern(family, {'dev': DEV, 'test': TEST, 'test2': TEST2}[split][family][inst])
+        _PAT[key] = Pattern(family, {'dev': DEV, 'test': TEST, 'test2': TEST2, 'test3': TEST3}[split][family][inst])
     return _PAT[key]
 
 
@@ -195,6 +206,11 @@ def e1_requests():
 def e1b_requests():
     """The main grid of E1 on the second test batch: the 24 sources of TEST2 x six scales x the 25 centres, cone 15 deg, no rotation."""
     return [Request(f, i, a, (cx * SC.L_REACH, cy * SC.L_REACH), 15.0, split='test2') for f in FAMILIES for i in range(4) for a in SCALES for cx in GRID_X for cy in GRID_Y]
+
+
+def e1c_requests():
+    """The main grid of E1 on the third test batch: the 24 sources of TEST3 x six scales x the 25 centres, cone 15 deg, no rotation."""
+    return [Request(f, i, a, (cx * SC.L_REACH, cy * SC.L_REACH), 15.0, split='test3') for f in FAMILIES for i in range(4) for a in SCALES for cx in GRID_X for cy in GRID_Y]
 
 
 def e1b_cone_requests(cone):

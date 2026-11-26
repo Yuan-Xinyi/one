@@ -34,7 +34,7 @@ SEED = int(os.environ.get('AUG_SEED', '0'))          # seed of the build; a seed
 
 
 def fname(cone, tool='marker', level=None):
-    return f"{OUT}/radial_{tool}{'' if level is None else '_' + level}_c{cone:g}{'' if SEED == 0 else f'_s{SEED}'}.npz"
+    return f"{OUT}/radial_{tool}{'' if level is None else '_' + level}_c{cone:g}{'' if SEED == 0 else f'_s{SEED}'}{F.VTAG}.npz"
 
 
 def rot(q, th):

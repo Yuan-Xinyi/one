@@ -30,7 +30,7 @@ WIDE = (np.concatenate([[-3 * np.pi], LO[1:]]), np.concatenate([[3 * np.pi], UP[
 
 
 def fname(cone, tool='plate'):
-    return f'{OUT}/polar_{tool}_C4_c{cone:g}.npz'
+    return f'{OUT}/polar_{tool}_C4_c{cone:g}{F.VTAG}.npz'
 
 
 def grid():

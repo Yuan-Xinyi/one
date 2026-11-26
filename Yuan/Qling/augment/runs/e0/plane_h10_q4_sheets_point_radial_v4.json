@@ -1,0 +1,118 @@
+{
+ "set": "e0",
+ "h": 0.01,
+ "rule": "q4",
+ "sheets": true,
+ "n": 432,
+ "known": 323,
+ "sources": {
+  "try128": 323,
+  "sequential_lean": 323,
+  "beam": 322,
+  "iklink": 288,
+  "opt": 322
+ },
+ "k1": {
+  "valid": 319,
+  "valid_of_known": 319,
+  "new": 0,
+  "verdicts": {
+   "valid": 319,
+   "no start": 6,
+   "no start class": 82,
+   "failed": 25
+  },
+  "returned_without_trial": 82,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 82,
+  "attempts_mean_valid": 1.0,
+  "t_valid_ms": [
+   2.3712385445833206,
+   13.125418871641156,
+   27.659480459988117
+  ],
+  "t_without_trial_ms": [
+   0.41548721492290497,
+   0.5089214071631433,
+   0.5778949707746506
+  ],
+  "t_failed_ms": [
+   1.9309399649500847,
+   4.836231470108032,
+   5.664847791194916
+  ],
+  "t_sum_s": 1.3707002336159348,
+  "split_s": {
+   "t_lookup": 0.15984505508095026,
+   "t_start": 0.14558125752955675,
+   "t_trial": 0.35007441882044077,
+   "t_verify": 0.711568339727819
+  },
+  "complete_invalid": 0
+ },
+ "k8": {
+  "valid": 321,
+  "valid_of_known": 321,
+  "new": 0,
+  "verdicts": {
+   "valid": 321,
+   "no start": 6,
+   "no start class": 82,
+   "failed": 23
+  },
+  "returned_without_trial": 82,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 82,
+  "attempts_mean_valid": 1.0218068535825544,
+  "t_valid_ms": [
+   2.627415582537651,
+   13.3637310937047,
+   27.821109630167484
+  ],
+  "t_without_trial_ms": [
+   0.41497405618429184,
+   0.5458870436996222,
+   0.609053298830986
+  ],
+  "t_failed_ms": [
+   9.936973452568054,
+   28.455368056893345,
+   37.30211965739727
+  ],
+  "t_sum_s": 1.7391085289418697,
+  "split_s": {
+   "t_lookup": 0.1619884865358472,
+   "t_start": 0.21997410710901022,
+   "t_trial": 0.6355052404105663,
+   "t_verify": 0.7178965881466866
+  },
+  "complete_invalid": 0
+ },
+ "try_k": {
+  "valid": 323,
+  "t_sum_s": 19.216016842983663,
+  "t_valid_ms": [
+   4.997856914997101,
+   15.139862615615126,
+   33.60870946198702
+  ],
+  "t_unsolved_ms": [
+   141.95153955370188,
+   308.9125562459229,
+   410.9702007845044
+  ],
+  "attempts_mean_valid": 1.2074303405572755
+ },
+ "final": {
+  "known": 323,
+  "one_attempt": 319,
+  "up_to_8": 321,
+  "returned_without_trial": 82,
+  "returned_of_known": 0,
+  "sequential": 323,
+  "only_sequential_vs_one": 4,
+  "only_table_one": 0,
+  "only_sequential_vs_8": 2,
+  "only_table_8": 0
+ }
+}

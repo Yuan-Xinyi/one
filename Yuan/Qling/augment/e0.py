@@ -20,7 +20,7 @@ VK = ('min_joint_margin', 'min_pair_clear', 'min_table_clear', 'min_tool_table',
 
 
 def reqs():
-    return dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, rep=T.rep_requests)[SET]()[::EVERY]
+    return dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, rep=T.rep_requests, e1c=T.e1c_requests)[SET]()[::EVERY]
 
 
 def load(name):

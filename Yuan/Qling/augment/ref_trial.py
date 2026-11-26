@@ -21,9 +21,9 @@ def main():
     for ns in (100, 300):
         res = IK.run(reqs, f'trial{ns}', samples=ns, proc=12); ik[ns] = []
         for r, x in zip(reqs, res):
-            ok = x is not None and x['reconfig'] == 0 and not x['truncated']; v = V.verify(r, *IK.refine(m, r, x['S'], x['Q']))['status'] == 'valid' if ok else False
+            ok = x is not None and not x.get('first') and x['reconfig'] == 0 and not x['truncated']; v = V.verify(r, *IK.refine(m, r, x['S'], x['Q']))['status'] == 'valid' if ok else False
             ik[ns].append((v, x))
-    f = lambda v, x: '没有规划' if x is None else (('有效' if v else ('未通过验证' if x['reconfig'] == 0 and not x['truncated'] else ('中断' if x['truncated'] else f"重构 {x['reconfig']} 次"))) + f"，{x['time_s']:.0f} s")
+    f = lambda v, x: '没有结果' if x is None else ('首点没有构型' if x.get('first') else (('有效' if v else ('未通过验证' if x['reconfig'] == 0 and not x['truncated'] else ('中断' if x['truncated'] else f"重构 {x['reconfig']} 次"))) + f"，{x['time_s']:.0f} s"))
     with open(os.path.join(os.path.dirname(__file__), 'runs', 'ref_trial.md'), 'w') as fh:
         fh.write('| 请求 | 路径长 (m) | 候选池 | 步进器：128 个起点里有效的条数 | 全路径优化：32 条初始路径里有效的条数，耗时 | IKLink 每点 100 个样本 | IKLink 每点 300 个样本 |\n|---|---|---|---|---|---|---|\n')
         for i, r in enumerate(reqs):

@@ -5,7 +5,7 @@ denominator are left out); its interval is the 2.5-97.5 % range of 2000 resample
 """
 import json, os, pickle
 import numpy as np
-from . import task as T, scene as SC, verify as V, e0 as E
+from . import task as T, scene as SC, verify as V, e0 as E, outer as O
 
 OUT = E.OUT; TERM = ('complete', 'joint', 'cone', 'collision', 'step', 'tool')
 TERM_ZH = dict(joint='关节到限位', cone='出锥', collision='非接触间距不足', step='步长细分到下限（数值）', tool='工具穿入桌面')
@@ -55,15 +55,16 @@ def main():
         solved[K] = s
     refs = {k: np.array([v[i]['valid'] for i in range(N)]) for k, v in d['ref'].items()}; wref = np.any(list(refs.values()), 0) if refs else np.zeros(N, bool)
     src = tr['src_valid']; known = wref | solved[1024] | src; allr = np.ones(N, bool); extreme = grp > 0
+    cert = np.array([O.beyond(r) > 0 for r in d['rq']]); assert not (cert & known).any(), 'a request beyond the outer bound has a valid path'; S['certified_infeasible'] = int(cert.sum()); S['not_found'] = int((~known & ~cert).sum())
     S.update(n_req=N, pool_empty=int((n == 0).sum()), pool_partial=int(((n > 0) & (n < 128)).sum()), wref=int(wref.sum()), known=int(known.sum()), solved128=int(solved[128].sum()), solved1024=int(solved[1024].sum()),
              new_witness=int((solved[1024] & ~wref).sum()), wref_unsolved=int((wref & ~solved[1024]).sum()), **{f'wref_{k}': int(v.sum()) for k, v in refs.items()})
 
     # ---- table 1
     W.append('### 表 1　请求、候选池和参考集合（每格是请求数）\n')
-    W.append('| 组 | 请求 | 候选池为空 | 候选池不满 128 | ' + ' | '.join({'iklink': 'IKLink 有见证', 'opt': '全路径优化有见证', 'beam': '束搜索有见证'}[k] for k in refs) + ' | W_ref（并集） | 流水线 128 个候选内有解 | 加到 1024 个有解 | 新增可行见证 | W_ref 里流水线没解出 | 任何来源都没有有效路径 |\n|' + '---|' * (9 + len(refs)))
+    W.append('| 组 | 请求 | 候选池为空 | 候选池不满 128 | ' + ' | '.join({'iklink': 'IKLink 有见证', 'opt': '全路径优化有见证', 'beam': '束搜索有见证'}[k] for k in refs) + ' | W_ref（并集） | 流水线 128 个候选内有解 | 加到 1024 个有解 | 新增可行见证 | W_ref 里流水线没解出 | 已知可行 | 有证据不可行 | 尚未找到解 |\n|' + '---|' * (11 + len(refs)))
     for name, m in [(g, grp == i) for i, g in enumerate(GROUPS)] + [('极端合计', extreme), ('全部', allr)]:
-        W.append(f"| {name} | {m.sum()} | {(m & (n == 0)).sum()} | {(m & (n > 0) & (n < 128)).sum()} | " + ' | '.join(str((m & v).sum()) for v in refs.values()) + f" | {(m & wref).sum()} | {(m & solved[128]).sum()} | {(m & solved[1024]).sum()} | {(m & solved[1024] & ~wref).sum()} | {(m & wref & ~solved[1024]).sum()} | {(m & ~known).sum()} |")
-    W.append('\n说明：新增可行见证是流水线（至多 1024 个候选）有有效路径、三条参考路线都没有的请求。\n')
+        W.append(f"| {name} | {m.sum()} | {(m & (n == 0)).sum()} | {(m & (n > 0) & (n < 128)).sum()} | " + ' | '.join(str((m & v).sum()) for v in refs.values()) + f" | {(m & wref).sum()} | {(m & solved[128]).sum()} | {(m & solved[1024]).sum()} | {(m & solved[1024] & ~wref).sum()} | {(m & wref & ~solved[1024]).sum()} | {(m & known).sum()} | {(m & cert).sum()} | {(m & ~known & ~cert).sum()} |")
+    W.append(f'\n说明：新增可行见证是流水线（至多 1024 个候选）有有效路径、三条参考路线都没有的请求。已知可行是任何来源有一条通过验证的路径。有证据不可行是路径上有点超出运动学外界（工具点离基座轴线的水平距离大于 {O.bound(5):.3f} m（5°）或 {O.bound(30):.3f} m（30°），见 `augment/outer.py`；这个外界不看关节范围和碰撞，所以偏松）。其余记尚未找到解。\n')
 
     # ---- table 2
     rows = [('Source-IK（一个构型）', src), ('随机 1 个（Try-1）', tk[1])]; sel = d['sel']; cr = d['critic']

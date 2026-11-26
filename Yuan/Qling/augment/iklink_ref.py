@@ -63,25 +63,30 @@ def export(reqs, name):
 
 
 def run(reqs, name, samples=100, proc=16, timeout=None):
-    """IKLink on the requests (cone of each request; the requests are grouped by cone).  Returns per request a dict: reconfig,
-    truncated, time_s, S, Q (the plan at its waypoints) or None when the run gave no plan."""
+    """IKLink on the requests (cone of each request), one process per request, `proc` at a time.  Returns per request a dict:
+    reconfig, truncated, time_s, S, Q (the plan at its waypoints), or dict(first=True) when the planner found no configuration at
+    the first waypoint (its table is empty and the released dynamic programme stops with an index error), or None (no result)."""
+    from concurrent.futures import ThreadPoolExecutor
     res = [None] * len(reqs)
     for cone in sorted({r.cone for r in reqs}):
         ids = [i for i, r in enumerate(reqs) if r.cone == cone]; sub = [reqs[i] for i in ids]; tag = f'{name}_c{cone:g}'; d_in = export(sub, tag); d_out = f'{WORK}/out_{tag}'; shutil.rmtree(d_out, ignore_errors=True)
-        env = dict(os.environ, SLF_COLL=f'{WORK}/coll_{ROBOT}.json'); n_sh = max(1, min(proc, len(sub)))
-        ps = [subprocess.Popen([BIN, ROBOT, d_in, d_out, str(samples), f'{cone:g}'], cwd=WORK, env=dict(env, SLF_SHARD=f'{k}/{n_sh}'), stdout=open(f'{WORK}/log_{tag}_{k}.txt', 'w'), stderr=subprocess.STDOUT) for k in range(n_sh)]
-        t0 = time.time()
-        for p in ps:
-            try:
-                p.wait(timeout=None if timeout is None else max(1.0, timeout - (time.time() - t0)))
-            except subprocess.TimeoutExpired:
-                p.kill()
-        for k in range(n_sh):
-            for ln in open(f'{WORK}/log_{tag}_{k}.txt'):
-                m = re.match(r'RESULT (\d+) waypoints (\d+) reconfig (\d+) time_ms (\d+) capped (\d+) truncated_at (-?\d+)', ln)
-                if m:
-                    j = int(m.group(1)); a = np.loadtxt(f'{d_out}/{j:05d}.csv', delimiter=',', skiprows=1, ndmin=2)
-                    res[ids[j]] = dict(reconfig=int(m.group(3)), truncated=int(m.group(6)) >= 0, time_s=int(m.group(4)) / 1e3, waypoints=int(m.group(2)), S=a[:, 0] * V_NOM, Q=a[:, 1:8])
+        d_log = f'{WORK}/log_{tag}'; shutil.rmtree(d_log, ignore_errors=True); os.makedirs(d_log); env = dict(os.environ, SLF_COLL=f'{WORK}/coll_{ROBOT}.json')
+
+        def one(j):
+            log = f'{d_log}/{j:05d}.txt'
+            with open(log, 'w') as fh:
+                try:
+                    subprocess.run([BIN, ROBOT, d_in, d_out, str(samples), f'{cone:g}'], cwd=WORK, env=dict(env, SLF_SHARD=f'{j}/{len(sub)}'), stdout=fh, stderr=subprocess.STDOUT, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    return None
+            txt = open(log).read(); m = re.search(r'RESULT (\d+) waypoints (\d+) reconfig (\d+) time_ms (\d+) capped (\d+) truncated_at (-?\d+)', txt)
+            if m:
+                assert int(m.group(1)) == j; a = np.loadtxt(f'{d_out}/{j:05d}.csv', delimiter=',', skiprows=1, ndmin=2)
+                return dict(reconfig=int(m.group(3)), truncated=int(m.group(6)) >= 0, truncated_at=int(m.group(6)), time_s=int(m.group(4)) / 1e3, waypoints=int(m.group(2)), S=a[:, 0] * V_NOM, Q=a[:, 1:8])
+            return dict(first=True) if 'index out of bounds: the len is 0' in txt else None
+        with ThreadPoolExecutor(proc) as ex:
+            for j, x in enumerate(ex.map(one, range(len(sub)))):
+                res[ids[j]] = x
     return res
 
 

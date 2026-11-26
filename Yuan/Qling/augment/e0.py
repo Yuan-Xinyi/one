@@ -124,9 +124,11 @@ def ref(route):
         from . import iklink_ref as IK
         print(IK.setup(m).splitlines()[-1]); res = IK.run(rq, 'e0' + TAG, samples=300, proc=PROC)
         for i, (r, x) in enumerate(zip(rq, res)):
-            d = dict(valid=False, t=np.nan, note='no plan', path=None)
-            if x is not None:
-                d.update(t=x['time_s'], note='reconfiguration' if x['reconfig'] else ('truncated' if x['truncated'] else 'plan'), reconfig=x['reconfig'], truncated=x['truncated'])
+            d = dict(valid=False, t=np.nan, note='no result', path=None)
+            if x is not None and x.get('first'):
+                d['note'] = 'no configuration at the first waypoint'
+            elif x is not None:
+                d.update(t=x['time_s'], note='reconfiguration' if x['reconfig'] else ('truncated' if x['truncated'] else 'plan'), reconfig=x['reconfig'], truncated=x['truncated'], truncated_at=x['truncated_at'], waypoints=x['waypoints'])
                 if x['reconfig'] == 0 and not x['truncated']:
                     S, Q = IK.refine(m, r, x['S'], x['Q']); v = V.verify(r, S, Q); d.update(valid=v['status'] == 'valid', note='valid' if v['status'] == 'valid' else 'rejected: ' + v['reason'], path=(S, Q) if v['status'] == 'valid' else None)
             out[i] = d

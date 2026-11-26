@@ -138,8 +138,9 @@ def table():
         z = np.load(f'{RF}/{lv}.npz'); r = np.load(f'{OUT}/run_{lv}.npz', allow_pickle=True); J = json.load(open(f'{OUT}/run_{lv}.json')); cls = r['cls']; ok = z['first'] >= 0
         na = np.load(f'{OUT}/run_{lv}_noascent.npz', allow_pickle=True) if os.path.exists(f'{OUT}/run_{lv}_noascent.npz') else None
         known = ok | z['ext'] | z['beam'] | r['seq_valid'] | r['valid1'] | r['valid8']
-        if na is not None:
-            known = known | na['seq_valid'] | na['valid1'] | na['valid8']
+        import glob
+        for g in glob.glob(f'{OUT}/run_{lv}_*.npz'):          # every other run on these requests (without the margin rule, other stepper versions): a verified path counts
+            w = np.load(g, allow_pickle=True); known = known | w['seq_valid'] | w['valid1'] | w['valid8']
         S[lv] = dict(known=int(known.sum()), ref128=int(ok.sum()), ref1024=int((ok | z['ext']).sum()), beam=int(z['beam'].sum()), seq=int(r['seq_valid'].sum()), one=int(r['valid1'].sum()), up8=int(r['valid8'].sum()), returned=int(r['returned1'].sum()), returned_of_known=int((r['returned1'] & known).sum()),
                      t=[float(r['seq_t'].sum()), float(r['t1'].sum()), float(r['t8'].sum())])
         for name, m in [(c, cls == k) for k, c in enumerate(CLASSES)] + [('全部', np.ones(len(cls), bool))]:

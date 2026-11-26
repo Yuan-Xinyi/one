@@ -37,3 +37,11 @@ min(uncapped margin, sigma / 0.02) 112; that top 16, then jump 112; jump top 16,
 5  same first start of the sheets with and without the stepper's margin rule (development transforms)
 C3: end reasons with the rule {complete 140, step 8, tool 2, joint 1}, without {complete 146, step 3, joint 2}; pairs (with / without): complete/complete 140, step/complete 5, step/step 3, tool/joint 1, joint/joint 1, tool/complete 1; joint travel per metre of path, median: 10.1 rad with, 7.8 rad without
 C4: with {complete 116, step 20, cone 5, collision 2, joint 1, tool 1}, without {complete 122, step 18, collision 2, joint 2, cone 1}; pairs: complete/complete 115, step/step 14, cone/step 2, cone/complete 3, step/collision 1, collision/joint 1, step/complete 4, collision/collision 1, complete/step 1, joint/joint 1, step/cone 1, tool/step 1; joint travel 12.1 rad with, 9.4 rad without
+
+6  dev_anchor: one trial anchored at the tightest cell of the path (the sheet's configuration there, the controller run forward to the end
+   and backward to the beginning, the two halves joined) against the ordinary first trial from the first point
+e0: 432 requests, returned without a trial 82; ordinary first trial valid 319; anchored trial valid 305 (requests with a covering sheet 323); either 321; anchored where the sheet covers the path, ordinary elsewhere 307; up to 8 ordinary attempts 321; only ordinary 14, only anchored 2; anchor position: median 0.67
+queue: 4967 requests, returned without a trial 354; ordinary first trial valid 4214; anchored trial valid 4097 (requests with a covering sheet 4313); either 4248; anchored where the sheet covers the path, ordinary elsewhere 4130; up to 8 ordinary attempts 4303; only ordinary 118, only anchored 34; anchor position: median 0.49
+
+7  fourth version of the stepper on the development sets (m_safe 0.05, no margin rule at C3/C4; tables rebuilt): see reports/augment_overnight_settings_1127_zh.md, section 10.
+   With the recheck after the Newton correction switched on as well (first variant tried): queue of 10000 with 4 processes: sequential 9322 valid, 75.9 s wall (version 3: 9311, about 56 s); one attempt 9278, 17.0 s; up to 8: 9338, 19.5 s; records in augment/runs/v4_recheck/.

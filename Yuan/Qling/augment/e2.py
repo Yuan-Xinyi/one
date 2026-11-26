@@ -126,19 +126,32 @@ def run(levels):
 
 
 def table():
-    W = ['| 层级 | 等式行数 | 组 | 请求 | 已知可行 | 参考：128 个候选 | 束搜索 | 顺序尝试 | 查表只试一次 | 查表至多 8 次 | 未试走就返回 | 其中已知可行 |', '|' + '---|' * 12]; T2 = ['| 层级 | 方法 | 有效 | 完整尝试次数 | 总时间 (s) | 其中验证 (s) | 有效请求耗时 中位数 / 95% / 最大 (ms) | 无解请求耗时中位数 (ms) | 最差关节余量（有效路径的最小值） | 最小间隙 (mm) |', '|' + '---|' * 10]
+    """Tables of every level that has its reference file and its run file; with the run without the margin rule (run_<level>_noascent)
+    when it exists.  Known feasible: a verified path from any source (reference routes, every pipeline of both runs)."""
+    W = ['| 层级 | 等式行数 | 组 | 请求 | 已知可行 | 参考：128 个候选 | 加到 1024 个 | 束搜索 | 顺序尝试 | 查表只试一次 | 查表至多 8 次 | 未试走就返回 | 其中已知可行 |', '|' + '---|' * 13]
+    T2 = ['| 层级 | 方法 | 有效 | 占已知可行 | 完整尝试次数 | 总时间 (s) | 其中验证 (s) | 有效请求耗时 中位数 / 95% / 最大 (ms) | 其余请求耗时中位数 (ms) | 有效路径的最小关节余量：中位数 / 较差的 10% | 最小间距 (mm)：中位数 / 较差的 10% |', '|' + '---|' * 11]
+    T3 = ['| 层级 | 已知可行 | 带裕度上升律：顺序尝试 / 只试一次 / 至多 8 次 | 去掉：顺序尝试 / 只试一次 / 至多 8 次 | 总时间 (s)，带：顺序 / 一次 / 8 次 | 总时间 (s)，去掉 |', '|---|---|---|---|---|---|']; S = {}
     for lv in PT.LEVELS:
         RF = os.path.join(os.path.dirname(OUT), 'e2dev') if DEV else OUT
         if not (os.path.exists(f'{RF}/{lv}.npz') and os.path.exists(f'{OUT}/run_{lv}.npz')):
             continue
-        z = np.load(f'{RF}/{lv}.npz'); r = np.load(f'{OUT}/run_{lv}.npz', allow_pickle=True); J = json.load(open(f'{OUT}/run_{lv}.json')); cls = r['cls']; tab = 'valid1' in r.files
-        ok = z['first'] >= 0; known = ok | z['ext'] | z['beam'] | r['seq_valid'] | (r['valid1'] | r['valid8'] if tab else False)
+        z = np.load(f'{RF}/{lv}.npz'); r = np.load(f'{OUT}/run_{lv}.npz', allow_pickle=True); J = json.load(open(f'{OUT}/run_{lv}.json')); cls = r['cls']; ok = z['first'] >= 0
+        na = np.load(f'{OUT}/run_{lv}_noascent.npz', allow_pickle=True) if os.path.exists(f'{OUT}/run_{lv}_noascent.npz') else None
+        known = ok | z['ext'] | z['beam'] | r['seq_valid'] | r['valid1'] | r['valid8']
+        if na is not None:
+            known = known | na['seq_valid'] | na['valid1'] | na['valid8']
+        S[lv] = dict(known=int(known.sum()), ref128=int(ok.sum()), ref1024=int((ok | z['ext']).sum()), beam=int(z['beam'].sum()), seq=int(r['seq_valid'].sum()), one=int(r['valid1'].sum()), up8=int(r['valid8'].sum()), returned=int(r['returned1'].sum()), returned_of_known=int((r['returned1'] & known).sum()),
+                     t=[float(r['seq_t'].sum()), float(r['t1'].sum()), float(r['t8'].sum())])
         for name, m in [(c, cls == k) for k, c in enumerate(CLASSES)] + [('全部', np.ones(len(cls), bool))]:
-            W.append(f"| {lv} | {PT.NROW[lv]} | {name} | {m.sum()} | {(m & known).sum()} | {(m & ok).sum()} | {(m & z['beam']).sum()} | {(m & r['seq_valid']).sum()} | " + (f"{(m & r['valid1']).sum()} | {(m & r['valid8']).sum()} | {(m & r['returned1']).sum()} | {(m & r['returned1'] & known).sum()} |" if tab else '— | — | — | — |'))
-        for nm, key, vk, tk in [('顺序尝试', 'sequential', 'seq_valid', 'seq_t')] + ([('查表只试一次', 'k1', 'valid1', 't1'), ('查表至多 8 次', 'k8', 'valid8', 't8')] if tab else []):
-            v = r[vk]; t = r[tk]; pre = 'seq' if key == 'sequential' else key; jm = np.nanmin(r[f'{pre}_min_joint_margin']) if v.any() else np.nan; cl = np.nanmin(np.minimum(r[f'{pre}_min_pair_clear'], r[f'{pre}_min_table_clear'])) if v.any() else np.nan
-            T2.append(f"| {lv} | {nm} | {v.sum()} | {J[key]['attempts_sum']} | {t.sum():.2f} | {J[key]['t_verify_sum']:.2f} | {1e3 * np.median(t[v]):.1f} / {1e3 * np.percentile(t[v], 95):.1f} / {1e3 * t[v].max():.1f} | " + (f'{1e3 * np.median(t[~v]):.1f}' if (~v).any() else '—') + f' | {jm:.3f} | {1e3 * cl:.1f} |')
-    open(f'{OUT}/tables.md', 'w').write('\n'.join(W) + '\n\n' + '\n'.join(T2) + '\n'); print('\n'.join(W)); print(); print('\n'.join(T2))
+            W.append(f"| {lv} | {PT.NROW[lv]} | {name} | {m.sum()} | {(m & known).sum()} | {(m & ok).sum()} | {(m & (ok | z['ext'])).sum()} | {(m & z['beam']).sum()} | {(m & r['seq_valid']).sum()} | {(m & r['valid1']).sum()} | {(m & r['valid8']).sum()} | {(m & r['returned1']).sum()} | {(m & r['returned1'] & known).sum()} |")
+        for nm, key, vk, tk in [('顺序尝试', 'sequential', 'seq_valid', 'seq_t'), ('查表只试一次', 'k1', 'valid1', 't1'), ('查表至多 8 次', 'k8', 'valid8', 't8')]:
+            v = r[vk]; t = r[tk]; pre = 'seq' if key == 'sequential' else key; jm = r[f'{pre}_min_joint_margin'][v]; cl = 1e3 * np.minimum(r[f'{pre}_min_pair_clear'], r[f'{pre}_min_table_clear'])[v]
+            T2.append(f"| {lv} | {nm} | {v.sum()} | {100 * (v & known).sum() / known.sum():.1f}% | {J[key]['attempts_sum']} | {t.sum():.2f} | {J[key]['t_verify_sum']:.2f} | {1e3 * np.median(t[v]):.1f} / {1e3 * np.percentile(t[v], 95):.1f} / {1e3 * t[v].max():.1f} | " + (f'{1e3 * np.median(t[~v]):.1f}' if (~v).any() else '—')
+                      + f' | {np.median(jm):.3f} / {np.percentile(jm, 10):.3f} | {np.median(cl):.0f} / {np.percentile(cl, 10):.0f} |')
+        if na is not None:
+            S[lv]['noascent'] = dict(seq=int(na['seq_valid'].sum()), one=int(na['valid1'].sum()), up8=int(na['valid8'].sum()), returned_of_known=int((na['returned1'] & known).sum()), t=[float(na['seq_t'].sum()), float(na['t1'].sum()), float(na['t8'].sum())])
+            T3.append(f"| {lv} | {known.sum()} | {r['seq_valid'].sum()} / {r['valid1'].sum()} / {r['valid8'].sum()} | {na['seq_valid'].sum()} / {na['valid1'].sum()} / {na['valid8'].sum()} | {r['seq_t'].sum():.2f} / {r['t1'].sum():.2f} / {r['t8'].sum():.2f} | {na['seq_t'].sum():.2f} / {na['t1'].sum():.2f} / {na['t8'].sum():.2f} |")
+    json.dump(S, open(f'{OUT}/summary.json', 'w'), indent=1, ensure_ascii=False); txt = '\n'.join(W) + '\n\n' + '\n'.join(T2) + '\n' + ('\n' + '\n'.join(T3) + '\n' if len(T3) > 2 else ''); open(f'{OUT}/tables.md', 'w').write(txt); print(txt)
 
 
 if __name__ == '__main__':

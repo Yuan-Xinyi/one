@@ -34,8 +34,9 @@ def main():
     if 'try' in curves and 'v3k1' in curves and tb > 0:
         ts, ns = curves['try']; tt, nt = curves['v3k1']; grid = np.linspace(tb, bud, 2000); d = np.interp(grid - tb, tt, nt, left=0) - np.interp(grid, ts, ns); k = np.argmax(d > 0)
         if d[k] > 0:
-            x, y = grid[k], np.interp(grid[k], ts, ns); a.plot([x], [y], 'o', ms=7, mfc=SURF, mec=INK, mew=1.6, zorder=5); a.annotate(f'算上 {tb:.0f} 秒建表，{x:.0f} 秒、约 {y:.0f} 条有效输出时追平', (x, y), (x + 0.04 * bud, y * 0.45), fontsize=9.5, color=INK, arrowprops=dict(arrowstyle='-', color=INK2, lw=0.8))
-        a.text(tb + 0.5, a.get_ylim()[1] * 0.03, f'细线：把查表的曲线右移 {tb:.0f} 秒（建表）', fontsize=9, color=INK2)
+            x, y = grid[k], np.interp(grid[k], ts, ns); a.plot([x], [y], 'o', ms=7, mfc=SURF, mec=INK, mew=1.6, zorder=5)
+            a.annotate(f'含建表：开工 {x:.0f} 秒后追平\n（约 {100 * round(y / 100):.0f} 条有效输出）', (x, y), (0.70 * bud, 0.035 * a.get_ylim()[1]), fontsize=9.5, color=INK, ha='left', va='bottom', arrowprops=dict(arrowstyle='-', color=INK2, lw=0.8))
+        a.plot([], [], color=BLUE, lw=1.3, alpha=0.55, label=f'细线：同一条曲线右移 {tb:.0f} 秒（建表）')
     a.set_xlim(0, bud); a.set_ylim(0, None); a.set_xlabel('墙钟时间 (s)，4 个进程', color=INK2); a.set_title('累计有效输出（同一条请求流）', loc='left', fontsize=12.5, color=INK, fontweight='bold', pad=10); a.legend(loc='upper left', frameon=False, fontsize=9.5, labelcolor=INK)
     Q = {}
     for f in sorted(glob.glob(f'{E.OUT}/queue_*_r*.json')):

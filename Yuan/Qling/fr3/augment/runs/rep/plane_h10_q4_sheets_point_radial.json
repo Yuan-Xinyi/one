@@ -1,0 +1,115 @@
+{
+ "set": "rep",
+ "h": 0.01,
+ "rule": "q4",
+ "sheets": true,
+ "n": 1800,
+ "known": 1319,
+ "sources": {
+  "try128": 0,
+  "sequential_lean": 1319
+ },
+ "k1": {
+  "valid": 1279,
+  "valid_of_known": 1276,
+  "new": 3,
+  "verdicts": {
+   "valid": 1279,
+   "no start class": 397,
+   "no start": 14,
+   "failed": 110
+  },
+  "returned_without_trial": 397,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 397,
+  "attempts_mean_valid": 1.0,
+  "t_valid_ms": [
+   1.5949392691254616,
+   5.142558924853799,
+   13.159358873963356
+  ],
+  "t_without_trial_ms": [
+   0.4010917618870735,
+   0.5859114229679108,
+   0.6895670667290688
+  ],
+  "t_failed_ms": [
+   1.830920111387968,
+   3.6320254672318675,
+   5.522381514310837
+  ],
+  "t_sum_s": 3.16786468308419,
+  "split_s": {
+   "t_lookup": 0.6798945609480143,
+   "t_start": 0.9261828325688839,
+   "t_trial": 0.6054442776367068,
+   "t_verify": 0.9413649337366223
+  },
+  "complete_invalid": 0
+ },
+ "k8": {
+  "valid": 1312,
+  "valid_of_known": 1309,
+  "new": 3,
+  "verdicts": {
+   "valid": 1312,
+   "no start class": 397,
+   "no start": 14,
+   "failed": 77
+  },
+  "returned_without_trial": 397,
+  "without_trial_of_known": 0,
+  "without_trial_of_unsolved": 397,
+  "attempts_mean_valid": 1.0617378048780488,
+  "t_valid_ms": [
+   1.816831063479185,
+   6.515840021893383,
+   31.82047326117754
+  ],
+  "t_without_trial_ms": [
+   0.42625702917575836,
+   0.6752006709575653,
+   0.8236728608608246
+  ],
+  "t_failed_ms": [
+   6.50529470294714,
+   18.068183213472366,
+   26.540260761976242
+  ],
+  "t_sum_s": 4.2646461091935635,
+  "split_s": {
+   "t_lookup": 0.7358518159016967,
+   "t_start": 1.1652451073750854,
+   "t_trial": 1.191733691841364,
+   "t_verify": 1.155136845074594
+  },
+  "complete_invalid": 0
+ },
+ "try_k": {
+  "valid": 1319,
+  "t_sum_s": 42.344147918745875,
+  "t_valid_ms": [
+   2.2031310945749283,
+   8.694838266819714,
+   128.79388686269522
+  ],
+  "t_unsolved_ms": [
+   67.05529894679785,
+   166.55923333019018,
+   272.0403289422393
+  ],
+  "attempts_mean_valid": 1.6239575435936315
+ },
+ "final": {
+  "known": 1322,
+  "one_attempt": 1279,
+  "up_to_8": 1312,
+  "returned_without_trial": 397,
+  "returned_of_known": 0,
+  "sequential": 1319,
+  "only_sequential_vs_one": 43,
+  "only_table_one": 3,
+  "only_sequential_vs_8": 10,
+  "only_table_8": 3
+ }
+}

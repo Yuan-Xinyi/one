@@ -74,7 +74,7 @@ def queue(pipe, nw, rep):
 
 
 def timed(pipe, nw, budget, seed):
-    n = int(budget * (65 * nw if pipe == 'try' else 230 * nw) * 1.3) + 2000; reqs, cls = stream(n, seed)          # upper guesses of requests per second and worker, only to size the stream (a run that uses it up is marked); jobs = [(i, dict(r.spec(), uid=r.uid)) for i, r in enumerate(reqs)]; t0 = time.time()
+    n = int(budget * (65 * nw if pipe == 'try' else 230 * nw) * 1.3) + 2000; reqs, cls = stream(n, seed); jobs = [(i, dict(r.spec(), uid=r.uid)) for i, r in enumerate(reqs)]; t0 = time.time()          # n: upper guesses of requests per second and worker, only to size the stream (a run that uses it up is marked)
     pool = mp.get_context('spawn').Pool(nw, initializer=_init, initargs=(pipe,)); pool.map(abs, range(4 * nw)); t_load = time.time() - t0; t1 = time.time(); res = []
     for d in pool.imap_unordered(_one, jobs, chunksize=8):
         d['path'] = None; res.append(d)

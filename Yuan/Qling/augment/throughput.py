@@ -20,17 +20,18 @@ def _init():
 
 
 def _one(job):
-    i, r = job; t0 = time.perf_counter(); o = FP.solve(_S['f'], r, verifier=_S['v'])
+    i, sp = job; r = T.Request(sp['family'], sp['inst'], sp['a'], (sp['cx'], sp['cy']), sp['cone'], sp['psi'], sp['split'], sp['tool'], uid=sp['uid'])          # the pattern table is built once per process, not sent with every request
+    t0 = time.perf_counter(); o = FP.solve(_S['f'], r, verifier=_S['v'])
     return dict(i=i, valid=o['valid'], attempts=o['attempts'], candidates=o['candidates'], projections=o['projections'], t=time.perf_counter() - t0, t_seed=o['t_seed'], t_project=o['t_project'], t_trial=o['t_trial'], t_verify=o['t_verify'],
                 n_out=0 if o['path'] is None else len(o['path'][0]), path=o['path'] if o['valid'] and i % 50 == 0 else None, done=time.time())
 
 
 def main():
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 1000; nw = int(sys.argv[2]) if len(sys.argv) > 2 else 1; reqs, cls = T.stream(n, SOURCES); t0 = time.time()
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 1000; nw = int(sys.argv[2]) if len(sys.argv) > 2 else 1; reqs, cls = T.stream(n, SOURCES); jobs = [(i, dict(r.spec(), uid=r.uid)) for i, r in enumerate(reqs)]; t0 = time.time()
     if nw == 1:
-        _init(); t_load = time.time() - t0; t1 = time.time(); res = [_one((i, r)) for i, r in enumerate(reqs)]
+        _init(); t_load = time.time() - t0; t1 = time.time(); res = [_one(j) for j in jobs]
     else:
-        pool = mp.get_context('spawn').Pool(nw, initializer=_init); pool.map(abs, range(4 * nw)); t_load = time.time() - t0; t1 = time.time(); res = pool.map(_one, list(enumerate(reqs)), chunksize=8); pool.close()
+        pool = mp.get_context('spawn').Pool(nw, initializer=_init); pool.map(abs, range(4 * nw)); t_load = time.time() - t0; t1 = time.time(); res = pool.map(_one, jobs, chunksize=8); pool.close()
     wall = time.time() - t1; res.sort(key=lambda d: d['i']); valid = np.array([d['valid'] for d in res]); att = np.array([d['attempts'] for d in res]); lat = np.array([d['t'] for d in res]); done = np.array([d['done'] for d in res]) - t1
     # the reference verifier on the sampled valid paths
     chk = [(reqs[d['i']], *d['path']) for d in res if d['path'] is not None]; agree = sum(V.verify(*c)['status'] == 'valid' for c in chk)

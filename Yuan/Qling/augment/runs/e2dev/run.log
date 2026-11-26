@@ -1,0 +1,8 @@
+C1: pools and trials 204 s; pool empty 3; requests with a valid path 148 of 160; complete trials 15752 of 19268; complete paths rejected by the verifier 0
+   1024 candidates recover 1 of 12; beam search 247 s: witnesses 149; beam only 0, pipeline only 0
+C2: pools and trials 163 s; pool empty 3; requests with a valid path 147 of 160; complete trials 16298 of 19798; complete paths rejected by the verifier 0
+   1024 candidates recover 2 of 13; beam search 261 s: witnesses 149; beam only 0, pipeline only 0
+C3: pools and trials 100 s; pool empty 3; requests with a valid path 147 of 160; complete trials 15859 of 19939; complete paths rejected by the verifier 0
+   1024 candidates recover 0 of 13; beam search 220 s: witnesses 146; beam only 0, pipeline only 1
+C4: pools and trials 95 s; pool empty 3; requests with a valid path 125 of 160; complete trials 12304 of 19782; complete paths rejected by the verifier 0
+   1024 candidates recover 0 of 35; beam search 272 s: witnesses 125; beam only 1, pipeline only 1

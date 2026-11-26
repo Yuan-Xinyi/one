@@ -1,0 +1,10 @@
+  requests 48/432: trials 7 s, verification 10 s
+  requests 96/432: trials 19 s, verification 21 s
+  requests 144/432: trials 38 s, verification 38 s
+  requests 192/432: trials 53 s, verification 65 s
+  requests 240/432: trials 79 s, verification 85 s
+  requests 288/432: trials 101 s, verification 111 s
+  requests 336/432: trials 115 s, verification 135 s
+  requests 384/432: trials 135 s, verification 152 s
+  requests 432/432: trials 150 s, verification 166 s
+trials 150 s, verification 166 s; rows 51280, complete 35899, valid 35899, complete but invalid 0; requests with a valid path 323 of 432; Source-IK valid 271

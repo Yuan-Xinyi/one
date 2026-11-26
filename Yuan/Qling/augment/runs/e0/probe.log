@@ -1,0 +1,18 @@
+110 requests: 109 without any valid path, 1 solved by the pipeline and missed by the first beam search
+  wide beam 10/110: witnesses 0, 62 s
+  wide beam 20/110: witnesses 0, 87 s
+  wide beam 30/110: witnesses 0, 123 s
+  wide beam 40/110: witnesses 0, 195 s
+  wide beam 50/110: witnesses 0, 301 s
+  wide beam 60/110: witnesses 1, 383 s
+  wide beam 70/110: witnesses 1, 439 s
+  wide beam 80/110: witnesses 1, 460 s
+  wide beam 90/110: witnesses 1, 509 s
+  wide beam 100/110: witnesses 1, 532 s
+  wide beam 110/110: witnesses 1, 580 s
+wide beam: valid paths for 1 of 110 requests (1 of the 1 the first beam search had missed); 580 s
+  requests 48/110: trials 132 s, verification 0 s
+  requests 96/110: trials 255 s, verification 4 s
+  requests 110/110: trials 285 s, verification 4 s
+pipeline with rate 10 rad/m and up to 1024 candidates: requests with a valid path 1 of 110 (0 of the unsolved ones)
+  requests 48/110: trials 498 s, verification 0 s

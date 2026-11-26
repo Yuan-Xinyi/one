@@ -61,7 +61,7 @@ def main():
 
     # ---- table 1
     W.append('### 表 1　请求、候选池和参考集合（每格是请求数）\n')
-    W.append('| 组 | 请求 | 候选池为空 | 候选池不满 128 | ' + ' | '.join({'iklink': 'IKLink 有见证', 'opt': '全路径优化有见证', 'beam': '束搜索有见证'}[k] for k in refs) + ' | W_ref（并集） | 流水线 128 个候选内有解 | 加到 1024 个有解 | 新增可行见证 | W_ref 里流水线没解出 | 已知可行 | 有证据不可行 | 尚未找到解 |\n|' + '---|' * (11 + len(refs)))
+    W.append('| 组 | 请求 | 候选池为空 | 候选池不满 128 | ' + ' | '.join({'iklink': 'IKLink 有见证', 'opt': '全路径优化有见证', 'beam': '束搜索有见证'}[k] for k in refs) + ' | W_ref（并集） | 流水线 128 个候选内有解 | 加到 1024 个有解 | 新增可行见证 | W_ref 里流水线没解出 | 已知可行 | 有证据不可行 | 尚未找到解 |\n|' + '---|' * (12 + len(refs)))
     for name, m in [(g, grp == i) for i, g in enumerate(GROUPS)] + [('极端合计', extreme), ('全部', allr)]:
         W.append(f"| {name} | {m.sum()} | {(m & (n == 0)).sum()} | {(m & (n > 0) & (n < 128)).sum()} | " + ' | '.join(str((m & v).sum()) for v in refs.values()) + f" | {(m & wref).sum()} | {(m & solved[128]).sum()} | {(m & solved[1024]).sum()} | {(m & solved[1024] & ~wref).sum()} | {(m & wref & ~solved[1024]).sum()} | {(m & known).sum()} | {(m & cert).sum()} | {(m & ~known & ~cert).sum()} |")
     W.append(f'\n说明：新增可行见证是流水线（至多 1024 个候选）有有效路径、三条参考路线都没有的请求。已知可行是任何来源有一条通过验证的路径。有证据不可行是路径上有点超出运动学外界（工具点离基座轴线的水平距离大于 {O.bound(5):.3f} m（5°）或 {O.bound(30):.3f} m（30°），见 `augment/outer.py`；这个外界不看关节范围和碰撞，所以偏松）。其余记尚未找到解。\n')

@@ -1,0 +1,10 @@
+pools of 512: 20 s; sizes: empty 23, full 83
+  requests 48/109: trials 73 s, verification 0 s
+  requests 96/109: trials 136 s, verification 0 s
+  requests 109/109: trials 156 s, verification 0 s
+512: requests recovered by the added candidates 0 of 109
+pools of 1024: 45 s; sizes: empty 23, full 83
+  requests 48/109: trials 95 s, verification 0 s
+  requests 96/109: trials 184 s, verification 0 s
+  requests 109/109: trials 204 s, verification 0 s
+1024: requests recovered by the added candidates 0 of 109

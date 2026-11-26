@@ -1,0 +1,6 @@
+ks10: complete 35683, requests with a valid path 323, complete paths rejected before a valid one 0; 159 s
+ks40: complete 35432, requests with a valid path 323, complete paths rejected before a valid one 0; 942 s
+ks0.6: complete 36027, requests with a valid path 323, complete paths rejected before a valid one 0; 299 s
+norule: complete 35990, requests with a valid path 323, complete paths rejected before a valid one 0; 283 s
+nolayer: complete 27215, requests with a valid path 280, complete paths rejected before a valid one 0; 106 s
+none: complete 14546, requests with a valid path 215, complete paths rejected before a valid one 0; 94 s

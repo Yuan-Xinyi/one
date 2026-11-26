@@ -1,0 +1,20 @@
+first layers: 74 s
+  beam: 24/432 requests, witnesses 24, 77 s
+  beam: 48/432 requests, witnesses 44, 85 s
+  beam: 72/432 requests, witnesses 55, 99 s
+  beam: 96/432 requests, witnesses 79, 103 s
+  beam: 120/432 requests, witnesses 99, 114 s
+  beam: 144/432 requests, witnesses 108, 134 s
+  beam: 168/432 requests, witnesses 132, 142 s
+  beam: 192/432 requests, witnesses 152, 169 s
+  beam: 216/432 requests, witnesses 161, 213 s
+  beam: 240/432 requests, witnesses 185, 219 s
+  beam: 264/432 requests, witnesses 205, 234 s
+  beam: 288/432 requests, witnesses 214, 256 s
+  beam: 312/432 requests, witnesses 238, 263 s
+  beam: 336/432 requests, witnesses 258, 283 s
+  beam: 360/432 requests, witnesses 267, 310 s
+  beam: 384/432 requests, witnesses 291, 314 s
+  beam: 408/432 requests, witnesses 311, 324 s
+  beam: 432/432 requests, witnesses 322, 341 s
+beam: witnesses for 322 of 432 requests, 341 s

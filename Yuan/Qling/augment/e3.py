@@ -109,6 +109,64 @@ def dup():
     json.dump(S, open(f'{OUT}/dup.json', 'w'), indent=1, ensure_ascii=False); print(json.dumps(S, ensure_ascii=False))
 
 
+def table():
+    import glob
+    NAME = dict(try_='顺序尝试', v3k1='查表只试一次', v3k8='查表至多 8 次', v2k1='第二版只试一次'); nm = lambda p: NAME['try_' if p == 'try' else p]; W = []; S = {}
+    Q = {}
+    for f in sorted(glob.glob(f'{OUT}/queue_*_r*.json')):
+        d = json.load(open(f)); Q.setdefault((d['pipe'], d['workers']), []).append(d)
+    if Q:
+        W += ['### 固定队列（10000 个请求）', '', '| 流水线 | 进程 | 重复 | 有效输出 | 完整尝试 | 接受率 | 队列墙钟 (s)：中位数（最小–最大）| 每秒有效输出 | 每秒请求 | 单请求耗时 中位数 / 95% / 99% / 最大 (ms) | 加载和预热 (s) |', '|' + '---|' * 11]
+        for (pipe, nw), L in sorted(Q.items(), key=lambda x: (['try', 'v3k1', 'v3k8', 'v2k1'].index(x[0][0]), x[0][1])):
+            w = np.array([d['wall'] for d in L]); d0 = sorted(L, key=lambda d: d['rep'])[0]; la = d0['lat_all']; S[f'queue_{pipe}_{nw}'] = dict(wall=float(np.median(w)), wall_min=float(w.min()), wall_max=float(w.max()), valid=d0['valid'], attempts=d0['attempts'], per_s=d0['valid'] / float(np.median(w)), reps=len(L), cpu=d0['cpu'])
+            W.append(f"| {nm(pipe)} | {nw} | {len(L)} | {d0['valid']} | {d0['attempts']} | {100 * d0['valid'] / max(d0['attempts'], 1):.1f}% | {np.median(w):.2f}（{w.min():.2f}–{w.max():.2f}）| {d0['valid'] / np.median(w):.0f} | {NQ / np.median(w):.0f} | {1e3 * la[0]:.1f} / {1e3 * la[1]:.1f} / {1e3 * la[2]:.1f} / {1e3 * la[3]:.1f} | {np.median([d['t_load'] for d in L]):.2f} |")
+        W += ['', '| 流水线（1 个进程）| 类别 | 请求 | 平均路径长 (m) | 有效 | 平均尝试次数 | 单请求耗时 中位数 / 95% (ms) | 占总 CPU 时间 |', '|' + '---|' * 8]
+        for pipe in ('try', 'v3k1', 'v3k8'):
+            if (pipe, 1) in Q:
+                d0 = sorted(Q[(pipe, 1)], key=lambda d: d['rep'])[0]
+                for c, b_ in d0['by_class'].items():
+                    W.append(f"| {nm(pipe)} | {c} | {b_['n']} | {b_['length']:.2f} | {b_['valid']}（{100 * b_['valid'] / b_['n']:.1f}%）| {b_['attempts']:.2f} | {1e3 * b_['lat50']:.1f} / {1e3 * b_['lat95']:.1f} | {100 * b_['cpu'] / d0['cpu']:.0f}% |")
+        W += ['', '| 队列前缀（1 个进程，5 次重复的中位数）| ' + ' | '.join(str(m_) for m_ in (1, 10, 100, 1000, 10000)) + ' |', '|---|' + '---|' * 5]
+        for pipe in ('try', 'v3k1', 'v3k8'):
+            if (pipe, 1) in Q:
+                L = Q[(pipe, 1)]; W.append(f"| {nm(pipe)}：累计时间 (s) | " + ' | '.join(f"{np.median([d['prefix'][str(m_)]['t'] for d in L]):.3f}" for m_ in (1, 10, 100, 1000, 10000)) + ' |'); W.append(f"| {nm(pipe)}：累计有效数 | " + ' | '.join(str(L[0]['prefix'][str(m_)]['valid']) for m_ in (1, 10, 100, 1000, 10000)) + ' |')
+        d0 = {p_: sorted(Q[(p_, 1)], key=lambda d: d['rep'])[0] for p_ in ('try', 'v3k1', 'v3k8') if (p_, 1) in Q}
+        W += ['', '| 时间分解（1 个进程，占各自 CPU 时间）| 种子或查表 | 首点投影 | 试走 | 验证 | 其余 | 有效路径总长 (m) | 有效路径的点数 |', '|' + '---|' * 8]
+        for p_, d in d0.items():
+            sp = d['split']; tot = sum(sp.values()); W.append(f"| {nm(p_)}（{d['cpu']:.1f} s）| {100 * sp['t_seed'] / d['cpu']:.0f}% | {100 * sp['t_project'] / d['cpu']:.0f}% | {100 * sp['t_trial'] / d['cpu']:.0f}% | {100 * sp['t_verify'] / d['cpu']:.0f}% | {100 * (d['cpu'] - tot) / d['cpu']:.0f}% | {d['length_valid']:.0f} | {d['waypoints_valid']} |")
+    B = [json.load(open(f)) for f in sorted(glob.glob(f'{OUT}/build_4_r*.json'))]; tb = float(np.median([b_['total'] for b_ in B])) if B else None
+    if B:
+        S['build'] = dict(total=tb, radial=float(np.median([b_['radial'] for b_ in B])), sheets=float(np.median([b_['sheets'] for b_ in B])), all=[b_['total'] for b_ in B])
+        W += ['', f"### 建表（第三版，笔，15°，4 个进程，{len(B)} 次）", '', f"径向表 {S['build']['radial']:.1f} 秒，锚点采样和构型族 {S['build']['sheets']:.1f} 秒，合计 {tb:.1f} 秒（各次：" + '、'.join(f"{x:.1f}" for x in S['build']['all']) + '）。']
+    TM = {}
+    for f in sorted(glob.glob(f'{OUT}/timed_*.json')):
+        d = json.load(open(f)); TM.setdefault((d['pipe'], d['budget']), []).append(d)
+    if TM:
+        W += ['', '### 等时间产量（4 个进程）', '', '| 流水线 | 预算 (s) | 流种子 | 处理的请求 | 有效输出 | 每秒有效输出 | 把建表时间从预算里扣掉后的有效输出 |', '|' + '---|' * 7]
+        for (pipe, bud), L in sorted(TM.items(), key=lambda x: (x[0][1], ['try', 'v3k1', 'v3k8'].index(x[0][0]))):
+            for d in sorted(L, key=lambda d: d['seed']):
+                z = np.load(f"{OUT}/timed_{pipe}_{d['workers']}_{bud:g}_s{d['seed']}.npz"); wb = int((z['valid'] & (z['done'] <= bud - tb)).sum()) if (tb is not None and pipe != 'try' and bud > tb) else None
+                S[f"timed_{pipe}_{bud:g}_s{d['seed']}"] = dict(processed=d['processed'], valid=d['valid'], with_build=wb, exhausted=d['exhausted'])
+                W.append(f"| {nm(pipe)} | {bud:g} | {d['seed']} | {d['processed']}{'（流用完）' if d['exhausted'] else ''} | {d['valid']} | {d['valid'] / bud:.0f} | {'—' if pipe == 'try' else ('建表超过预算' if wb is None else wb)} |")
+        if ('try', 60.0) in TM and ('v3k1', 60.0) in TM and tb is not None:          # requests after which the table pipeline with its build has produced more valid outputs than sequential trying
+            rs = np.mean([d['valid'] for d in TM[('try', 60.0)]]) / 60.0
+            for pipe in ('v3k1', 'v3k8'):
+                if (pipe, 60.0) in TM:
+                    rt = np.mean([d['valid'] for d in TM[(pipe, 60.0)]]) / 60.0; t_even = tb / (1 - rs / rt); S[f'even_{pipe}'] = dict(rate_seq=float(rs), rate_tab=float(rt), t=float(t_even), valid=float(rs * t_even))
+                    W += ['', f"{nm(pipe)}：每秒 {rt:.0f} 条有效输出，顺序尝试每秒 {rs:.0f} 条；算上 {tb:.1f} 秒建表，开工后 {t_even:.1f} 秒、约 {rs * t_even:.0f} 条有效输出时两者持平，之后查表领先。"]
+    if os.path.exists(f'{OUT}/cold.log'):
+        C = {}
+        for ln in open(f'{OUT}/cold.log'):
+            if ln.startswith('{'):
+                d = json.loads(ln); C.setdefault(d['pipe'], []).append(d)
+        W += ['', '### 冷启动（全新进程，各 5 次的中位数）', '', '| 流水线 | 导入 (s) | 加载库和表 (s) | 第一个请求 (ms) | 第二次同一请求 (ms) |', '|---|---|---|---|---|']
+        for pipe, L in C.items():
+            W.append(f"| {nm(pipe)} | {np.median([d['t_import'] for d in L]):.2f} | {np.median([d['t_load'] for d in L]):.2f} | {1e3 * np.median([d['t_first'] for d in L]):.1f} | {1e3 * np.median([d['t_second'] for d in L]):.1f} |"); S[f'cold_{pipe}'] = dict(t_import=float(np.median([d['t_import'] for d in L])), t_load=float(np.median([d['t_load'] for d in L])), t_first=float(np.median([d['t_first'] for d in L])))
+    if os.path.exists(f'{OUT}/dup.json'):
+        d = json.load(open(f'{OUT}/dup.json')); W += ['', f"请求流的近重复：10000 个请求里有 {d['near_duplicates']} 个在同一条源上有一个尺度相差 2% 以内、中心相差 5 mm 以内、旋转相差 2° 以内的邻居。"]; S['dup'] = d['near_duplicates']
+    json.dump(S, open(f'{OUT}/summary.json', 'w'), indent=1, ensure_ascii=False); open(f'{OUT}/tables.md', 'w').write('\n'.join(W) + '\n'); print('\n'.join(W))
+
+
 if __name__ == '__main__':
     m = sys.argv[1]
     if m == 'queue':
@@ -121,3 +179,5 @@ if __name__ == '__main__':
         build(int(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0)
     elif m == 'dup':
         dup()
+    elif m == 'table':
+        table()

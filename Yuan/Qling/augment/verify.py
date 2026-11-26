@@ -86,7 +86,7 @@ def verify(req, S, Q, tol_pos=0.003, detail=False):
     if len(S) < 2 or Q.shape != (len(S), 7) or not np.isfinite(Q).all() or S[0] > TOL_S or S[-1] < req.length - TOL_S or (np.diff(S) < -TOL_S).any():
         res['fail_s'] = float(S[-1]) if len(S) and np.isfinite(S[-1]) else 0.0; res['t_verify'] = time.perf_counter() - t0
         return res
-    lo, hi = np.asarray(SC.LMT_LO), np.asarray(SC.LMT_UP); nt = np.asarray(SC.AXIS_T); th = math.radians(req.cone)
+    lo, hi = np.asarray(SC.LMT_LO), np.asarray(SC.LMT_UP); nt = np.asarray(getattr(req, 'axis_t', SC.AXIS_T), float); th = math.radians(req.cone)          # axis_t: the nominal tool axis of a request on another task plane (augment/frames.py)
     lim = np.array([tol_pos, th + TOL_ANG, TOL_Q, -SC.CLEAR, -SC.CLEAR, TOL_PEN])          # a value v violates when v > lim (see `vals`)
 
     def vals(s, q):

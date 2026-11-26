@@ -33,7 +33,7 @@ def reqs():
 
 
 def groups(rq):
-    L = SC.L_REACH; return np.array([2 * (r.a >= 4.0) + (math.hypot(r.c[0] - T.SRC_CENTRE[0], r.c[1] - T.SRC_CENTRE[1]) >= 0.30 * L) for r in rq])
+    L = SC.L_REACH; return np.array([2 * (r.a >= 4.0) + (math.hypot(r.c[0] - T.SRC_CENTRE[0], r.c[1] - T.SRC_CENTRE[1]) / L >= 0.30 - 1e-9) for r in rq])
 
 
 def known_from_files(n):
@@ -56,7 +56,7 @@ def build():
 
 
 def main():
-    names = sys.argv[1].split(',') if len(sys.argv) > 1 else list(VAR); rq = reqs(); n = len(rq); g = groups(rq); f = F.Fast(); fv = FV.FastVer(); cones = sorted({r.cone for r in rq}); res = {}; keep = dict(group=g)
+    names = ([] if sys.argv[1] == 'table' else sys.argv[1].split(',')) if len(sys.argv) > 1 else list(VAR); rq = reqs(); n = len(rq); g = groups(rq); f = F.Fast(); fv = FV.FastVer(); cones = sorted({r.cone for r in rq}); res = {}; keep = dict(group=g)          # 'table': no run, the tables again from the stored records
     old = json.load(open(f'{OUT}/e4.json')) if os.path.exists(f'{OUT}/e4.json') else {}; oldz = dict(np.load(f'{OUT}/e4.npz')) if os.path.exists(f'{OUT}/e4.npz') else {}
     for c in cones:
         RD.load(c); SH.load(c, src='radial')
@@ -81,13 +81,16 @@ def main():
         res[nm] = dict(valid=int(ok.sum()), returned=int(ret.sum()), attempts=int(att.sum()), t_sum=float(t.sum()), wall=wall, t_verify=float(sum(o['t_verify'] for o in out)), t_valid_ms=[1e3 * float(np.percentile(t[ok], p)) for p in (50, 95, 100)] if ok.any() else None,
                        t_not_valid_ms=[1e3 * float(np.percentile(t[~ok], p)) for p in (50, 95, 100)] if (~ok).any() else None, rejected_by_verifier=int(sum(o['complete_invalid'] for o in out)), by_group={GROUPS[k]: int(ok[g == k].sum()) for k in range(4)})
         print(nm, json.dumps(res[nm], ensure_ascii=False), flush=True)
-    old.update(res); oldz.update(keep); res = old; keep = oldz
+    old.update(res); oldz.update(keep); res = old; keep = oldz; keep['group'] = g
+    for nm in res:          # the groups of every stored variant from the current definition
+        if not nm.startswith('_'):
+            res[nm]['by_group'] = {GROUPS[k]: int(keep[f'{nm}_valid'][g == k].sum()) for k in range(4)}
     known, src = known_from_files(n)
     for k in list(keep):
         if k.endswith('_valid'):
             known = known | keep[k]
     keep['known'] = known
-    for nm in res:
+    for nm in [x for x in res if not x.startswith('_')]:
         res[nm]['valid_of_known'] = int((keep[f'{nm}_valid'] & known).sum()); res[nm]['returned_of_known'] = int((keep[f'{nm}_returned'] & known).sum())
     res['_known'] = dict(n=n, known=int(known.sum()), sources=src, by_group={GROUPS[k]: int(known[g == k].sum()) for k in range(4)}, group_sizes={GROUPS[k]: int((g == k).sum()) for k in range(4)})
     json.dump(res, open(f'{OUT}/e4.json', 'w'), indent=1, ensure_ascii=False); np.savez_compressed(f'{OUT}/e4.npz', **keep)

@@ -28,7 +28,7 @@ def load():
         if os.path.exists(f'{OUT}/ref_{nm}.pkl'):
             r = pickle.load(open(f'{OUT}/ref_{nm}.pkl', 'rb')); w = np.array([bool(r[i]['valid']) if i in r else False for i in range(n)]); src[lab] = int(w.sum()); known = known | w
     fam = sorted({(r.family, r.inst) for r in rq}); cl = np.array([fam.index((r.family, r.inst)) for r in rq]); L = SC.L_REACH
-    grp = np.array([2 * (r.a >= 4.0) + (math.hypot(r.c[0] - T.SRC_CENTRE[0], r.c[1] - T.SRC_CENTRE[1]) >= 0.30 * L) for r in rq])
+    grp = np.array([2 * (r.a >= 4.0) + (math.hypot(r.c[0] - T.SRC_CENTRE[0], r.c[1] - T.SRC_CENTRE[1]) / L >= 0.30 - 1e-9) for r in rq])
     M = {'顺序尝试': (sq['valid'], sq['t'], sq['attempts']), '查表只试一次': (z['valid1'], z['t1'], z['attempts1']), '查表至多 8 次': (z['valid8'], z['t8'], z['attempts8'])}
     return rq, known, src, cl, grp, M, z
 

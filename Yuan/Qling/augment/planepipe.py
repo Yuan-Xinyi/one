@@ -99,6 +99,6 @@ def solve(fast, req, k_max=1, h=PL.H, grow=None, rule='q4', sheets=False, ret='c
             if verify:
                 ta = time.perf_counter(); v = (V.verify if verifier is None else verifier.verify)(req, so, qo, tol_pos=tol_pos); out['t_verify'] += time.perf_counter() - ta
             if not verify or v['status'] == 'valid':
-                out.update(valid=True, verdict='valid', path=(so, qo), t_total=time.perf_counter() - t0); return out
+                out.update(valid=True, verdict='valid', path=(so, qo), stats=v if verify else None, t_total=time.perf_counter() - t0); return out
             out['complete_invalid'] += 1
     out['t_total'] = time.perf_counter() - t0; return out

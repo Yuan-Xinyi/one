@@ -16,9 +16,10 @@ _D = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS'); _c = lambda
 
 
 class Fast:
-    def __init__(self, tool='marker', level=None, lim=None):
+    def __init__(self, tool='marker', level=None, lim=None, axis_t=None):
         """level: 'C1' .. 'C4' for a tool with face corners (augment/plate.py); None for a point tool.  lim: (lo, hi) joint limits
-        in place of the scene's (augment/polar.py builds its tables with joint 1 left free)."""
+        in place of the scene's (augment/polar.py builds its tables with joint 1 left free).  axis_t: nominal tool axis (the axis of
+        the cone) in place of the scene's, for a task plane other than the table (augment/frames.py)."""
         if not os.path.exists(LIB):
             subprocess.run(['cargo', 'build', '--release', '--offline'], cwd=f'{HERE}/fast', check=True)
         L = self.lib = ctypes.CDLL(LIB); L.aug_new.restype = ctypes.c_void_p; L.aug_new.argtypes = [_D] * 11 + [ctypes.c_size_t, _D]
@@ -36,7 +37,7 @@ class Fast:
         npt = len(SC.TOOLS[tool].get('pts', ()))
         for k, (x, y, z, rad) in enumerate(SC.TOOLS[tool]['spheres']):          # flag 2: a face corner (in the pair distances, not in the tool-table channel)
             c.append([x, y, z]); r.append(rad); li.append(7); it.append(2.0 if k < npt else 1.0)
-        self.h = L.aug_new(_c(zero.reshape(-1)), _c(np.tile([0.0, 0.0, 1.0], 7)), _c(SC.LMT_LO if lim is None else lim[0]), _c(SC.LMT_UP if lim is None else lim[1]), _c(SC.TOOLS[tool]['tip']), _c(SC.TOOLS[tool]['axis']), _c(SC.AXIS_T),
+        self.h = L.aug_new(_c(zero.reshape(-1)), _c(np.tile([0.0, 0.0, 1.0], 7)), _c(SC.LMT_LO if lim is None else lim[0]), _c(SC.LMT_UP if lim is None else lim[1]), _c(SC.TOOLS[tool]['tip']), _c(SC.TOOLS[tool]['axis']), _c(SC.AXIS_T if axis_t is None else axis_t),
                            _c(np.asarray(c).reshape(-1)), _c(r), _c(li), _c(it), len(r), _c([SC.PLANE_Z, SC.CLEAR, SC.GROUND_FROM_LINK]))
         self.tool, self.level = tool, level
         if npt:

@@ -1,0 +1,11 @@
+1079 paths (323 stored valid paths and witnesses, 756 made wrong): same verdict, reason, number of check points and progress of the first violation for 1079
+   first valid path               323 paths, same for   323; reference verdicts: {'ok': 323}
+   truncated                      108 paths, same for   108; reference verdicts: {'incomplete': 108}
+   piece left out                 108 paths, same for   108; reference verdicts: {'ok': 8, 'path': 100}
+   moved 4 mm                     108 paths, same for   108; reference verdicts: {'path': 108}
+   moved 2 mm, 1 mm standard      108 paths, same for   108; reference verdicts: {'path': 108}
+   tighter cone                   108 paths, same for   108; reference verdicts: {'ok': 36, 'cone': 72}
+   joint 7 past its limit         108 paths, same for   108; reference verdicts: {'joint': 108}
+   1 mm standard                  108 paths, same for   108; reference verdicts: {'ok': 108}
+largest difference of the reported extreme values: max_pos_err 3.3e-16, max_cone_deg 2.3e-13, min_joint_margin 0.0e+00, min_pair_clear 1.3e-16, min_table_clear 1.1e-16, min_tool_table 1.2e-16, joint_travel 1.1e-13
+time: reference 74.7 s, compiled copy 4.59 s for 1700316 check points (43.9 and 2.70 microseconds per check point)

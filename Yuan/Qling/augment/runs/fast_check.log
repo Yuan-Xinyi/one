@@ -1,0 +1,6 @@
+1  model, 2000 random configurations, largest difference: p 2.2e-16, ang 4.4e-16, clear 1.4e-16, tool 2.2e-16, g_ang 3.3e-16, g_clear 1.9e-15, g_tool 3.3e-16
+2  start projection, 2048 seeds: same verdict (converged and legal) for 2048; largest joint difference where both are legal 3.6e-09 rad
+3  stepper, 128 starts of 8 requests: same end reason for 128; same end reason and same progress (1e-6 m) for 112; the others stop within 0.8 % of the path of each other
+   largest joint difference of the two output paths (112 runs with the same number of points): median 3.7e-13, max 2.6e-04 rad
+   complete paths of the lean core: 69, valid in the independent verifier: 69
+4  one thread: 5.9 microseconds per step (83546 steps, 3.8 ms per trial on average)

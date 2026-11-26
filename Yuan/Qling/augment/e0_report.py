@@ -14,20 +14,22 @@ GROUPS = ('普通', '仅大尺度', '仅远位置', '联合极端'); KS = (1, 8,
 
 def load():
     d = dict(rq=E.reqs()); rq = d['rq']; n = len(rq); L = SC.L_REACH; names = {tuple(np.round(v, 2)): k for k, v in T.E0_CENTRES.items()}
-    d['fam'] = np.array([T.FAMILIES.index(r.family) for r in rq]); d['a'] = np.array([r.a for r in rq]); d['cone'] = np.array([r.cone for r in rq]); d['centre'] = np.array([names[(round(r.c[0] / L, 2), round(r.c[1] / L, 2))] for r in rq])
-    big, far = d['a'] >= 4, d['centre'] != 'middle'; d['group'] = np.where(big & far, 3, np.where(far, 2, np.where(big, 1, 0))); d['len'] = np.array([r.length for r in rq])
-    for f in ('pool', 'trial', 'sel', 'critic', 'ext', 'sens', 'diag'):
+    d['fam'] = np.array([T.FAMILIES.index(r.family) for r in rq]); d['a'] = np.array([r.a for r in rq]); d['cone'] = np.array([r.cone for r in rq]); d['psi'] = np.array([r.psi for r in rq])
+    d['cx'] = np.array([round(r.c[0] / L, 2) for r in rq]); d['cy'] = np.array([round(r.c[1] / L, 2) for r in rq]); d['src'] = np.array([T.FAMILIES.index(r.family) * 4 + r.inst for r in rq])          # source demonstration of a request
+    d['centre'] = np.array([names.get((x, y), f'{x:.2f},{y:+.2f}') for x, y in zip(d['cx'], d['cy'])])
+    big = d['a'] >= 4; far = np.hypot(d['cx'] - T.SRC_CENTRE[0] / L, d['cy'] - T.SRC_CENTRE[1] / L) >= 0.30 - 1e-9; d['group'] = np.where(big & far, 3, np.where(far, 2, np.where(big, 1, 0))); d['len'] = np.array([r.length for r in rq])
+    for f in ('pool', 'trial', 'sel', 'critic', 'ext', 'sens', 'diag', 'warm', 'recheck'):
         p = f'{OUT}/{f}.npz'; d[f] = dict(np.load(p, allow_pickle=True)) if os.path.exists(p) else None
     d['ref'] = {k: pickle.load(open(f'{OUT}/ref_{k}.pkl', 'rb')) for k in ('iklink', 'opt', 'beam') if os.path.exists(f'{OUT}/ref_{k}.pkl')}
     return d
 
 
 def rate(num, den, fam, rng, nb=2000):
-    """Macro average over the sources of num / den, its bootstrap interval over the sources, pooled counts."""
-    k = np.array([(num & den & (fam == s)).sum() for s in range(6)], float); m = np.array([(den & (fam == s)).sum() for s in range(6)], float)
+    """Macro average over the sources (clusters `fam`) of num / den, its bootstrap interval over the sources, pooled counts."""
+    ids = np.unique(fam); k = np.array([(num & den & (fam == s)).sum() for s in ids], float); m = np.array([(den & (fam == s)).sum() for s in ids], float)
     if m.sum() == 0:
         return None
-    ok = m > 0; r = np.where(ok, k / np.maximum(m, 1), np.nan); idx = rng.integers(0, 6, (nb, 6)); b = np.nanmean(r[idx], 1)
+    ok = m > 0; r = np.where(ok, k / np.maximum(m, 1), np.nan); idx = rng.integers(0, len(ids), (nb, len(ids))); b = np.nanmean(r[idx], 1)
     return 100 * np.nanmean(r), 100 * np.nanpercentile(b, 2.5), 100 * np.nanpercentile(b, 97.5), int(k.sum()), int(m.sum())
 
 

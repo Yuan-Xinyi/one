@@ -7,6 +7,10 @@
      reach every cell of the path, the sheet with the largest smallest margin along the path first;
   3. the first k_max of them are run by the same stepper as augment/fastpipe.py, a complete path goes to the verifier.
     solve(fast, req, k_max=1, ...) -> dict(valid, verdict, attempts, starts, path, t_lookup, t_start, t_trial, t_verify, t_total)
+ret: the rule for returning a request without a trial.  'class': no class is present in every visited cell (first version).
+'point': some visited cell has no legal configuration of any class, with one cell of tolerance; a path without a class in every
+cell is then attempted from the sheet (or class) that reaches the largest share of its cells, and the sheets are ordered with
+jump=True (augment/sheets.py).
 verdict: 'valid' | 'no start class' (no trial made) | 'no start' (class present, no stored configuration reached the first point)
 | 'failed' (k_max trials made).  A path that leaves the area of the table is handed to the sequential pipeline of
 augment/fastpipe.py (field outside=True).  The table is general preprocessing (per tool, plane and cone); its build time is
@@ -45,19 +49,20 @@ def starts(fast, pl, p0, cone, classes, cap=50, rule='q4'):
     return np.concatenate(out) if out else np.zeros((0, 7))
 
 
-def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, verify=True, tol_pos=0.003, verifier=None, **par):
+def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, ret='class', verify=True, tol_pos=0.003, verifier=None, **par):
     t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; pl = PL.load(req.cone, h); out = dict(valid=False, verdict='failed', attempts=0, starts=0, path=None, complete_invalid=0, t_start=0.0, t_trial=0.0, t_verify=0.0)
     if not pl.cells(P)[2].all():
         o = FP.solve(fast, req, verify=verify, tol_pos=tol_pos, verifier=verifier, ik_iters=50, **par); o.update(outside=True, verdict='valid' if o['valid'] else 'failed', starts=o['candidates'], t_lookup=o['t_seed'], t_start=o['t_project']); return o
-    com, _ = pl.classes(P, 0)
+    com, hv = pl.classes(P, 0)
     if not com.any() and grow:
-        com, _ = pl.classes(P, grow)
+        com, hv = pl.classes(P, grow)
     out['t_lookup'] = time.perf_counter() - t0
-    if not com.any():
+    if (not com.any()) if ret == 'class' else (not hv.any(1).all()):          # ret='class': no class in every visited cell; ret='point': some visited cell without a legal configuration of any class
         out.update(verdict='no start class', t_total=time.perf_counter() - t0); return out
+    share = hv.mean(0)          # share of the visited cells in which each class is present
     ta = time.perf_counter(); q0 = np.zeros((0, 7)); out['sheets'] = 0
     if sheets:          # the sheets that reach every cell of the path, largest smallest margin along the path first; their configuration in the first cell is carried onto the first point
-        _, _, qs = SH.load(req.cone).query(P, k=1 if k_max == 1 else 64); out['sheets'] = len(qs)
+        _, _, qs = SH.load(req.cone).query(P, k=1 if k_max == 1 else 64, partial=ret == 'point', jump=ret == 'point'); out['sheets'] = len(qs)
         if len(qs) > 1:          # further attempts: only sheets whose start differs from the ones already taken (0.1 rad in some joint)
             keep = [0]
             for a in range(1, len(qs)):
@@ -67,7 +72,7 @@ def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, verify=Tr
         if len(qs):
             z = np.stack([fast.pack(x)['z'] for x in qs]); q, ok = fast.project(qs, P[0], z, req.cone, max_iters=50); q0 = q[ok]
     if len(q0) < k_max:
-        q0 = np.concatenate([q0, starts(fast, pl, P[0], req.cone, [a for a in ORDER if com[a]], rule=rule)])
+        q0 = np.concatenate([q0, starts(fast, pl, P[0], req.cone, [a for a in ORDER if com[a]] if com.any() else [int(a) for a in np.argsort(-share) if share[a] > 0], rule=rule)])
     out['t_start'] = time.perf_counter() - ta; out['starts'] = len(q0)
     if len(q0) == 0:
         out.update(verdict='no start', t_total=time.perf_counter() - t0); return out

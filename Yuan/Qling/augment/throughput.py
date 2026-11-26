@@ -4,7 +4,7 @@ parameters, cone 15 deg.  A request is solved by sequential Try-K with early sto
 projections) and its path is checked by the compiled copy of the verifier inside the measured time; afterwards a sample of the
 valid paths is checked again by the reference verifier.
     python -m augment.throughput [n] [workers] [pipe]   # -> augment/runs/throughput_<n>_<workers>[_<pipe>].json, .md
-pipe: 'try' (default; sequential Try-K, augment/fastpipe.py) | 'table1' | 'table8' | 'sheet1' | 'sheet8' (start read from the plane table, or from the sheets first, at most 1 or 8
+pipe: 'try' (default; sequential Try-K, augment/fastpipe.py) | 'table1' | 'table8' | 'sheet1' | 'sheet8' | 'sheet1p' | 'sheet8p' (start read from the plane table, or from the sheets first, at most 1 or 8; a trailing p: the pointwise rule for returning a request without a trial;
 attempts, augment/planepipe.py; in the split of the time "seed" is then the table lookup and "projection" the carrying of the
 stored configurations onto the first path point).
 Workers are processes with one thread each.  Reported: wall time of the queue with the workers started beforehand, valid
@@ -24,7 +24,7 @@ PIPE = sys.argv[3] if len(sys.argv) > 3 else 'try'
 def _solve(r):
     if PIPE == 'try':
         return FP.solve(_S['f'], r, verifier=_S['v'], ik_iters=50)
-    o = PP.solve(_S['f'], r, k_max=int(PIPE[5:]), sheets=PIPE.startswith('sheet'), verifier=_S['v']); o.update(t_seed=o['t_lookup'], t_project=o['t_start'], candidates=o['starts'], projections=0); return o
+    o = PP.solve(_S['f'], r, k_max=int(PIPE[5:].rstrip('p')), sheets=PIPE.startswith('sheet'), ret='point' if PIPE.endswith('p') else 'class', verifier=_S['v']); o.update(t_seed=o['t_lookup'], t_project=o['t_start'], candidates=o['starts'], projections=0); return o
 
 
 def _init():

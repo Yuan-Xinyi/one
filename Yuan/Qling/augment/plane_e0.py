@@ -1,7 +1,7 @@
 """The table pipeline (augment/planepipe.py) on the requests of a set against the sequential Try-K pipeline on the lean core
 (runs/<set>/fast_cap50.npz) and the reference result (runs/<set>/trial.npz): requests solved with one attempt and with at most
 k attempts, requests returned without a trial, time per request.
-    python -m augment.plane_e0 [h] [rule] [sheets]          # -> runs/<set>/plane_h<mm>_<rule>[_sheets].json, .npz
+    python -m augment.plane_e0 [h] [rule] [sheets] [ret]          # -> runs/<set>/plane_h<mm>_<rule>[_sheets][_<ret>].json, .npz
 """
 import json, os, pickle, sys, time, collections
 import numpy as np
@@ -11,7 +11,7 @@ SET = os.environ.get('AUG_SET', 'e0'); OUT = os.path.join(os.path.dirname(__file
 
 
 def main():
-    h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '')
+    h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; ret = sys.argv[4] if len(sys.argv) > 4 else 'class'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '') + ('' if ret == 'class' else f'_{ret}')
     rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests)[SET](); ref = np.load(f'{OUT}/trial.npz')['valid'].any(1); f = F.Fast(); fv = FV.FastVer()
     for c in sorted({r.cone for r in rq}):
         PL.load(c, h)
@@ -23,7 +23,7 @@ def main():
             r = pickle.load(open(f'{OUT}/ref_{nm}.pkl', 'rb')); w = np.array([bool(r[i]['valid']) if i in r else False for i in range(len(rq))]); src[nm] = int(w.sum()); ref = ref | w
     PP.solve(f, rq[0], h=h, sheets=sh, verifier=fv); S = dict(set=SET, h=h, rule=rule, sheets=sh, n=len(rq), known=int(ref.sum()), sources=src); keep = {}
     for k in (1, 8):
-        res = [PP.solve(f, r, k_max=k, h=h, rule=rule, sheets=sh, verifier=fv) for r in rq]; ok = np.array([o['valid'] for o in res]); vd = collections.Counter(o['verdict'] for o in res); t = np.array([o['t_total'] for o in res]); att = np.array([o['attempts'] for o in res])
+        res = [PP.solve(f, r, k_max=k, h=h, rule=rule, sheets=sh, ret=ret, verifier=fv) for r in rq]; ok = np.array([o['valid'] for o in res]); vd = collections.Counter(o['verdict'] for o in res); t = np.array([o['t_total'] for o in res]); att = np.array([o['attempts'] for o in res])
         rej = np.array([o['verdict'] == 'no start class' for o in res]); q = lambda x: [float(np.percentile(x, p)) for p in (50, 95, 100)] if len(x) else None
         S[f'k{k}'] = dict(valid=int(ok.sum()), valid_of_known=int((ok & ref).sum()), new=int((ok & ~ref).sum()), verdicts=dict(vd), returned_without_trial=int(rej.sum()), without_trial_of_known=int((rej & ref).sum()), without_trial_of_unsolved=int((rej & ~ref).sum()),
                          attempts_mean_valid=float(att[ok].mean()), t_valid_ms=[1e3 * x for x in q(t[ok])], t_without_trial_ms=[1e3 * x for x in q(t[rej])], t_failed_ms=[1e3 * x for x in q(t[~ok & ~rej])], t_sum_s=float(t.sum()),

@@ -8,8 +8,10 @@ by the path controller itself (the stepper of augment/fast, same options as in t
 the two cell centres; the neighbour is reached when that short path is complete.  Stored per sheet and cell: reached or not, the
 configuration, and its start margin (the smallest of the normalised cone, clearance and joint-range margins).
 
-Query for a path: the sheets that reach every cell the path visits, ordered by their smallest margin over these cells.  The
-start is the sheet's configuration in the cell of the first path point, carried onto that point.
+Query for a path: the sheets that reach every cell the path visits, ordered by their smallest margin over these cells; with
+jump=True the NJ best of them are ordered again by the largest change of their configuration between a cell of the path and
+its neighbouring cells (smallest first), because a sheet with a jump near the path is one the controller does not follow.  The start is the sheet's
+configuration in the cell of the first path point, carried onto that point.
     python -m augment.sheets <cone>          # -> augment/runs/sheets_marker_c<cone>.npz
 """
 import multiprocessing as mp, os, sys, time
@@ -17,7 +19,7 @@ from collections import deque
 import numpy as np
 from . import scene as SC, fast as F, plane as PL
 
-OUT = PL.OUT; HS = 0.02; A, E = 6, 2
+OUT = PL.OUT; HS = 0.02; A, E = 6, 2; NJ = 64
 _S = {}
 LO, UP = np.asarray(SC.LMT_LO, float), np.asarray(SC.LMT_UP, float); MID, HALF = (LO + UP) / 2, (UP - LO) / 2
 
@@ -67,16 +69,31 @@ class Sheets:
     def __init__(self, cone):
         z = np.load(f'{OUT}/sheets_marker_c{cone:g}.npz'); self.reached = z['reached']; n, self.nx, self.ny = self.reached.shape; self.R = self.reached.reshape(n, -1); self.Q = z['Q'].reshape(n, -1, 7); self.M = z['margin'].reshape(n, -1); self.cls = z['cls']
         xs, ys = PL.grid(HS); self.x0 = xs[0] - HS / 2; self.y0 = ys[0] - HS / 2
+        # per sheet and cell: the largest change of the configuration to a reached four-neighbour (0 where there is none)
+        Q4 = z['Q']; R = self.reached; J = np.zeros(R.shape, np.float32)
+        d = np.abs(Q4[:, 1:] - Q4[:, :-1]).max(-1) * (R[:, 1:] & R[:, :-1]); J[:, 1:] = np.maximum(J[:, 1:], d); J[:, :-1] = np.maximum(J[:, :-1], d)
+        d = np.abs(Q4[:, :, 1:] - Q4[:, :, :-1]).max(-1) * (R[:, :, 1:] & R[:, :, :-1]); J[:, :, 1:] = np.maximum(J[:, :, 1:], d); J[:, :, :-1] = np.maximum(J[:, :, :-1], d); self.J = np.nan_to_num(J).reshape(n, -1)
 
-    def query(self, P, k=8):
-        """Sheets reaching every cell of the path, best first: (sheet ids, their smallest margin along the path, start configurations in the first cell)."""
+    def query(self, P, k=8, partial=False, jump=False):
+        """Sheets reaching every cell of the path, best first: (sheet ids, their smallest margin along the path, start configurations
+        in the first cell).  partial=True: when no sheet reaches every cell, the sheets that reach the first cell, the one reaching
+        the largest share of the path's cells first (ties by the smallest margin over the cells it reaches)."""
         i = np.floor((P[:, 0] - self.x0) / HS).astype(int); j = np.floor((P[:, 1] - self.y0) / HS).astype(int)
         if (i < 0).any() or (i >= self.nx).any() or (j < 0).any() or (j >= self.ny).any():
             return np.zeros(0, int), np.zeros(0), np.zeros((0, 7))
-        c = i * self.ny + j; u = np.unique(c); cov = np.nonzero(self.R[:, u].all(1))[0]
-        if len(cov) == 0:
+        c = i * self.ny + j; u = np.unique(c); Ru = self.R[:, u]; cov = np.nonzero(Ru.all(1))[0]
+        if len(cov):
+            s = self.M[cov][:, u].min(1)
+            if not jump:
+                o = np.argsort(-s)[:k]; return cov[o], s[o], self.Q[cov[o], c[0]].astype(np.float64)
+            o = np.argsort(-s)[:NJ]          # jump=True: among the NJ sheets with the largest smallest margin, the one whose configuration changes least between neighbouring cells around the path first
+            o = o[np.argsort(self.J[cov[o]][:, u].max(1), kind='stable')][:k]; return cov[o], s[o], self.Q[cov[o], c[0]].astype(np.float64)
+        if not partial:
             return cov, np.zeros(0), np.zeros((0, 7))
-        s = self.M[cov][:, u].min(1); o = np.argsort(-s)[:k]; return cov[o], s[o], self.Q[cov[o], c[0]].astype(np.float64)
+        cand = np.nonzero(self.R[:, c[0]])[0]
+        if len(cand) == 0:
+            return cand, np.zeros(0), np.zeros((0, 7))
+        share = Ru[cand].mean(1); mm = np.where(Ru[cand], self.M[cand][:, u], np.inf).min(1); o = np.lexsort((-mm, -share))[:k]; return cand[o], share[o] - 1.0, self.Q[cand[o], c[0]].astype(np.float64)
 
 
 _C = {}

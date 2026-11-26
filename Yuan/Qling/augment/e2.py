@@ -65,6 +65,20 @@ def ref(levels):
         np.savez_compressed(f'{OUT}/{lv}.npz', first=first, term=term, n=np.array([len(s) for s in starts]), ext=ext, beam=bm, beam_reach=breach, cls=np.array([t[2] for t in tr]), src=np.array([SOURCES.index((t[0], t[1])) for t in tr]))
 
 
+def beam_again(levels):
+    """The beam search of the reference witnesses once more, alone on the GPU.  Its budget is 10 s of wall time per request; the first
+    run shared the GPU with two other jobs and found fewer witnesses (C2: 270 of 320 requests against 297 for the 128-candidate
+    pipeline; on the development transforms, alone on the GPU, the beam search found every one).  A witness of either run counts."""
+    import torch          # noqa: F401
+    from . import levels as LV
+    for lv in levels:
+        z = dict(np.load(f'{OUT}/{lv}.npz')); m = LV.LModel(level=lv); rq = requests(lv); t1 = time.time(); fl, _ = LV.pools(m, rq, n_pool=512, n_block=4, seed=1); bm = np.zeros(len(rq), bool); breach = np.zeros(len(rq))
+        for i, r in enumerate(rq):
+            sols, info = LV.beam(m, r, fl[i][np.isfinite(fl[i][:, 0])]); breach[i] = info['reached'] / r.length; bm[i] = any(LV.verify(r, S, Q)['status'] == 'valid' for S, Q in sols[:4])
+        print(f"{lv}: beam search again {time.time() - t1:.0f} s: witnesses {int(bm.sum())} (first run {int(z['beam'].sum())}, either {int((bm | z['beam']).sum())})", flush=True)
+        z['beam_first'] = z['beam'].copy(); z['beam_second'] = bm; z['beam'] = z['beam'] | bm; z['beam_reach'] = np.maximum(z['beam_reach'], breach); np.savez_compressed(f'{OUT}/{lv}.npz', **z)
+
+
 STAT = ('max_pos_err', 'max_cone_deg', 'min_joint_margin', 'min_pair_clear', 'min_table_clear', 'min_tool_table', 'joint_travel', 'max_plane_res', 'max_heading_deg')
 
 
@@ -75,14 +89,15 @@ def run(levels):
         rq = requests(lv); f = F.Fast('plate', lv); fv = FV.FastVer('plate', lv); has_tab = lv != 'C4' or os.path.exists(os.path.join(PP.PL.OUT, 'polar_plate_C4_c15.npz')); S = dict(level=lv, n=len(rq), table=has_tab); keep = dict(cls=cls)
         if has_tab and lv != 'C4':
             PP.RD.load(15.0, 'plate', lv); PP.SH.load(15.0, 'plate', lv, 'radial')
-        solve = (lambda r, k: PP.solve(f, r, k_max=k, sheets=True, ret='point', verifier=fv, table='radial'))
+        ASC = os.environ.get('AUG_E2_ASCENT', '1') == '1'; step = {} if ASC else dict(rule='none'); tag = '' if ASC else '_noascent'          # AUG_E2_ASCENT=0: every pipeline with the stepper's margin rule switched off (-> run_<level>_noascent)
+        solve = (lambda r, k: PP.solve(f, r, k_max=k, sheets=True, ret='point', verifier=fv, table='radial', ascent=ASC))
         if lv == 'C4' and has_tab:
             from . import polar as PO
-            PO.load(15.0); solve = (lambda r, k: PO.solve(f, r, k_max=k, verifier=fv))
-        PE.seq_solve(f, rq[0], verifier=fv); paths = {}
+            PO.load(15.0); solve = (lambda r, k: PO.solve(f, r, k_max=k, verifier=fv, **step))
+        PE.seq_solve(f, rq[0], verifier=fv, **step); paths = {}
         if has_tab:
             solve(rq[0], 1)
-        t0 = time.perf_counter(); sq = [PE.seq_solve(f, r, verifier=fv) for r in rq]; wall = time.perf_counter() - t0; sv = np.array([o['valid'] for o in sq]); tt = np.array([o['t_gen'] + o['t_verify'] for o in sq]); paths['seq'] = [o['path'] for o in sq]
+        t0 = time.perf_counter(); sq = [PE.seq_solve(f, r, verifier=fv, **step) for r in rq]; wall = time.perf_counter() - t0; sv = np.array([o['valid'] for o in sq]); tt = np.array([o['t_gen'] + o['t_verify'] for o in sq]); paths['seq'] = [o['path'] for o in sq]
         keep.update(seq_valid=sv, seq_attempts=np.array([o['attempts'] for o in sq]), seq_candidates=np.array([o['candidates'] for o in sq]), seq_t=tt, seq_t_verify=np.array([o['t_verify'] for o in sq]))
         S['sequential'] = dict(valid=int(sv.sum()), wall=wall, t_sum=float(tt.sum()), attempts_sum=int(keep['seq_attempts'].sum()), attempts_mean_valid=float(keep['seq_attempts'][sv].mean()), t_valid_ms=[1e3 * float(np.percentile(tt[sv], p)) for p in (50, 95, 100)],
                                t_unsolved_ms=[1e3 * float(np.percentile(tt[~sv], p)) for p in (50, 95, 100)] if (~sv).any() else None, t_verify_sum=float(keep['seq_t_verify'].sum()), rejected=int(sum(o['rejected'] for o in sq)))
@@ -107,7 +122,7 @@ def run(levels):
                     st[k][i] = v.get(k, np.nan)
             S.setdefault('recheck', {})[nm] = [int(agree), int(n)]; keep.update({f'{nm}_{k}': v for k, v in st.items()}); keep[f'{nm}_n_out'] = nw
             print(f'   {nm}: {agree} of {n} valid paths pass the reference level verifier', flush=True)
-        keep['length'] = np.array([r.length for r in rq]); json.dump(S, open(f'{OUT}/run_{lv}.json', 'w'), indent=1, ensure_ascii=False); np.savez_compressed(f'{OUT}/run_{lv}.npz', **keep)
+        keep['length'] = np.array([r.length for r in rq]); json.dump(S, open(f'{OUT}/run_{lv}{tag}.json', 'w'), indent=1, ensure_ascii=False); np.savez_compressed(f'{OUT}/run_{lv}{tag}.npz', **keep)
 
 
 def table():
@@ -128,4 +143,4 @@ def table():
 
 if __name__ == '__main__':
     lv = sys.argv[2].split(',') if len(sys.argv) > 2 else list(PT.LEVELS)
-    {'ref': lambda: ref(lv), 'run': lambda: run(lv), 'table': table}[sys.argv[1]]()
+    {'ref': lambda: ref(lv), 'beam': lambda: beam_again(lv), 'run': lambda: run(lv), 'table': table}[sys.argv[1]]()

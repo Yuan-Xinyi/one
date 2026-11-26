@@ -18,7 +18,7 @@ class LVer:
         return LV.verify(req, S, Q, tol_pos=tol_pos)
 
 
-def seq_solve(f, req, k_max=128, cap=50, verifier=None):
+def seq_solve(f, req, k_max=128, cap=50, verifier=None, **par):
     """Sequential trying for a request with a level: the candidate sequence of augment.levels.pools (one block of 1024 projections),
     projected in chunks, every legal distinct candidate run by the stepper, complete paths verified until one is valid."""
     t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; flat = req.level in ('C3', 'C4'); dr = req.dir if req.level == 'C4' else None; Tq, tree = PL.tool_table(req.tool); p0 = P[0]
@@ -32,7 +32,7 @@ def seq_solve(f, req, k_max=128, cap=50, verifier=None):
             key = tuple(np.round(q[j], 3))
             if key in seen:
                 continue
-            seen.add(key); out['candidates'] += 1; t, so, qo, st = f.rollout(S, P, req.cone, q[j], dir=dr); out['attempts'] += 1
+            seen.add(key); out['candidates'] += 1; t, so, qo, st = f.rollout(S, P, req.cone, q[j], dir=dr, **par); out['attempts'] += 1
             if t == 0:
                 ta = time.perf_counter(); v = (LV.verify if verifier is None else verifier.verify)(req, so, qo); out['t_verify'] += time.perf_counter() - ta
                 if v['status'] == 'valid':

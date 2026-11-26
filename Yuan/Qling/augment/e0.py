@@ -213,7 +213,15 @@ def diag():
             return self.r.at([self.f * self.r.length])
     for a in range(0, len(none), 16):
         pts = [At(rq[i], f) for i in none[a:a + 16] for f in np.linspace(0.0, 1.0, 16)]; _, st = ST.pools(m, pts, n_pool=1, n_block=2); pw[a:a + 16] = np.array([s['legal'] for s in st]).reshape(-1, 16)
-    out['pw_legal'] = pw; np.savez_compressed(f'{OUT}/diag.npz', **out)
+    out['pw_legal'] = pw
+    # 3: where the beam search stopped: 8192 projections 1 cm and 3 cm further along the path (is there any legal configuration at all?)
+    if 'beam' in refs and none:
+        reach = np.array([refs['beam'][i]['info'].get('reached', 0.0) for i in none]); fr = np.zeros((len(none), 2), int)
+        for a in range(0, len(none), 4):
+            pts = [At(rq[i], min(1.0, (reach[a + j] + d_) / rq[i].length)) for j, i in enumerate(none[a:a + 4]) for d_ in (0.01, 0.03)]; _, st = ST.pools(m, pts, n_pool=1, n_block=8); fr[a:a + 4] = np.array([s['legal'] for s in st]).reshape(-1, 2)
+        out['fr_reach'] = reach; out['fr_legal'] = fr; out['fr_first'] = np.array([refs['beam'][i]['info'].get('layers', 0) for i in none])
+        print(f'beam frontier: no legal configuration among 8192 projections 1 cm further: {int((fr[:, 0] == 0).sum())}, 3 cm further: {int((fr[:, 1] == 0).sum())} of {len(none)}')
+    np.savez_compressed(f'{OUT}/diag.npz', **out)
     print(f'requests without any valid path: {len(none)}; with a path point where 2048 projections give no legal configuration: {int((pw == 0).any(1).sum())}')
 
 

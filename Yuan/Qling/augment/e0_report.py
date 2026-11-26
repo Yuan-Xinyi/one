@@ -76,7 +76,9 @@ def main():
     rows += [('Try-32', tk[32]), ('Try-128（Best-of-128）', tk[128]), ('候选加到 512', solved[512]), ('候选加到 1024', solved[1024])]
     W.append('### 表 2　各种选起点的办法：完整有效率 A 和参考召回 R_ref（%，括号里是请求数，方括号是按源示范重采样的区间）\n')
     W.append('| 办法 | A，全部 432 个 | R_ref，全部 W_ref | 普通 | 仅大尺度 | 仅远位置 | 联合极端 | 极端合计 |\n|---|---|---|---|---|---|---|---|')
+    selrows = []
     for name, ok in rows:
+        selrows.append((name, rate(ok, wref & extreme, fam, rng)))
         W.append(f'| {name} | {cell(rate(ok, allr, fam, rng), True)} | {cell(rate(ok, wref, fam, rng))} | ' + ' | '.join(cell(rate(ok, wref & (grp == i), fam, rng)) for i in range(4)) + f' | {cell(rate(ok, wref & extreme, fam, rng), True)} |')
         S[name] = dict(A=rate(ok, allr, fam, rng), R_ext=rate(ok, wref & extreme, fam, rng))
     W.append('')
@@ -157,12 +159,16 @@ def main():
             for i, g in enumerate(GROUPS):
                 W.append(f'| {g} | {(g_ == i).sum()} | {(bad & (g_ == i)).sum()} | {(~bad & (g_ == i)).sum()} |')
             S['none'] = nn; S['none_pointwise_gap'] = int(bad.sum())
+            if 'fr_legal' in dg:
+                fr = dg['fr_legal']; L_ = d['len'][dg['pw_req']]; z1, z3 = fr[:, 0] == 0, fr[:, 1] == 0; empty0 = d['pool']['n'][dg['pw_req']] == 0
+                W.append(f"\n- 束搜索在这 {nn} 个请求上停下的位置：平均走到路径的 {100 * np.mean(dg['fr_reach'] / L_):.0f}%（首层就没有节点的 {int((dg['fr_first'] == 0).sum())} 个）。在停下的位置往前 1 cm 和 3 cm 处各做 8192 次投影：往前 1 cm 处一个合法构型都采不到的有 {int(z1.sum())} 个，往前 3 cm 处采不到的有 {int(z3.sum())} 个，两处都能采到的有 {int((~z1 & ~z3).sum())} 个。")
+                S['frontier_none_1cm'] = int(z1.sum()); S['frontier_none_3cm'] = int(z3.sum()); S['frontier_both_legal'] = int((~z1 & ~z3).sum())
         W.append('')
     open(f'{OUT}/tables.md', 'w').write('\n'.join(W) + '\n'); json.dump(S, open(f'{OUT}/summary.json', 'w'), indent=1, ensure_ascii=False, default=lambda o: None if o is None else list(o))
-    figures(d, solved, wref, known, kc); print('\n'.join(W))
+    figures(d, solved, wref, known, kc, selrows); print('\n'.join(W))
 
 
-def figures(d, solved, wref, known, kc):
+def figures(d, solved, wref, known, kc, selrows):
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
     from matplotlib.colors import LinearSegmentedColormap
     SURF, INK, INK2, GRID = '#fcfcfb', '#0b0b0b', '#52514e', '#e4e3df'
@@ -179,7 +185,7 @@ def figures(d, solved, wref, known, kc):
                 for v in range(6):
                     ax.text(v, u, str(M[u, v]), ha='center', va='center', color=SURF if M[u, v] >= 4 else INK, fontsize=9)
             ax.set_xticks(range(6)); ax.set_xticklabels([zh[x] for x in cen]); ax.set_yticks(range(6)); ax.set_yticklabels([f'{a:g}' for a in T.SCALES] if j == 0 else []); ax.tick_params(length=0)
-            ax.set_xticks(np.arange(-0.5, 6), minor=True); ax.set_yticks(np.arange(-0.5, 6), minor=True); ax.grid(which='minor', color=SURF, linewidth=2); ax.tick_params(which='minor', length=0)
+            ax.set_xticks(np.arange(0.5, 5), minor=True); ax.set_yticks(np.arange(0.5, 5), minor=True); ax.grid(which='minor', color=SURF, linewidth=2); ax.tick_params(which='minor', length=0)
             for sp in ax.spines.values():
                 sp.set_visible(False)
             if i == 0:
@@ -187,17 +193,30 @@ def figures(d, solved, wref, known, kc):
             if j == 0:
                 ax.set_ylabel(f'锥 {c}°\n尺度（倍）')
     fig.suptitle('尺度 × 位置：6 个图案里有有效路径的个数', x=0.125, ha='left', fontsize=11, y=0.97); fig.savefig(f'{OUT}/fig_cover.png'); plt.close(fig)
-    # figure 2: K-recall on the extreme requests, one panel per denominator, one line per cone
-    fig, axs = plt.subplots(1, 2, figsize=(9.6, 3.6), sharey=True, gridspec_kw=dict(wspace=0.12)); xs = np.arange(6); col = {'5°': '#2a78d6', '30°': '#eb6834'}; mk = {'5°': 'o', '30°': 's'}
-    for ax, dname in zip(axs, ('W_ref', '任何来源已知可行')):
-        for cname in ('5°', '30°'):
-            y = [np.nan if v is None else v[0] for v in kc[(dname, cname)]]; ax.plot(xs, y, color=col[cname], linewidth=2, marker=mk[cname], markersize=7, markeredgecolor=SURF, markeredgewidth=1.5, label=f'锥 {cname}', solid_capstyle='round')
-            ax.annotate(f'{y[-1]:.0f}', (xs[-1], y[-1]), xytext=(8, 0), textcoords='offset points', va='center', color=INK, fontsize=9); ax.annotate(f'{y[0]:.0f}', (xs[0], y[0]), xytext=(-8, 0), textcoords='offset points', va='center', ha='right', color=INK, fontsize=9)
-        ax.set_xticks(xs); ax.set_xticklabels(['1', '8', '32', '128', '512', '1024']); ax.set_xlabel('候选个数 K'); ax.set_ylim(0, 105); ax.set_xlim(-0.6, 5.6); ax.grid(axis='y', color=GRID, linewidth=1); ax.set_axisbelow(True); ax.tick_params(length=0)
-        for sp in ('top', 'right', 'left'):
-            ax.spines[sp].set_visible(False)
-        ax.set_title(f'分母：{dname}', fontsize=10, loc='left', color=INK)
-    axs[0].set_ylabel('前 K 个候选里有有效路径的请求（%）'); axs[0].legend(frameon=False, loc='lower right'); fig.suptitle('极端请求上的 K–召回', x=0.125, ha='left', fontsize=11, y=1.02); fig.savefig(f'{OUT}/fig_recall.png'); plt.close(fig)
+    # figure 2: left, K-recall of the random order on the extreme requests of W_ref (one line per cone); right, the start rules at 1 and at 8 candidates
+    fig, axs = plt.subplots(1, 2, figsize=(10.4, 3.8), gridspec_kw=dict(wspace=0.42, width_ratios=[1.0, 1.15])); xs = np.arange(6); col = {'5°': '#2a78d6', '30°': '#eb6834'}; mk = {'5°': 'o', '30°': 's'}; ax = axs[0]
+    for cname in ('5°', '30°'):
+        y = [np.nan if v is None else v[0] for v in kc[('W_ref', cname)]]; ax.plot(xs, y, color=col[cname], linewidth=2, marker=mk[cname], markersize=7, markeredgecolor=SURF, markeredgewidth=1.5, label=f'锥 {cname}', solid_capstyle='round')
+        ax.annotate(f'{y[0]:.0f}', (xs[0], y[0]), xytext=(-9, 5 if cname == '30°' else -5), textcoords='offset points', va='center', ha='right', color=INK, fontsize=9)
+    ax.annotate('100', (xs[-1], 100), xytext=(9, 0), textcoords='offset points', va='center', color=INK, fontsize=9)
+    ax.set_xticks(xs); ax.set_xticklabels(['1', '8', '32', '128', '512', '1024']); ax.set_xlabel('按随机次序试的候选个数 K'); ax.set_ylim(0, 105); ax.set_xlim(-0.7, 5.7); ax.grid(axis='y', color=GRID, linewidth=1); ax.set_axisbelow(True); ax.tick_params(length=0)
+    for sp in ('top', 'right', 'left'):
+        ax.spines[sp].set_visible(False)
+    ax.set_ylabel('有有效路径的请求（%）'); ax.legend(frameon=False, loc='lower right'); ax.set_title('前 K 个候选里有有效路径', fontsize=10, loc='left', color=INK)
+    ax = axs[1]; lab = [('Source-IK', 'Source-IK（一个构型）', None), ('随机次序', '随机 1 个（Try-1）', '随机前 8 个（Try-8）'), ('Margin', 'Margin 前 1 个', 'Margin 前 8 个'), ('Preview', 'Preview 前 1 个', 'Preview 前 8 个'),
+                        ('Previous-Critic', 'Previous-Critic 前 1 个（超出其训练范围）', 'Previous-Critic 前 8 个（超出其训练范围）')]; rd = dict(selrows); lab = [x for x in lab if x[1] in rd]; ys = np.arange(len(lab))[::-1]
+    for (name, k1, k8), yy in zip(lab, ys):
+        v1 = rd[k1][0]; v8 = rd[k8][0] if k8 else None
+        if v8 is not None:
+            ax.plot([v1, v8], [yy, yy], color=GRID, linewidth=2, zorder=1, solid_capstyle='round'); ax.plot(v8, yy, marker='s', color='#eb6834', markersize=8, markeredgecolor=SURF, markeredgewidth=1.5, linestyle='none', zorder=3, label='前 8 个' if yy == ys[1] else None)
+            ax.annotate(f'{v8:.1f}', (v8, yy), xytext=(0, 9), textcoords='offset points', ha='center', color=INK, fontsize=8.5)
+        ax.plot(v1, yy, marker='o', color='#2a78d6', markersize=8, markeredgecolor=SURF, markeredgewidth=1.5, linestyle='none', zorder=3, label='前 1 个' if yy == ys[1] else None)
+        ax.annotate(f'{v1:.1f}', (v1, yy), xytext=(0, -14), textcoords='offset points', ha='center', color=INK, fontsize=8.5)
+    ax.set_yticks(ys); ax.set_yticklabels([x[0] for x in lab]); ax.set_xlim(60, 102); ax.set_ylim(-0.7, len(lab) - 0.3); ax.grid(axis='x', color=GRID, linewidth=1); ax.set_axisbelow(True); ax.tick_params(length=0)
+    for sp in ('top', 'right', 'left'):
+        ax.spines[sp].set_visible(False)
+    ax.set_xlabel('有有效路径的请求（%）；横轴从 60 起'); hd, lb_ = ax.get_legend_handles_labels(); od = sorted(range(len(lb_)), key=lambda i: lb_[i]); ax.legend([hd[i] for i in od], [lb_[i] for i in od], frameon=False, loc='lower left', ncol=2); ax.set_title('选起点的办法', fontsize=10, loc='left', color=INK)
+    fig.suptitle('极端请求上的参考召回（分母是 W_ref 里的极端请求）', x=0.07, ha='left', fontsize=11, y=1.03); fig.savefig(f'{OUT}/fig_recall.png'); plt.close(fig)
 
 
 if __name__ == '__main__':

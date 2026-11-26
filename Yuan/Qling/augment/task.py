@@ -110,14 +110,15 @@ def pattern(family, inst, split='dev'):
 class Request:
     """One augmentation request: source pattern, scale a, in-plane rotation psi [deg], centre c (x, y) [m], cone half-angle [deg]."""
 
-    def __init__(self, family, inst, a, c, cone, psi=0.0, split='dev', tool='marker'):
+    def __init__(self, family, inst, a, c, cone, psi=0.0, split='dev', tool='marker', uid=None):
         self.family, self.inst, self.a, self.c, self.cone, self.psi, self.split, self.tool = family, int(inst), float(a), (float(c[0]), float(c[1])), float(cone), float(psi), split, tool
+        self.uid = uid          # identifier of a request with continuous parameters (the grid requests are named by their rounded parameters)
         self.pat = pattern(family, inst, split); self.k = self.a * SC.SRC_DIAM; self.length = self.k * self.pat.length
         cs, sn = math.cos(math.radians(psi)), math.sin(math.radians(psi)); self.R2 = np.array([[cs, -sn], [sn, cs]])
 
     @property
     def id(self):
-        return f'{self.split}-{self.family}{self.inst}-a{self.a:g}-x{self.c[0] / SC.L_REACH:.2f}-y{self.c[1] / SC.L_REACH:+.2f}-r{self.psi:g}-c{self.cone:g}'
+        return self.uid or f'{self.split}-{self.family}{self.inst}-a{self.a:g}-x{self.c[0] / SC.L_REACH:.2f}-y{self.c[1] / SC.L_REACH:+.2f}-r{self.psi:g}-c{self.cone:g}'
 
     def at(self, s):
         """Target points (n,3) and unit tangents (n,3) at arc lengths s [m] of the transformed path."""
@@ -141,6 +142,26 @@ SCALES = (0.5, 1.0, 2.0, 4.0, 6.0, 8.0)
 GRID_X = (0.25, 0.40, 0.55, 0.70, 0.85); GRID_Y = (-0.40, -0.20, 0.0, 0.20, 0.40)
 SRC_CENTRE = (0.55 * SC.L_REACH, 0.0)
 E0_CENTRES = dict(middle=(0.55, 0.0), near=(0.25, 0.0), outer=(0.85, 0.0), left=(0.55, 0.40), right=(0.55, -0.40), corner=(0.85, 0.40))
+
+
+def stream(n, sources, seed=0, cone=15.0, split='dev'):
+    """Request stream of the throughput experiment (plan, section 13): four classes in equal shares, continuous parameters.
+      mild   scale 0.8-1.2, centre within 0.10 L of the source centre        large  scale 4-8, centre within 0.10 L
+      far    scale 0.8-1.2, centre in the main rectangle at least 0.30 L away  both   scale 4-8, far centre
+    In-plane rotation uniform over the full turn in every class; the source uniform among `sources` [(family, instance), ...].
+    Returns the requests and their class indices (0 mild, 1 large, 2 far, 3 both)."""
+    rng = np.random.default_rng([seed, 20261126]); out = []; cls = rng.integers(0, 4, n); L = SC.L_REACH
+    for i in range(n):
+        f, inst = sources[rng.integers(len(sources))]; a = rng.uniform(4.0, 8.0) if cls[i] in (1, 3) else rng.uniform(0.8, 1.2)
+        if cls[i] in (2, 3):
+            while True:
+                c = (rng.uniform(GRID_X[0], GRID_X[-1]) * L, rng.uniform(GRID_Y[0], GRID_Y[-1]) * L)
+                if math.hypot(c[0] - SRC_CENTRE[0], c[1] - SRC_CENTRE[1]) >= 0.30 * L:
+                    break
+        else:
+            r, th = 0.10 * L * math.sqrt(rng.uniform()), rng.uniform(0, 2 * math.pi); c = (SRC_CENTRE[0] + r * math.cos(th), SRC_CENTRE[1] + r * math.sin(th))
+        out.append(Request(f, inst, a, c, cone, psi=rng.uniform(-180.0, 180.0), split=split, uid=f'{split}-stream{seed}-{i:06d}'))
+    return out, cls
 
 
 def e1_requests():

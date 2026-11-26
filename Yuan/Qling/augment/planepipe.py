@@ -15,10 +15,19 @@ verdict: 'valid' | 'no start class' (no trial made) | 'no start' (class present,
 | 'failed' (k_max trials made).  A path that leaves the area of the table is handed to the sequential pipeline of
 augment/fastpipe.py (field outside=True).  The table is general preprocessing (per tool, plane and cone); its build time is
 reported apart.
+table: 'plane' (the tables of augment/plane.py over the whole plane) or 'radial' (third version: the radial table of
+augment/radial.py for the return rule and the class starts, and the sheets whose anchors were sampled without the plane table);
+default from the environment variable AUG_TABLE.
+Switches for the ablations (augment/e4.py): jump (order the sheets by the change of configuration around the path, default with
+ret='point'), sheet_src (another sheets file), noreturn (no request is returned without a trial), grow (tolerance of the return
+rule in cells or bins); stepper options (ascent=False: no margin rule, layer=False: no correction layer) pass through **par.
 """
 import time
 import numpy as np
-from . import scene as SC, verify as V, plane as PL, fastpipe as FP, sheets as SH
+import os
+from . import scene as SC, verify as V, plane as PL, fastpipe as FP, sheets as SH, radial as RD
+
+TABLE = os.environ.get('AUG_TABLE', 'plane')          # 'plane': the tables of augment/plane.py (first and second version); 'radial': the radial table of augment/radial.py (third version)
 
 ORDER = (3, 1, 2, 0)          # classes with joint 6 positive first (class = 2 * [q2 > 0] + [q6 > 0])
 LO, UP = np.asarray(SC.LMT_LO, float), np.asarray(SC.LMT_UP, float); MID, HALF = (LO + UP) / 2, (UP - LO) / 2
@@ -49,23 +58,27 @@ def starts(fast, pl, p0, cone, classes, cap=50, rule='q4'):
     return np.concatenate(out) if out else np.zeros((0, 7))
 
 
-def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, ret='class', verify=True, tol_pos=0.003, verifier=None, **par):
+def solve(fast, req, k_max=1, h=PL.H, grow=None, rule='q4', sheets=False, ret='class', verify=True, tol_pos=0.003, verifier=None, table=None, jump=None, sheet_src=None, noreturn=False, **par):
     tool = getattr(req, 'tool', 'marker'); level = getattr(req, 'level', None) if tool != 'marker' else None; dr = req.dir if level == 'C4' else None          # a request with a constraint level (augment/plate.py): its own table and sheets
-    t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; pl = PL.load(req.cone, h, tool, level); out = dict(valid=False, verdict='failed', attempts=0, starts=0, path=None, complete_invalid=0, t_start=0.0, t_trial=0.0, t_verify=0.0)
-    if not pl.cells(P)[2].all() and tool != 'marker':
+    rad = (TABLE if table is None else table) == 'radial'; src = 'radial' if rad else 'plane'; grow = (RD.GROW if rad else 1) if grow is None else grow          # tolerance of the return rule: one cell of the plane table, RD.GROW bins of the radial table
+    t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; pl = RD.load(req.cone, tool, level) if rad else PL.load(req.cone, h, tool, level); out = dict(valid=False, verdict='failed', attempts=0, starts=0, path=None, complete_invalid=0, t_start=0.0, t_trial=0.0, t_verify=0.0)
+    inside = pl.inside(P) if rad else bool(pl.cells(P)[2].all()); step = dict(par)
+    if not step.pop('ascent', True):
+        step['rule'] = 'none'
+    if not inside and tool != 'marker':
         out.update(verdict='outside', t_lookup=time.perf_counter() - t0, t_total=time.perf_counter() - t0); return out
-    if not pl.cells(P)[2].all():
-        o = FP.solve(fast, req, verify=verify, tol_pos=tol_pos, verifier=verifier, ik_iters=50, **par); o.update(outside=True, verdict='valid' if o['valid'] else 'failed', starts=o['candidates'], t_lookup=o['t_seed'], t_start=o['t_project']); return o
+    if not inside:
+        o = FP.solve(fast, req, verify=verify, tol_pos=tol_pos, verifier=verifier, ik_iters=50, **step); o.update(outside=True, verdict='valid' if o['valid'] else 'failed', starts=o['candidates'], t_lookup=o['t_seed'], t_start=o['t_project']); return o
     com, hv = pl.classes(P, 0)
     if not com.any() and grow:
         com, hv = pl.classes(P, grow)
     out['t_lookup'] = time.perf_counter() - t0
-    if (not com.any()) if ret == 'class' else (not hv.any(1).all()):          # ret='class': no class in every visited cell; ret='point': some visited cell without a legal configuration of any class
+    if not noreturn and ((not com.any()) if ret == 'class' else (not hv.any(1).all())):          # ret='class': no class in every visited cell; ret='point': some visited cell without a legal configuration of any class
         out.update(verdict='no start class', t_total=time.perf_counter() - t0); return out
     share = hv.mean(0)          # share of the visited cells in which each class is present
     ta = time.perf_counter(); q0 = np.zeros((0, 7)); out['sheets'] = 0
     if sheets:          # the sheets that reach every cell of the path, largest smallest margin along the path first; their configuration in the first cell is carried onto the first point
-        _, _, qs = SH.load(req.cone, tool, level).query(P, k=1 if k_max == 1 else 64, partial=ret == 'point', jump=ret == 'point'); out['sheets'] = len(qs)
+        _, _, qs = SH.load(req.cone, tool, level, sheet_src or src).query(P, k=1 if k_max == 1 else 64, partial=ret == 'point', jump=(ret == 'point') if jump is None else jump); out['sheets'] = len(qs)
         if len(qs) > 1:          # further attempts: only sheets whose start differs from the ones already taken (0.1 rad in some joint)
             keep = [0]
             for a in range(1, len(qs)):
@@ -75,12 +88,13 @@ def solve(fast, req, k_max=1, h=PL.H, grow=1, rule='q4', sheets=False, ret='clas
         if len(qs):
             z = np.stack([fast.pack(x)['z'] for x in qs]); q, ok = fast.project(qs, P[0], z, req.cone, max_iters=50, dir=dr); q0 = q[ok]
     if len(q0) < k_max:
-        q0 = np.concatenate([q0, starts(fast, pl, P[0], req.cone, [a for a in ORDER if com[a]] if com.any() else [int(a) for a in np.argsort(-share) if share[a] > 0], rule=rule)])
+        order = [a for a in ORDER if com[a]] if com.any() else [int(a) for a in np.argsort(-share) if share[a] > 0]
+        q0 = np.concatenate([q0, RD.starts(fast, pl, P[0], req.cone, order, rule=rule, margin=margin) if rad else starts(fast, pl, P[0], req.cone, order, rule=rule)])
     out['t_start'] = time.perf_counter() - ta; out['starts'] = len(q0)
     if len(q0) == 0:
         out.update(verdict='no start', t_total=time.perf_counter() - t0); return out
     for q in q0[:k_max]:
-        ta = time.perf_counter(); t, so, qo, st = fast.rollout(S, P, req.cone, q, dir=dr, **par); out['t_trial'] += time.perf_counter() - ta; out['attempts'] += 1
+        ta = time.perf_counter(); t, so, qo, st = fast.rollout(S, P, req.cone, q, dir=dr, **step); out['t_trial'] += time.perf_counter() - ta; out['attempts'] += 1
         if t == 0:
             if verify:
                 ta = time.perf_counter(); v = (V.verify if verifier is None else verifier.verify)(req, so, qo, tol_pos=tol_pos); out['t_verify'] += time.perf_counter() - ta

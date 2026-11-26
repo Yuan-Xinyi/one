@@ -30,9 +30,9 @@ def _solve(r):
 def _init():
     _S['f'] = F.Fast(); _S['v'] = FV.FastVer(); FP.table()
     if PIPE != 'try':
-        PL.load(15.0)
+        PP.RD.load(15.0) if PP.TABLE == 'radial' else PL.load(15.0)
     if PIPE.startswith('sheet'):
-        PP.SH.load(15.0)
+        PP.SH.load(15.0, src=PP.TABLE)
     _solve(T.Request('s_curve', 0, 1.0, T.SRC_CENTRE, 15.0))          # load and warm up
 
 
@@ -58,7 +58,7 @@ def main():
              by_class={c: dict(n=int((cls == k).sum()), valid=int(valid[cls == k].sum()), attempts=float(att[cls == k].mean()), lat50=float(np.median(lat[cls == k])), lat95=float(np.percentile(lat[cls == k], 95)), cpu=float(lat[cls == k].sum()),
                                  length=float(np.mean([reqs[i].length for i in np.nonzero(cls == k)[0]]))) for k, c in enumerate(CLASSES)},
              prefix={str(m): dict(t=float(np.max(done[:m])), valid=int(valid[:m].sum())) for m in (1, 10, 100, 1000, 10000) if m <= n} if nw == 1 else None)
-    tag = '' if PIPE == 'try' else f'_{PIPE}'; S['pipe'] = PIPE; np.savez_compressed(f'{OUT}/throughput_{n}_{nw}{tag}.npz', valid=valid, attempts=att, t=lat, cls=cls, verdict=np.array([d['verdict'] for d in res])); json.dump(S, open(f'{OUT}/throughput_{n}_{nw}{tag}.json', 'w'), indent=1, ensure_ascii=False); ms = lambda x: f'{1e3 * x:.1f}'
+    tag = '' if PIPE == 'try' else f'_{PIPE}' + ('_radial' if PP.TABLE == 'radial' else ''); S['pipe'] = PIPE; np.savez_compressed(f'{OUT}/throughput_{n}_{nw}{tag}.npz', valid=valid, attempts=att, t=lat, cls=cls, verdict=np.array([d['verdict'] for d in res])); json.dump(S, open(f'{OUT}/throughput_{n}_{nw}{tag}.json', 'w'), indent=1, ensure_ascii=False); ms = lambda x: f'{1e3 * x:.1f}'
     with open(f'{OUT}/throughput_{n}_{nw}{tag}.md', 'w') as fh:
         fh.write(f'{n} 个请求，{nw} 个进程（每个 1 个线程）。加载和预热 {t_load:.2f} 秒（不计入下面的时间）。队列墙钟 {wall:.2f} 秒：有效输出 {valid.sum()} 条，每秒 {valid.sum() / wall:.0f} 条有效输出、{n / wall:.0f} 个请求；'
                  f'完整尝试 {att.sum()} 次，接受率（有效 / 尝试）{100 * valid.sum() / max(att.sum(), 1):.1f}%。抽查的 {len(chk)} 条有效路径在参考验证器里通过 {agree} 条。\n\n')

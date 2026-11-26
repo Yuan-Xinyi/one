@@ -35,10 +35,10 @@ def seeds(req, block=0, seed=0, shrink=0.9):
     perm = rng.permutation(N_SEED); return Tq[ids.reshape(-1)][perm], np.repeat(d, k, 0)[perm], p0
 
 
-def solve(fast, req, k_max=128, n_block=1, budget=None, verify=True, tol_pos=0.003, verifier=None, ik_iters=None, **par):
+def solve(fast, req, k_max=128, n_block=1, budget=None, verify=True, tol_pos=0.003, verifier=None, ik_iters=None, seed=0, **par):
     t0 = time.perf_counter(); S = req.sample(); P = req.at(S)[0]; out = dict(valid=False, attempts=0, candidates=0, projections=0, path=None, complete_invalid=0, t_seed=0.0, t_project=0.0, t_trial=0.0, t_verify=0.0); seen = set()
     for b in range(n_block):
-        ta = time.perf_counter(); sd, zz, p0 = seeds(req, b); out['t_seed'] += time.perf_counter() - ta
+        ta = time.perf_counter(); sd, zz, p0 = seeds(req, b, seed); out['t_seed'] += time.perf_counter() - ta
         for a in range(0, N_SEED, CHUNK):
             ta = time.perf_counter(); q, ok = fast.project(sd[a:a + CHUNK], p0, zz[a:a + CHUNK], req.cone, max_iters=ik_iters); out['t_project'] += time.perf_counter() - ta; out['projections'] += len(q)
             for j in np.nonzero(ok)[0]:

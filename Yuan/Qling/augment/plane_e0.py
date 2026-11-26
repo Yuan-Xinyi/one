@@ -1,7 +1,8 @@
 """The table pipeline (augment/planepipe.py) on the requests of a set against the sequential Try-K pipeline on the lean core
 (runs/<set>/fast_cap50.npz) and the reference result (runs/<set>/trial.npz): requests solved with one attempt and with at most
 k attempts, requests returned without a trial, time per request.
-    python -m augment.plane_e0 [h] [rule] [sheets] [ret]          # -> runs/<set>/plane_h<mm>_<rule>[_sheets][_<ret>].json, .npz
+    python -m augment.plane_e0 [h] [rule] [sheets] [ret]          # -> runs/<set>/plane_h<mm>_<rule>[_sheets][_<ret>][_radial].json, .npz
+AUG_TABLE=radial: the third version (radial table, augment/radial.py).
 """
 import json, os, pickle, sys, time, collections
 import numpy as np
@@ -11,13 +12,13 @@ SET = os.environ.get('AUG_SET', 'e0'); OUT = os.path.join(os.path.dirname(__file
 
 
 def main():
-    h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; ret = sys.argv[4] if len(sys.argv) > 4 else 'class'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '') + ('' if ret == 'class' else f'_{ret}')
-    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests)[SET](); os.makedirs(OUT, exist_ok=True)
+    h = float(sys.argv[1]) if len(sys.argv) > 1 else PL.H; rule = sys.argv[2] if len(sys.argv) > 2 else 'q4'; sh = len(sys.argv) > 3 and sys.argv[3] == 'sheets'; ret = sys.argv[4] if len(sys.argv) > 4 else 'class'; tag = f'plane_h{round(1e3 * h)}_{rule}' + ('_sheets' if sh else '') + ('' if ret == 'class' else f'_{ret}') + ('_radial' if PP.TABLE == 'radial' else '') + (f'_s{PP.RD.SEED}' if PP.RD.SEED else '')
+    rq = dict(e0=T.e0_requests, e1=T.e1_requests, e1rot=T.e1rot_requests, e1b=T.e1b_requests, e1b5=lambda: T.e1b_cone_requests(5.0), e1b30=lambda: T.e1b_cone_requests(30.0))[SET](); os.makedirs(OUT, exist_ok=True)
     ref = np.load(f'{OUT}/trial.npz')['valid'].any(1) if os.path.exists(f'{OUT}/trial.npz') else np.zeros(len(rq), bool); f = F.Fast(); fv = FV.FastVer()
     for c in sorted({r.cone for r in rq}):
-        PL.load(c, h)
+        PP.RD.load(c) if PP.TABLE == 'radial' else PL.load(c, h)
         if sh:
-            PP.SH.load(c)
+            PP.SH.load(c, src=PP.TABLE)
     tried = int(ref.sum()); src = dict(try128=tried)
     if os.path.exists(f'{OUT}/fast_cap50.npz'):          # sequential trying on the lean core: its verified paths count as known feasible too
         w = np.load(f'{OUT}/fast_cap50.npz')['valid']; src['sequential_lean'] = int(w.sum()); ref = ref | w

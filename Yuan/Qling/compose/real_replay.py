@@ -126,6 +126,7 @@ class Rollout:
         self.reason = torch.zeros(B, dtype=torch.long, device=dev)          # 1 joint limit, 2 self-collision, 3 position lag, 4 orientation lag
         self.kfail = torch.full((B,), -1, dtype=torch.long, device=dev); self.qd = None
         self.min_res = torch.full((B,), 9.0, device=dev, dtype=F64); self.min_w = torch.full((B,), 9.0, device=dev, dtype=F64)
+        self.n_clip = torch.zeros(B, dtype=torch.long, device=dev)          # sub-steps in which a followed joint command was cut by the box (follow)
 
     def step(self, k, a_fn, viable, pad=0.0):
         """One control period k -> k + 1 for the rows that are still running; a_fn(q, n, w) -> wanted null-space speed."""
@@ -145,16 +146,44 @@ class Rollout:
             a = a_fn(self.q, n, w); ok = a_lo <= a_hi
             v = torch.where(ok.unsqueeze(1), t + torch.minimum(torch.maximum(a, a_lo), a_hi).unsqueeze(1) * n, torch.minimum(torch.maximum(t, L), U))
             v = torch.minimum(torch.maximum(v, torch.maximum(-rob.qd, self.qd - rob.qdd * H)), torch.minimum(rob.qd, self.qd + rob.qdd * H))
-            qn = self.q + H * v; self.q = torch.where(run.unsqueeze(1), qn, self.q); self.qd = torch.where(run.unsqueeze(1), v, self.qd)
-            p, R, _, _ = rob.kin.tcp_fk_jac(self.q); s1 = (j + 1) / SUB
-            ep = (p0 + s1 * (p1 - p0) - p).norm(dim=1); er = so3_log((so3_exp(s1 * wrel) @ R0) @ R.transpose(1, 2)).norm(dim=1)
-            res = (1 - ((self.q - rob.mid) / rob.half).abs()).amin(1); mc = rob.coll.min_margin(rob.kin.link_transforms(self.q)).to(F64)
-            for i_, tau in enumerate(TAUS):
-                hit = run & (ep > tau) & (self.t_lag[:, i_] < 0); self.t_lag[:, i_] = torch.where(hit, torch.full_like(self.t_lag[:, i_], k), self.t_lag[:, i_])
-            self.max_lag = torch.where(run, torch.maximum(self.max_lag, ep), self.max_lag)
-            why = torch.where(res < 0, 1, torch.where(mc < 0, 2, torch.where(er > TOL_R, 4, torch.where(ep > self.tol_p, 3, 0))))
-            new = run & (why > 0); self.reason[new] = why[new]; self.kfail[new] = k; self.alive &= ~new; run = run & ~new
-            self.min_res = torch.where(run, torch.minimum(self.min_res, res), self.min_res); self.min_w = torch.where(run, torch.minimum(self.min_w, w), self.min_w)
+            s1 = (j + 1) / SUB; run = self._advance(run, v, k, p0 + s1 * (p1 - p0), so3_exp(s1 * wrel) @ R0, w)
+        return True
+
+    def _advance(self, run, v, k, tp, tR, w):
+        """One sub-step with the joint velocity v, then the failure criteria against the target (tp, tR); returns the rows still running."""
+        rob = self.rob; self.q = torch.where(run.unsqueeze(1), self.q + H * v, self.q); self.qd = torch.where(run.unsqueeze(1), v, self.qd)
+        p, R, _, _ = rob.kin.tcp_fk_jac(self.q)
+        ep = (tp - p).norm(dim=1); er = so3_log(tR @ R.transpose(1, 2)).norm(dim=1)
+        res = (1 - ((self.q - rob.mid) / rob.half).abs()).amin(1); mc = rob.coll.min_margin(rob.kin.link_transforms(self.q)).to(F64)
+        for i_, tau in enumerate(TAUS):
+            hit = run & (ep > tau) & (self.t_lag[:, i_] < 0); self.t_lag[:, i_] = torch.where(hit, torch.full_like(self.t_lag[:, i_], k), self.t_lag[:, i_])
+        self.max_lag = torch.where(run, torch.maximum(self.max_lag, ep), self.max_lag)
+        why = torch.where(res < 0, 1, torch.where(mc < 0, 2, torch.where(er > TOL_R, 4, torch.where(ep > self.tol_p, 3, 0))))
+        new = run & (why > 0); self.reason[new] = why[new]; self.kfail[new] = k; self.alive &= ~new; run = run & ~new
+        self.min_res = torch.where(run, torch.minimum(self.min_res, res), self.min_res); self.min_w = torch.where(run, torch.minimum(self.min_w, w), self.min_w)
+        return run
+
+    def targets(self, k):
+        """Target poses of the SUB sub-steps of period k: positions (B, SUB, 3), rotations (B, SUB, 3, 3)."""
+        kk = torch.full_like(self.ln, k).clamp(max=self.P.shape[1] - 2)
+        p0, p1 = self.P[self.ar, kk].to(F64), self.P[self.ar, kk + 1].to(F64); R0, R1 = self.Rm[self.ar, kk].to(F64), self.Rm[self.ar, kk + 1].to(F64); wrel = so3_log(R1 @ R0.transpose(1, 2))
+        return torch.stack([p0 + (j + 1) / SUB * (p1 - p0) for j in range(SUB)], 1), torch.stack([so3_exp((j + 1) / SUB * wrel) @ R0 for j in range(SUB)], 1)
+
+    def follow(self, k, qc):
+        """One control period for rows that follow joint position commands qc (B, SUB, 7), one per sub-step (the output of a per-instant
+        inverse-kinematics solver), executed inside the same velocity-acceleration box and judged by the same criteria."""
+        rob = self.rob; run = self.alive & ~self.done & (k + 1 < self.ln)
+        self.done |= self.alive & (k + 1 >= self.ln)
+        if not bool(run.any()):
+            return False
+        tp, tR = self.targets(k); qc = torch.minimum(torch.maximum(qc, rob.lo + 1e-9), rob.hi - 1e-9)      # a command on a joint limit is not a violation
+        for j in range(SUB):
+            w = rob.kine(self.q)[3].norm(dim=1); v = (qc[:, j] - self.q) / H
+            if self.qd is None:
+                self.qd = torch.minimum(torch.maximum(v, -rob.qd), rob.qd)          # the arm is already moving at the first instant
+            vc = torch.minimum(torch.maximum(v, torch.maximum(-rob.qd, self.qd - rob.qdd * H)), torch.minimum(rob.qd, self.qd + rob.qdd * H))
+            self.n_clip = self.n_clip + (run & ((vc - v).abs().amax(1) > 1e-9)).long()
+            run = self._advance(run, vc, k, tp[:, j], tR[:, j], w)
         return True
 
 

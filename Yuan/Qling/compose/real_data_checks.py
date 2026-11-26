@@ -70,3 +70,29 @@ big = (e_ik > 0.02) | (r_ik > math.radians(5)); epb = np.zeros(E, bool); np.logi
 res = np.minimum(q - np.array(LIM['panda'][0]), np.array(LIM['panda'][1]) - q).min(1)
 print(f'   episodes with such a frame: {int(epb.sum())} of {E} (successful {int((epb & succ).sum())}/{int(succ.sum())}, unsuccessful {int((epb & ~succ).sum())}/{int((~succ).sum())}); on those frames the distance to the nearest Panda joint limit is median {np.median(res[big]):.3f} rad (all frames {np.median(res):.3f})')
 print(f'   frames within 0.35 rad of a Panda joint limit: {np.mean(res < 0.35) * 100:.1f}%; episodes that ever get there: {np.mean([res[first[i]:first[i] + length[i]].min() < 0.35 for i in range(E)]) * 100:.1f}%')
+# the same with the limits of the model assigned to each episode (Panda for the undetermined sites), and what limits the resolver on the frames where it gave up
+mod_f = model[ep_of]; lo_f = np.where((mod_f == 'fr3')[:, None], np.array(LIM['fr3'][0]), np.array(LIM['panda'][0])); hi_f = np.where((mod_f == 'fr3')[:, None], np.array(LIM['fr3'][1]), np.array(LIM['panda'][1]))
+resj = np.minimum(q - lo_f, hi_f - q); resm = resj.min(1); near = resj.argmin(1); sat = np.abs(qc - q).max(1) >= 0.199
+print(f'   with the limits of the assigned model: frames within 0.35 rad of a joint limit {np.mean(resm < 0.35) * 100:.1f}% (Panda / undetermined episodes {np.mean(resm[mod_f != "fr3"] < 0.35) * 100:.1f}%, FR3 episodes {np.mean(resm[mod_f == "fr3"] < 0.35) * 100:.1f}%); '
+      f'episodes that ever get there: {np.mean([resm[first[i]:first[i] + length[i]].min() < 0.35 for i in range(E)]) * 100:.1f}%')
+print(f'   on the {int(big.sum())} frames where the resolver gave up more than 2 cm: within 0.35 rad of a limit {np.mean(resm[big] < 0.35) * 100:.1f}% (nearest joint, 1-7: {np.bincount(near[big & (resm < 0.35)], minlength=7).tolist()}); '
+      f'joint target at the 0.2 rad step cap {np.mean(sat[big]) * 100:.1f}%; either {np.mean((resm[big] < 0.35) | sat[big]) * 100:.1f}%; on all frames: cap {np.mean(sat) * 100:.1f}%')
+
+# ---- 2b. the recorded joint trajectories, followed as joint commands through the criteria code of the replay itself (Rollout.follow)
+import compose.real_measure as rm
+print('2b. recorded joint trajectories as joint commands through the replay (limits as used: speed table x 1.05, acceleration 30 rad/s^2)')
+for m in ('panda', 'fr3'):
+    eps = [i for i in range(E) if length[i] >= 30 and (model[i] == 'fr3') == (m == 'fr3')]; rows = rm.build(rob[m], z, eps, ['rec'], True); n = len(eps); Tm = rows['P'].shape[1]
+    Qc = np.zeros((n, (Tm - 1) * rr.SUB, 7))
+    for r, i in enumerate(eps):
+        a = q[first[i]:first[i] + length[i]]; a = np.concatenate([a, np.repeat(a[-1:], Tm - len(a), 0)])
+        for j in range(rr.SUB):
+            Qc[r, j::rr.SUB] = a[:-1] + (j + 1) / rr.SUB * (a[1:] - a[:-1])
+    ro = rr.Rollout(rob[m], rows['P'], rows['Rm'], rows['ln'], rr.T(rows['q0']), 0.05); qc = rr.T(Qc)
+    with torch.no_grad():
+        for k in range(int(rows['ln'].max()) - 1):
+            if not ro.follow(k, qc[:, k * rr.SUB:(k + 1) * rr.SUB]):
+                break
+    ok = ro.alive.cpu().numpy(); lag = ro.max_lag.cpu().numpy(); t1 = (ro.t_lag[:, 0] < 0).cpu().numpy()
+    print(f'   {m}: {int(ok.sum())}/{n} episodes pass (5 cm), {int((ok & t1).sum())}/{n} stay within 1 cm; reasons of the others {np.bincount(ro.reason.cpu().numpy(), minlength=5)[1:].tolist()} (joint limit, self-collision, position, orientation); '
+          f'largest lag median/max {np.median(lag) * 1e3:.2f}/{lag.max() * 1e3:.2f} mm; episodes with a sub-step cut by the box: {int((ro.n_clip > 0).sum())}')

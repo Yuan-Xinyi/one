@@ -20,6 +20,8 @@ from collections import deque
 import numpy as np
 from . import scene as SC, fast as F, plane as PL
 
+PREFER = float(os.environ['AUG_SHEET_PREFER']) if 'AUG_SHEET_PREFER' in os.environ else None          # development switch of augment/dev_consist.py (None: the rule of the formal runs)
+
 OUT = PL.OUT; HS = 0.02; A, E = 6, 2; NJ = 64
 _S = {}
 LO, UP = np.asarray(SC.LMT_LO, float), np.asarray(SC.LMT_UP, float); MID, HALF = (LO + UP) / 2, (UP - LO) / 2
@@ -102,6 +104,7 @@ class Sheets:
     def __init__(self, cone, tool='marker', level=None, src='plane'):
         z = np.load(fname(cone, tool, level, src)); self.reached = z['reached']; n, self.nx, self.ny = self.reached.shape; self.R = self.reached.reshape(n, -1); self.Q = z['Q'].reshape(n, -1, 7); self.M = z['margin'].reshape(n, -1); self.cls = z['cls']
         xs, ys = PL.grid(HS); self.x0 = xs[0] - HS / 2; self.y0 = ys[0] - HS / 2
+        self.rank = np.argsort(np.argsort(-self.R.sum(1), kind='stable'), kind='stable')          # rank of each sheet by the number of cells it reaches (0 = the largest sheet)
         # per sheet and cell: the largest change of the configuration to a reached four-neighbour (0 where there is none)
         Q4 = z['Q']; R = self.reached; J = np.zeros(R.shape, np.float32)
         d = np.abs(Q4[:, 1:] - Q4[:, :-1]).max(-1) * (R[:, 1:] & R[:, :-1]); J[:, 1:] = np.maximum(J[:, 1:], d); J[:, :-1] = np.maximum(J[:, :-1], d)
@@ -117,6 +120,8 @@ class Sheets:
         c = i * self.ny + j; u = np.unique(c); Ru = self.R[:, u]; cov = np.nonzero(Ru.all(1))[0]
         if len(cov):
             s = self.M[cov][:, u].min(1)
+            if PREFER is not None:          # fixed order instead of the largest margin: among the sheets whose smallest margin along the path is at least PREFER times the best one's, the sheet reaching the most cells first, so that neighbouring requests take the same sheet
+                keep = np.nonzero(s >= PREFER * s.max())[0]; o = keep[np.argsort(self.rank[cov[keep]], kind='stable')][:k]; return cov[o], s[o], self.Q[cov[o], c[0]].astype(np.float64)
             if not jump:
                 o = np.argsort(-s)[:k]; return cov[o], s[o], self.Q[cov[o], c[0]].astype(np.float64)
             o = np.argsort(-s)[:NJ]          # jump=True: among the NJ sheets with the largest smallest margin, the one whose configuration changes least between neighbouring cells around the path first

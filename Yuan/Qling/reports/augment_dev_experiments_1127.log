@@ -45,3 +45,21 @@ queue: 4967 requests, returned without a trial 354; ordinary first trial valid 4
 
 7  fourth version of the stepper on the development sets (m_safe 0.05, no margin rule at C3/C4; tables rebuilt): see reports/augment_overnight_settings_1127_zh.md, section 10.
    With the recheck after the Newton correction switched on as well (first variant tried): queue of 10000 with 4 processes: sequential 9322 valid, 75.9 s wall (version 3: 9311, about 56 s); one attempt 9278, 17.0 s; up to 8: 9338, 19.5 s; records in augment/runs/v4_recheck/.
+
+neighbour consistency (dev, 1422 requests, 1386 adjacent pairs 1 cm apart; valid requests: table1 1401, table8 1405, seq 1404)
+  method   pairs  D median  D p90   share D>0.2 | start: median  share>0.2 | raw D: share>0.2 | common pairs (1364): D median  share D>0.2
+  table1    1365  0.386    2.942    51.1 %     |  0.417    51.1 %   |   51.1 %      |  0.386    51.1 %
+  table8    1369  0.386    2.940    51.1 %     |  0.431    51.2 %   |   51.1 %      |  0.386    51.1 %
+  seq       1368  2.485    3.025    98.7 %     |  2.485    99.5 %   |   98.7 %      |  2.482    98.7 %
+  scale 1: table1 56.9 % of 462, table8 56.9 % of 462, seq 98.1 % of 462
+  scale 2: table1 50.0 % of 462, table8 50.0 % of 462, seq 99.4 % of 462
+  scale 4: table1 46.0 % of 441, table8 46.3 % of 445, seq 98.6 % of 444
+
+fixed order of the sheets (dev): rho, lines: valid / pairs / share D>0.2 / share D<0.05, stream of 4000: valid with one attempt, time
+  rho formal rule: lines 1401 / 1365 /  51.1 % /  47.2 %   stream 3647 valid, 19.7 s
+  rho           1: lines 1400 / 1364 /  51.1 % /  47.0 %   stream 3650 valid, 19.5 s
+  rho         0.9: lines 1399 / 1363 /  18.0 % /  81.4 %   stream 3649 valid, 19.4 s
+  rho        0.75: lines 1400 / 1364 /  13.9 % /  84.5 %   stream 3646 valid, 19.1 s
+  rho         0.5: lines 1399 / 1363 /   9.3 % /  88.0 %   stream 3638 valid, 18.8 s
+  rho        0.25: lines 1399 / 1363 /   7.7 % /  86.4 %   stream 3631 valid, 19.1 s
+  rho           0: lines 1380 / 1331 /   4.2 % /  86.2 %   stream 3489 valid, 17.3 s

@@ -106,6 +106,7 @@
 \newcommand{\rev}[1]{\textcolor{bleudefrance}{#1}}
 \newcommand{\limebox}[1]{\setlength{\fboxsep}{0pt}{\colorbox{lime}{#1}}}
 \newcommand{\pinkbox}[1]{\setlength{\fboxsep}{0pt}{\colorbox{pink}{#1}}}
+\newcommand{\graybox}[1]{\setlength{\fboxsep}{0pt}{\colorbox{gray!30}{#1}}}
 
 % hyperref last
 \usepackage[bookmarks=true, colorlinks=true, allcolors=blue]{hyperref}
@@ -121,7 +122,7 @@
 \begin{document}
 
 % paper title
-\title{Demonstration Augmentation\\at Extreme Scale and Location\\by Looking Up the Start Configuration}
+\title{Demonstration Augmentation across the Workspace\\and across Constraints\\by Selecting the Start Configuration}
 
 % You will get a Paper-ID when submitting a pdf file to the conference system
 \author{Author Names Omitted for Anonymous Review. Paper-ID [add your ID here]}
@@ -129,201 +130,218 @@
 \maketitle
 
 \begin{abstract}
-Turning one demonstration into many by transforming its geometry is an efficient source of robot data. However, existing generators move a task by tens of centimeters, scale it by at most 1.4, and leave the kinematics of the arm to the executing controller. This paper studies demonstration augmentation at extreme scale and location. A tool path demonstrated once is scaled by a factor of 0.5 to 8 and placed anywhere on the work surface, and every variant must come with a joint trajectory that passes an independent verifier. We hypothesize that the start configuration of the arm decides whether a variant is completed, and that the feasible variants and their starts are determined by the footprint of the transformed path rather than by the demonstrated pattern. These hypotheses lead to a generator that precomputes an existence table of legal configurations and a set of continuous configuration families once per tool and surface, before any demonstration is seen. Each request is then answered by a lookup, one run of a local controller, and one verification. In preliminary experiments with a 7-DoF manipulator on 10,800 requests from 72 test patterns, the first looked-up start completes 98.4\% of the requests known to be feasible in 3.8~ms per request, whereas the demonstrated posture completes 70.8\%. Moreover, 1,524 requests are answered as infeasible without a trial, and none of them has a solution according to two independent reference solvers. Finally, we hypothesize that this range carries over to trained policies and plan the experiments to test it.
+Turning one demonstration into many by transforming its geometry is an efficient source of robot data. However, existing generators copy the demonstrated end-effector motion and leave the kinematics of the arm to the executing controller, which confines the variants to the neighborhood of the demonstration and to its constraint. This paper studies demonstration augmentation across the workspace and across constraints for tool paths on a surface. A path demonstrated once is requested at a size of 5\% to 80\% of the reach of the arm, anywhere on the work surface, and under a constraint that may differ from the demonstrated one, and every variant must come with a joint trajectory that passes an independent verifier. We hypothesize that the start configuration of the arm decides whether a variant is completed, and that the feasible variants and their starts are determined by the footprint of the requested path and by the requested constraint rather than by the demonstration. These hypotheses lead to a generator that takes the path and the constraint as the request and selects the start configuration from tables built once per tool and constraint. In preliminary experiments with a 7-DoF manipulator, the official implementations of MimicGen and CP-Gen complete 54.4\% and 60.9\% of the requests known to be feasible, whereas the proposed generator completes 98.2\% and adds 3.8~ms per request. When the requested constraint is tighter than the demonstrated one, the two baselines complete at most 16.2\%, whereas the proposed generator completes at least 98.8\% at every constraint level. Policies trained on the generated data complete 76\% of held-out requests that combine a large size and a far location, against 31\% with conventional augmentation.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
 
 \section{Introduction}
 
-The cost of imitation learning is dominated by the collection of demonstrations. A widely adopted remedy is to turn one human demonstration into many by transforming its geometry. Object-centric segments of the demonstration are moved together with the objects~\cite{mandlekar2023mimicgen,garrett2024skillmimicgen}, end-effector actions and observations are edited directly~\cite{xue2025demogen}, or keypoint constraints are preserved under changes of object pose and size~\cite{lin2025constraint}. The spatial range of the generated data matters because visuomotor policies succeed only near the configurations covered by their training data~\cite{xue2025demogen}. For tool tasks on a surface, such as drawing, brushing, and wiping, the transformations of interest are those of the tool path itself, namely moving, rotating, and scaling it.
+The cost of imitation learning is dominated by the collection of demonstrations. A widely adopted remedy is to turn one human demonstration into many by transforming its geometry. Object-centric segments of the demonstration are moved together with the objects~\cite{mandlekar2023mimicgen,garrett2024skillmimicgen}, end-effector actions and observations are edited directly~\cite{xue2025demogen}, or keypoint constraints are preserved under changes of object pose and size~\cite{lin2025constraint}. The spatial range of the generated data matters because visuomotor policies succeed only near the configurations covered by their training data~\cite{xue2025demogen}. For tool tasks on a surface, such as drawing, brushing, and wiping, the variations of interest are those of the tool path, namely its size, place, and orientation, and those of the constraint under which the tool follows it.
 
-The range reached by existing generators is narrow. They relocate a task by a few tens of centimeters, and the scaling of the task, where it is supported, stays within a factor of 0.6 to 1.4~\cite{lin2025constraint}. The motion of the arm is left to the controller that executes the transformed end-effector trajectory from a fixed posture. The limits of this practice are documented. Transformed segments that ignore the kinematics of the arm are a listed failure cause of MimicGen~\cite{mandlekar2023mimicgen}, and the placements evaluated with DemoGen were confirmed feasible by guiding the robot by hand~\cite{xue2025demogen}. When a path is scaled by a factor of 8 or moved to the boundary of the reach, the arm becomes the limiting factor. Joint limits, reach, and clearance determine whether the variant can be executed at all, and the posture in which the arm starts determines whether it completes the path without reconfiguration.
+The range reached by existing generators is narrow. They relocate a task by a few tens of centimeters, and they copy the demonstrated tool motion. The motion of the arm is left to a controller that replays the transformed end-effector trajectory from a fixed posture~\cite{mandlekar2023mimicgen}, or to an optimization that follows the demonstrated keypoints step by step~\cite{lin2025constraint}. A variant therefore inherits the posture of the arm and the constraint of the demonstration. The limits of this practice are documented. Transformed segments that ignore the kinematics of the arm are a listed failure cause of MimicGen~\cite{mandlekar2023mimicgen}, and the placements evaluated with DemoGen were confirmed feasible by guiding the robot by hand~\cite{xue2025demogen}. When a path spans most of the reach or lies near its boundary, the arm becomes the limiting factor, and the posture in which it starts determines whether it completes the path without reconfiguration.
 
-\halffig{overview_half.png}{Demonstration augmentation at extreme scale and location. Top: a 7~cm pattern demonstrated once is requested at eight times its size, and the proposed generator looks up the start configuration and outputs a verified joint trajectory. Bottom: top views of three requests at this scale with the looked-up start, the outcome, and the time. Gray: radii with a legal configuration.}{fig:overview}
+\halffig{overview_half.png}{Demonstration augmentation across the workspace. Top: a 7~cm pattern demonstrated once is requested at a diameter of 56~cm, which is 80\% of the nominal reach, and the proposed generator selects the start configuration and outputs a verified joint trajectory. Bottom: top views of three requests of this size with the selected start, the outcome, and the time. A legal configuration exists at the gray radii.}{fig:overview}
 
-This paper studies demonstration augmentation at extreme scale and location (Fig.~\ref{fig:overview}). The input is one demonstrated tool path on a work surface. A request scales the path by a factor of 0.5 to 8, rotates it, and places it anywhere on the surface, while the robot and the tool remain unchanged. The output is a complete joint trajectory that passes an independent verifier, or the answer that the request has no solution. We formulate three hypotheses about this regime:
+This paper studies demonstration augmentation across the workspace and across constraints (Fig.~\ref{fig:overview}). The input is one demonstrated tool path on a work surface. A request sets the diameter of the path between 5\% and 80\% of the reach, rotates it, places it anywhere on the surface, and states the constraint under which the tool follows it, from a point contact with a tolerance cone to a face contact with a fixed heading. The robot and the tool remain unchanged. The output is a complete joint trajectory that passes an independent verifier, or the answer that the request has no solution. We formulate three hypotheses about this setting as follows:
 \begin{itemize}
-    \item \textbf{H1 (The start configuration decides):} Whether a feasible variant is completed depends primarily on the configuration in which the arm starts. A start inherited from the demonstration loses a large share of the feasible variants, and the loss grows with the scale.
-    \item \textbf{H2 (Footprint, not pattern):} Whether a variant is feasible, and from which start it is completed, is determined by the footprint of the transformed path on the work surface and by the task tolerance, and hardly by the shape of the path within this footprint. Both answers can therefore be precomputed once per tool and surface, before any demonstration is seen, and looked up for each request.
-    \item \textbf{H3 (Range transfers to policies):} With a single demonstration and equal data volume, policies trained on variants generated over this range succeed at scales and locations where policies trained on conventional augmentation fail.
+    \item \textbf{H1 (The start configuration decides):} Whether a feasible variant is completed depends primarily on the configuration in which the arm starts. A start inherited from the demonstration loses a large share of the feasible variants, and the loss grows with the size of the path.
+    \item \textbf{H2 (Footprint and constraint, not the demonstration):} Whether a variant is feasible, and from which start it is completed, is determined by the footprint of the requested path on the work surface and by the requested constraint, and hardly by the shape of the path or by the demonstrated motion. Both answers can therefore be precomputed once per tool, surface, and constraint, before any demonstration is seen, and a variant can be requested under a constraint other than the demonstrated one.
+    \item \textbf{H3 (Range transfers to policies):} With a single demonstration and equal data volume, policies trained on variants generated over this range succeed at sizes and places where policies trained on conventional augmentation fail.
 \end{itemize}
 
-\hyp{1} and \hyp{2} lead to the proposed generator. Offline, it builds an existence table, which records where on the surface a legal configuration exists, and a set of configuration families, each of which is a continuous map from surface cells to arm configurations with a stored margin. Online, a request whose footprint leaves the table is answered as infeasible without a trial. Otherwise, the family with the largest smallest margin over the footprint supplies the start, a conventional local controller runs once along the path, and the result is verified once. Preliminary results with a 7-DoF manipulator support \hyp{1} and \hyp{2}, and \hyp{3} will be tested by the learning and real-robot experiments specified in Section~\ref{sec:plan}.
+\hyp{1} and \hyp{2} lead to the proposed generator. Offline, it builds an existence table, which records where on the surface a legal configuration exists, and a set of configuration families, each of which is a continuous map from surface cells to arm configurations with a stored margin. Online, a request whose footprint leaves the table is answered as infeasible without a trial. Otherwise, the family with the largest smallest margin over the footprint supplies the start, a conventional local controller runs once along the path under the requested constraint, and the result is verified once. Preliminary results with a 7-DoF manipulator support \hyp{1} and \hyp{2} against the official implementations of MimicGen and CP-Gen, and first results with trained policies support \hyp{3}.
 
 In summary, the main contributions are as follows.
 \begin{enumerate}
-    \item[(i)] We formulate demonstration augmentation at extreme scale and location, with an evaluation protocol based on an independent verifier and reference witnesses.
-    \item[(ii)] We develop a generator that answers each request by looking up the start configuration in pattern-independent tables, which are built in 29~s per tool and surface.
-    \item[(iii)] We present preliminary evidence for \hyp{1} and \hyp{2}, in which the proposed generator stays within 0.3 percentage points of exhaustive sequential trying at about one tenth of its time, with comparable results on a second manipulator, four constraint levels, and inclined surfaces.
+    \item[(i)] We formulate demonstration augmentation across the workspace and across constraints, together with an evaluation protocol that relies on an independent verifier and two reference solvers.
+    \item[(ii)] We develop a generator that takes the path and the constraint as the request and selects the start configuration from pattern-independent tables, which are built in 29~s per tool and surface.
+    \item[(iii)] We present preliminary evidence for the three hypotheses, in which the proposed generator completes 98.2\% of the feasible requests against 54.4\% and 60.9\% for the official implementations of MimicGen and CP-Gen, and reaches four constraint levels from one demonstration.
 \end{enumerate}
 
 \section{Related Work}
 \label{sec:related}
 
 \textit{Demonstration augmentation.}
-MimicGen~\cite{mandlekar2023mimicgen} and SkillMimicGen~\cite{garrett2024skillmimicgen} transform object-centric segments of a demonstration and replay them with an end-effector controller in simulation. DemoGen~\cite{xue2025demogen} edits end-effector actions and point-cloud observations without executing the result. CP-Gen~\cite{lin2025constraint} optimizes the joint configuration at each time step so that keypoint constraints are preserved under new object poses and sizes. MoMaGen~\cite{li2026momagen} samples the base pose of a mobile manipulator under reachability constraints, and the concurrent DexEngine~\cite{yu2026dexengine} screens the placement of human hand motions with a reachability map. These systems relocate a task within a moderate range and do not select the start configuration of the arm for each variant. The proposed generator addresses large scaling and relocation of a tool path, where the selection of the start decides the outcome.
+MimicGen~\cite{mandlekar2023mimicgen} and SkillMimicGen~\cite{garrett2024skillmimicgen} transform object-centric segments of a demonstration and replay them with an end-effector controller in simulation. DemoGen~\cite{xue2025demogen} edits end-effector actions and point-cloud observations without executing the result. CP-Gen~\cite{lin2025constraint} optimizes the joint configuration at each time step so that keypoint constraints are preserved under new object poses and sizes. MoMaGen~\cite{li2026momagen} samples the base pose of a mobile manipulator under reachability constraints, and the concurrent DexEngine~\cite{yu2026dexengine} screens the placement of human hand motions with a reachability map. These systems reproduce the demonstrated motion within a moderate range and do not select the start configuration of the arm for each variant.
 
 \textit{Global redundancy resolution and reachability maps.}
-Hauser and Emmons~\cite{hauser2018global} compute one maximally continuous inverse kinematic map over a workspace grid, and Expansion-GRR~\cite{zhong2024expansion} grows such a map from seed configurations within seconds. Reachability maps~\cite{zacharias2007capturing,vahrenkamp2013robot} tabulate the poses that a manipulator can reach and have been used to place a robot relative to a task, and RM4D~\cite{rudorfer2024rm4d} reduces their dimension from six to four through the kinematic structure common to six- and seven-axis arms. Wenger and Chedmail~\cite{wenger1991ability} characterize the regions of the free workspace in which a manipulator can follow any continuous trajectory. The proposed generator builds on these ideas and extends them in three respects. It stores many overlapping continuous maps under a tolerance cone together with their margins, it selects one map for each path, and it uses a pointwise table to answer infeasible requests. Whether such tables suffice for redundant manipulators under a task tolerance is the subject of \hyp{2}.
+Hauser and Emmons~\cite{hauser2018global} compute one maximally continuous inverse kinematic map over a workspace grid, and Expansion-GRR~\cite{zhong2024expansion} grows such a map from seed configurations within seconds. Reachability maps~\cite{zacharias2007capturing,vahrenkamp2013robot,rudorfer2024rm4d} tabulate the poses that a manipulator can reach and have been used to place a robot relative to a task. Wenger and Chedmail~\cite{wenger1991ability} characterize the regions of the free workspace in which a manipulator can follow any continuous trajectory. The proposed generator builds on these tools. It stores many overlapping continuous maps for each constraint together with their margins, and it selects one map for each requested path.
 
 \textit{Pathwise inverse kinematics.}
-STAMPEDE~\cite{rakita2019stampede}, IKLink~\cite{wang2024iklink}, and CppFlow~\cite{morgan2024cppflow} resolve the redundancy along a given end-effector path by searching over sampled or generated inverse kinematic solutions, and cuRobo~\cite{sundaralingam2023curobo} optimizes many seeds in parallel for point-to-point motion. These methods solve each path from scratch, which takes from a fraction of a second to minutes. A learned sampler of the initial configuration was proposed for straight-line following~\cite{yuan2026extreme}.
+STAMPEDE~\cite{rakita2019stampede}, IKLink~\cite{wang2024iklink}, and CppFlow~\cite{morgan2024cppflow} resolve the redundancy along a given end-effector path by searching over sampled or generated inverse kinematic solutions, and cuRobo~\cite{sundaralingam2023curobo} optimizes many seeds in parallel for point-to-point motion. These methods solve each path from scratch. A learned sampler of the initial configuration was proposed for straight-line following~\cite{yuan2026extreme}.
 
 \section{Problem Statement}
 \label{sec:problem}
 
 \subsection{Augmentation Requests}
 
-A source demonstration provides the path $p_{0}(s)$, $s\in[0,1]$, of the tool reference point on a work surface with unit normal $\nu$, and the center $c_{0}$ of the demonstrated pattern. An augmentation request $\theta=(a,\psi,c)$ has a scale $a$, a rotation $R_{\psi}$ about $\nu$, and a target center $c$, and specifies the path
+A source demonstration provides the path $p_{0}(s)$, $s\in[0,1]$, of the tool reference point on a work surface with unit normal $\nu$, and the center $c_{0}$ of the demonstrated pattern. An augmentation request $\theta=(a,\psi,c,\ell)$ has a scale $a$, a rotation $R_{\psi}$ about $\nu$, a target center $c$, and a constraint level $\ell$, and specifies the path
 \begin{equation}
 p_{\theta}(s)=c+a\,R_{\psi}\bigl(p_{0}(s)-c_{0}\bigr).
 \label{eq:request}
 \end{equation}
 The robot and the tool are not scaled. With the joint configuration $q\in\mathbb{R}^{n}$ and the flange pose $(p_{e},R_{e})$, the tool point is $x(q)=p_{e}(q)+R_{e}(q)\,r$ for a fixed offset $r$, and $z(q)$ denotes the unit vector along the tool axis.
 
-A configuration $q$ is \emph{legal} for a path point $p$ if (i) the tool point lies on it, $x(q)=p$, (ii) the tool axis lies in a cone around the surface normal, $\angle(z(q),\nu)\le\alpha$, (iii) all joints are within their limits, and (iv) the clearance between the links, the tool, and the surface is at least $d_{\min}$. The output for a request is a continuous joint path $q(s)$ that is legal for $p_{\theta}(s)$ at every $s$, which excludes any reconfiguration along the path, or the answer that no such path exists. The start configuration $q(0)$ is free. Paths are parameterized by arc length, and time scaling is applied afterwards.
+A configuration $q$ is \emph{legal} for a path point $p$ if (i) the tool point lies on it, $x(q)=p$, (ii) the tool axis lies in a cone around the surface normal, $\angle(z(q),\nu)\le\alpha$, (iii) all joints are within their limits, and (iv) the clearance between the links, the tool, and the surface is at least $d_{\min}$. This is the level C1 of a point contact. The tighter levels are composed by adding rows to (i), namely a second tool point on the surface for an edge contact (C2), a third one for a face contact (C3), and a fixed heading of the tool on the surface, i.e., the full pose (C4). The output for a request is a continuous joint path $q(s)$ that is legal for $p_{\theta}(s)$ at every $s$, which excludes any reconfiguration along the path, or the answer that no such path exists. The start configuration $q(0)$ is free. Paths are parameterized by arc length, and time scaling is applied afterwards.
 
 \subsection{Evaluation Protocol}
 
-Every output is checked by a verifier that is implemented independently of the generator. The verifier interpolates the joint path until consecutive samples are at most 1~mm of arc length and 0.5$^{\circ}$ of joint motion apart, and it requires a position error below 3~mm, the cone, the joint limits, and a clearance of 5~mm at every sample. To establish feasibility independently of the generator under test, two reference solvers are run on every request of the main experiment, namely a beam search over the self-motion of the arm with a budget of 10~s per request and the official implementation of IKLink~\cite{wang2024iklink}. A request is \emph{known feasible} if any solver or generator produced a verified path for it. We report the \emph{completion}, defined as the share of the known-feasible requests for which a method outputs a verified path, and the time per request on one CPU thread, which includes failed runs and verification.
+Every output is checked by a verifier that is implemented independently of the generator. The verifier interpolates the joint path until consecutive samples are at most 1~mm of arc length and 0.5$^{\circ}$ of joint motion apart, and it requires a position error below 3~mm, the rows of the constraint level, the joint limits, and a clearance of 5~mm at every sample. To establish feasibility independently of the generator under test, two reference solvers are run on every request of the main experiment, namely a beam search over the self-motion of the arm with a budget of 10~s per request and the official implementation of IKLink~\cite{wang2024iklink}. A request is \emph{known feasible} if any solver or generator produced a verified path for it. We report the \emph{completion}, defined as the share of the known-feasible requests for which a method outputs a verified path.
 
-\fullfig{method_full.png}{The two tables of the proposed generator and a query, for the xArm7 with a marker and a cone of 15$^{\circ}$ (top views, robot base in black). (a) Number of configuration classes with a legal configuration at each radius, with one entry per centimeter. (b) One of the 459 configuration families with its stored margin and its configurations at five cells. (c) Two requests at eight times the demonstrated size. The footprint of the first (blue) lies in the family of (b), which supplies the start. The second (orange) leaves the radii of the existence table and is answered as having no solution.}{fig:method}
+\fullfig{method_full.png}{The two tables of the proposed generator and a query, for the xArm7 with a marker and a cone of 15$^{\circ}$ (top views, robot base in black). (a) Number of configuration classes with a legal configuration at each radius, with one entry per centimeter. (b) One of the 459 configuration families with its stored margin and its configurations at five cells. (c) Two requests with a diameter of 56~cm. The footprint of the first (blue) lies in the family of (b), which supplies the start. The second (orange) leaves the radii of the existence table and is answered as having no solution.}{fig:method}
 
 \section{Proposed Generator}
 \label{sec:method}
 
 \subsection{Local Controller}
 
-Along the path, the proposed generator uses a conventional resolved-rate controller. With the Jacobian $J_{x}(q)$ of the tool point, the configuration advances with the progress $s$ as
+Along the path, the proposed generator uses a conventional resolved-rate controller. With the Jacobian $J_{x}(q)$ of the rows of the constraint level, the configuration advances with the progress $s$ as
 \begin{equation}
 q'=J_{x}^{+}\,p_{\theta}'(s)+\bigl(I-J_{x}^{+}J_{x}\bigr)\,k\,\nabla m(q),
 \label{eq:local}
 \end{equation}
-where $m(q)\in[0,1]$ is the smallest of the normalized margins of the cone, the joint limits, and the clearance, $k$ is a gain, and the second term is the gradient projection of~\cite{liegeois1977automatic}. A correction step then bounds the rate at which each margin may decrease as it approaches a safety level, in the manner of inequality tasks in kinematic control~\cite{kanoun2011kinematic}, and Newton iterations return the tool point to the path. The controller is conventional. The proposed generator differs in where it starts.
+where $m(q)\in[0,1]$ is the smallest of the normalized margins of the cone, the joint limits, and the clearance, $k$ is a gain, and the second term is the gradient projection of~\cite{liegeois1977automatic}. A correction step then bounds the rate at which each margin may decrease as it approaches a safety level, in the manner of inequality tasks in kinematic control~\cite{kanoun2011kinematic}, and Newton iterations return the tool point to the path. The proposed generator differs from this conventional controller in where it starts.
 
 \subsection{Existence Table}
 
-The work surface is divided into cells. For each cell, legal configurations are searched by sampling, projection onto the constraints, and continuation from neighboring cells, and they are grouped into four classes by the signs of two joint angles that distinguish the main postures of the arm. The existence table records which classes are present in each cell. For a horizontal work surface, a rotation about the base axis maps the arm, the surface, the cone, and all collision pairs onto themselves, and the first joint realizes this rotation over the work area. The existence of a legal configuration at a point then depends only on its distance $\rho$ to the base axis, and the table reduces to one entry per centimeter of $\rho$ (Fig.~\ref{fig:method}(a)). Under a full pose constraint, the table is indexed by $\rho$ and the heading relative to the radial direction, and for an inclined surface it is indexed by the two surface coordinates.
+The work surface is divided into cells. For each cell, legal configurations are searched by sampling, projection onto the constraints, and continuation from neighboring cells, and they are grouped into four classes by the signs of two joint angles that distinguish the main postures of the arm. The existence table records which classes are present in each cell. For a horizontal work surface, a rotation about the base axis maps the arm, the surface, the cone, and all collision pairs onto themselves, and the first joint realizes this rotation over the work area. The existence of a legal configuration at a point then depends only on its distance $\rho$ to the base axis, and the table reduces to one entry per centimeter of $\rho$ (Fig.~\ref{fig:method}(a)). At the level C4, the table is indexed by $\rho$ and the heading relative to the radial direction, and for an inclined surface it is indexed by the two surface coordinates.
 
 \subsection{Configuration Families}
 
-A configuration family is a continuous, single-valued map $F_{k}:D_{k}\rightarrow\mathbb{R}^{n}$ from a set $D_{k}$ of surface cells to legal configurations, stored together with the margin $m_{k}(u)=m(F_{k}(u))$ of every cell $u\in D_{k}$ (Fig.~\ref{fig:method}(b)). Each family is grown from an anchor, which is a legal configuration sampled at an anchor cell. The local controller is run from a cell that already belongs to the family to each neighboring cell, and the neighbor joins the family with the configuration at which the run arrives. Since the families are grown by the same controller that later follows the paths, a path that starts on a family and remains inside $D_{k}$ tends to stay close to it. Anchors are placed every 12~cm with two samples per class, which yields 459 overlapping families on a grid of 2~cm cells.
+A configuration family is a continuous, single-valued map $F_{k}:D_{k}\rightarrow\mathbb{R}^{n}$ from a set $D_{k}$ of surface cells to legal configurations, stored together with the margin $m_{k}(u)=m(F_{k}(u))$ of every cell $u\in D_{k}$ (Fig.~\ref{fig:method}(b)). Each family is grown from an anchor, which is a legal configuration sampled at an anchor cell. The local controller is run from a cell that already belongs to the family to each neighboring cell, and the neighbor joins the family with the configuration at which the run arrives. Anchors are placed every 12~cm with two samples per class, which yields 459 overlapping families on a grid of 2~cm cells.
 
 \subsection{Query}
 
-For a request $\theta$, let $C(\theta)$ denote its footprint, i.e., the set of cells visited by $p_{\theta}$. The query proceeds in three steps (Fig.~\ref{fig:method}(c)). First, if the existence table contains no legal configuration for a visited entry, the request is answered as having no solution without any trial. A tolerance of two entries absorbs the discretization. Second, the families whose domain contains the footprint, $C(\theta)\subseteq D_{k}$, are ranked by their smallest margin over the footprint,
+For a request $\theta$, let $C(\theta)$ denote its footprint, i.e., the set of cells visited by $p_{\theta}$. The query uses the tables of the requested level $\ell$ and proceeds in three steps (Fig.~\ref{fig:method}(c)). First, if the existence table contains no legal configuration for a visited entry, the request is answered as having no solution without any trial. A tolerance of two entries absorbs the discretization. Second, the families whose domain contains the footprint, $C(\theta)\subseteq D_{k}$, are ranked by their smallest margin over the footprint,
 \begin{equation}
 \mu_{k}(\theta)=\min_{u\in C(\theta)}m_{k}(u),
 \label{eq:rank}
 \end{equation}
-and the 64 families with the largest $\mu_{k}$ are ordered by the largest change of configuration between neighboring cells of the footprint, smallest first. The start is the configuration of the first family at the cell of the first path point, projected onto this point. Third, the local controller runs once from this start, and the output is verified once. If the run or the verification fails, the next family supplies the start, up to $K=8$ starts. If no family contains the whole footprint, the families that contain its largest share are used.
+and the 64 families with the largest $\mu_{k}$ are ordered by the largest change of configuration between neighboring cells of the footprint, smallest first. The start is the configuration of the first family at the cell of the first path point, projected onto this point. Third, the local controller runs once from this start, and the output is verified once. If the run or the verification fails, the next family supplies the start, up to $K=8$ starts.
 
-The tables depend on the robot, the tool, the surface, and the tolerance, and they depend neither on the demonstration nor on the requests. For the marker tool, they are built in 28.9~s on four CPU processes of a desktop computer.
+The tables depend on the robot, the tool, the surface, and the constraint, and they depend neither on the demonstration nor on the requests. For the marker tool, they are built in 28.9~s on four CPU processes of a desktop computer.
 
 \section{Preliminary Results}
 \label{sec:results}
 
 \subsection{Setup}
 
-The experiments use a 7-DoF xArm7 with a marker whose tip is 0.132~m from the flange, a horizontal work surface, and a cone of $\alpha=15^{\circ}$. Source patterns are drawn from six families (S-curves, arcs, spirals, rounded rectangles, switchbacks, and loops) and have a diameter of 7~cm, which is one tenth of the nominal reach $L=0.70$~m. Each source is requested at six scales from 0.5 to 8 and at 25 centers covering $[0.25L,0.85L]\times[-0.40L,0.40L]$, which gives 150 requests per source. Three test batches of 24 sources each, i.e., 10,800 requests, are evaluated. The first batch also served to revise the no-solution rule once, and the second and third batches were drawn after this revision. The results of the three batches agree within 0.4 percentage points. Times are measured on one thread of a desktop CPU and include verification.
+The experiments use a 7-DoF xArm7 with a marker whose tip is 0.132~m from the flange, a horizontal work surface, and a cone of $\alpha=15^{\circ}$. Source patterns are drawn from six families (S-curves, arcs, spirals, rounded rectangles, switchbacks, and loops) and have a diameter of 7~cm, which is one tenth of the nominal reach $L=0.70$~m. Each source is requested at six diameters from 3.5~cm to 56~cm and at 25 centers covering $[0.25L,0.85L]\times[-0.40L,0.40L]$, which gives 150 requests per source. Three test batches of 24 sources each, i.e., 10,800 requests, are evaluated, and their results agree within 0.4 percentage points.
+
+Two external generators are run with their official code on the first batch. For MimicGen~\cite{mandlekar2023mimicgen}, the source segment is transformed with the frame of the pattern and executed by the operational-space controller of its simulation environment, with the xArm7 model of that environment, and the executed joint path is passed to the verifier. Since MimicGen does not scale a task, the demonstrated tool points are scaled before its transform. Its simulation settings are fixed on development requests such that every source replayed at its own place passes the verifier. For CP-Gen~\cite{lin2025constraint}, its per-step keypoint optimization is run with two keypoints on the tool. Both start from the first configuration of the demonstration.
 
 \begin{table}[!t]
 \centering
 \begin{threeparttable}
-\caption{Completion and Cost on the xArm7 with a Cone of 15$^{\circ}$}
+\caption{Completion (\%) of the 2,910 Known-Feasible Requests of the First Batch by the Diameter of the Requested Tool Path}
 \label{tab:main}
 \footnotesize
-\setlength{\tabcolsep}{2.4pt}
-\begin{tabular}{@{}lccc@{}}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-Start configuration & Completed & Runs per & Time per \\
- & (\%) & request & request (ms) \\
+Generator & All & $\le$14~cm & 28~cm & 42~cm & 56~cm \\
 \midrule
-\multicolumn{4}{@{}l}{\textit{One start per request, first batch (2,910 known feasible)}} \\
-Demonstrated posture & \pinkbox{70.8} & 1 & -- \\
-One sampled legal start & 87.9 & 1 & -- \\
-Largest start margin (of 128) & 89.6 & 1 & -- \\
-Proposed, first start & \limebox{98.2} & 1 & -- \\
-\midrule
-\multicolumn{4}{@{}l}{\textit{All three batches (8,706 known feasible)}} \\
-IKLink~\cite{wang2024iklink}\tnote{a} & \pinkbox{91.2} & -- & $3.5\times10^{3}$ \\
-Proposed, first start & 98.4 & 0.86 & \limebox{3.8} \\
-Proposed, up to 8 starts & \limebox{99.0} & 1.27 & 5.0 \\
-Sequential, up to 128 starts\tnote{b} & 99.3 & 22.6 & 47.1 \\
+MimicGen~\cite{mandlekar2023mimicgen}\tnote{a} & \pinkbox{54.4} & \pinkbox{70.1} & \pinkbox{47.4} & \pinkbox{18.4} & \pinkbox{4.7} \\
+CP-Gen~\cite{lin2025constraint}\tnote{a} & 60.9 & 77.3 & 53.0 & 24.2 & 8.4 \\
+Demonstrated posture\tnote{b} & 70.8 & 81.6 & 70.8 & 49.4 & 18.7 \\
+One sampled legal start\tnote{b} & 87.9 & 97.0 & 82.8 & 73.0 & 50.9 \\
+Proposed, first start & \limebox{98.2} & \limebox{100.0} & \limebox{99.4} & \limebox{97.1} & \limebox{82.7} \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}\footnotesize
-\item Lime / pink: best / worst per block and metric.
-\item[a] Official code; median planning time on its solved requests.
-\item[b] Exhaustive reference, not ranked.
+\item Lime / pink: best / worst per column.
+\item[a] Official code. With position tolerances of 5~mm and 10~mm instead of 3~mm, MimicGen completes 58.1\% and 60.5\%. \item[b] With the local controller of the proposed generator.
 \end{tablenotes}
 \end{threeparttable}
 \end{table}
 
-\halffig{results_half.png}{Completion of the known-feasible requests. (a) Against the scale of the variant for three choices of the start with the same local controller (first batch). (b) Against the time per request for sequential trying of 1, 8, 32, and 128 sampled starts and for the proposed generator with up to 1, 2, 4, and 8 looked-up starts (second batch).}{fig:results}
+\halffig{results_half.png}{Completion of the known-feasible requests. (a) Against the diameter of the requested path on the first batch. (b) Against the time per request for sequential trying of 1, 8, 32, and 128 sampled starts and for the proposed generator with up to 1, 2, 4, and 8 selected starts (second batch).}{fig:results}
 
 \subsection{H1: The Start Configuration Decides}
 
-To test \hyp{1}, we run the same local controller from differently chosen starts on the first batch. Table~\ref{tab:main} reports the completion. The results show that the start inherited from the demonstration, projected onto the first point of the requested path, completes 70.8\% of the known-feasible requests. A legal start sampled at random completes 87.9\%, and the sampled start with the largest margin completes 89.6\%. The first start looked up by the proposed generator completes 98.2\%. Fig.~\ref{fig:results}(a) shows the completion against the scale. The completion of the demonstrated posture falls from 83.8\% at a scale of 0.5 to 18.7\% at a scale of 8, whereas the looked-up start completes all feasible requests up to a scale of 2 and 82.7\% at a scale of 8. The reason is that a large pattern takes the arm through most of its range, and a posture that suits the small demonstrated pattern leaves no room for this motion. The start margin says nothing about the rest of the path. These results support \hyp{1}.
+To test \hyp{1}, we compare generators that differ in where the arm starts. Table~\ref{tab:main} and Fig.~\ref{fig:results}(a) report the completion on the first batch. The results show that the official implementations of MimicGen and CP-Gen complete 54.4\% and 60.9\% of the known-feasible requests. Both continue from the demonstrated configuration, and their completion falls to 4.7\% and 8.4\% at a diameter of 56~cm. Of the 1,326 failures of MimicGen, 797 occur within the first 1\% of the path, where the arm arrives from the demonstrated configuration in a posture that collides with itself or cannot hold the tool on the path. To separate the start from the controller, the local controller of the proposed generator is run from differently chosen starts. From the demonstrated posture it completes 70.8\%, from a legal start sampled at random 87.9\%, and from the first start selected by the proposed generator 98.2\%, with all feasible requests up to 14~cm and 82.7\% at 56~cm. The reason is that a large pattern takes the arm through most of its range, and a posture that suits the small demonstrated pattern leaves no room for this motion. The proposed generator adds 3.8~ms per request to a pipeline that executes and renders the variant afterwards, as MimicGen does. These results support \hyp{1}.
 
-\subsection{H2: Footprint, Not Pattern}
+\subsection{H2: Footprint and Constraint, Not the Demonstration}
 
-\hyp{2} makes two predictions that can fail. If feasibility depended on the pattern beyond its footprint, the existence table would reject feasible requests. If the completing starts depended on the pattern, starts read from pattern-independent families would fail more often than starts found by trial. Table~\ref{tab:main} presents the results on all three batches. Of the 10,800 requests, 1,524 are answered as having no solution in a median of 0.5~ms, and none of them is known feasible. On the 8,706 known-feasible requests, the first looked-up start completes 98.4\%, and up to eight starts complete 99.0\%, which is within 0.3 percentage points of the exhaustive reference that tries up to 128 sampled starts in sequence. IKLink completes 91.2\%.
-
-Fig.~\ref{fig:results}(b) plots the completion against the time per request. The results show that sequential trying needs 8 starts and 13.1~ms to come within 0.3 percentage points of the first looked-up start at 3.7~ms, and 128 starts and 47.8~ms to match eight looked-up starts at 4.7~ms. The reason is that feasible requests need one run instead of several, and infeasible requests cost a lookup instead of 128 failed runs. In a stream of requests with continuous parameters on four CPU processes, the proposed generator outputs 615 verified trajectories per second, against 163 for sequential trying. The looked-up starts also leave more reserve along the path. Over the requests completed by both, the worst decile of the smallest joint margin is 0.043 of the joint range against 0.006, and that of the smallest clearance is 27~mm against 13~mm. This can be attributed to the ranking in \eqref{eq:rank}, which maximizes the margin over the whole footprint. These results support \hyp{2}.
+\hyp{2} makes predictions that can fail. If feasibility or the completing starts depended on the pattern beyond its footprint, the existence table would reject feasible requests, and starts read from pattern-independent families would fail more often than starts found by trial. To test this, the three batches are evaluated. Of the 10,800 requests, 1,524 are answered as having no solution in a median of 0.5~ms, and none of them is known feasible. On the 8,706 known-feasible requests, the first selected start completes 98.4\%, and up to eight starts complete 99.0\%, which is within 0.3 percentage points of an exhaustive reference that tries up to 128 sampled starts in sequence. IKLink completes 91.2\%. Fig.~\ref{fig:results}(b) shows that sequential trying needs 128 starts and 47.8~ms per request to match eight selected starts at 4.7~ms. The reason is that feasible requests need one run instead of several, and infeasible requests cost a lookup instead of 128 failed runs.
 
 \begin{table}[!t]
 \centering
 \begin{threeparttable}
-\caption{The Same Protocol in Other Settings}
-\label{tab:scope}
+\caption{Completion (\%) When the Constraint Level Is Part of the Request (Plate Tool, 320 Requests for Each Level)}
+\label{tab:constraint}
 \footnotesize
-\setlength{\tabcolsep}{2.6pt}
-\begin{tabular}{@{}lrrcccc@{}}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llcccc@{}}
 \toprule
-Setting & Req. & Feas. & \multicolumn{2}{c}{Completed (\%)} & No sol. & Time \\
-\cmidrule(lr){4-5}
- & & & Prop. & Ref. & (wrong) & ratio \\
+ & Demon- & \multicolumn{4}{c}{Requested level} \\
+\cmidrule(lr){3-6}
+Generator & strated & C1 & C2 & C3 & C4 \\
 \midrule
-xArm7, $\alpha=5^{\circ}$ & 3,600 & 2,589 & 99.8 & 99.9 & 712 (0) & 10.7 \\
-xArm7, $\alpha=30^{\circ}$ & 3,600 & 3,125 & 99.5 & 100.0 & 366 (0) & 7.3 \\
-xArm7, rotated requests & 576 & 473 & 99.2 & 99.4 & 80 (0) & 10.1 \\
-FR3, $\alpha=15^{\circ}$ & 1,800 & 1,322 & 99.2 & 99.8 & 397 (0) & 9.8 \\
-Plate, level C1 & 320 & 295 & 99.7 & 99.0 & 14 (0) & 3.2 \\
-Plate, level C2 & 320 & 297 & 99.0 & 100.0 & 13 (0) & 3.1 \\
-Plate, level C3 & 320 & 292 & 99.3 & 99.3 & 13 (0) & 6.3 \\
-Plate, level C4 & 320 & 247 & 98.8 & 98.8 & 35 (0) & 12.3 \\
-12 raised/inclined surfaces & 432 & 319 & 100.0 & 99.7 & 83 (0) & 19.2\tnote{a} \\
+MimicGen~\cite{mandlekar2023mimicgen}\tnote{a} & C1 & 38.0 & \graybox{11.1} & \graybox{0.0} & \graybox{0.0} \\
+ & C2 & 29.8 & 29.6 & \graybox{3.4} & \graybox{0.0} \\
+ & C3 & 30.2 & 30.0 & 30.5 & \graybox{0.0} \\
+ & C4 & 29.8 & 29.6 & 30.1 & 35.6 \\
+\midrule
+CP-Gen~\cite{lin2025constraint} & C1 & 45.8 & \graybox{16.2} & \graybox{0.0} & \graybox{0.0} \\
+ & C2 & 40.3 & 40.1 & \graybox{8.9} & \graybox{0.0} \\
+ & C3 & 60.0 & 59.6 & 60.6 & \graybox{0.0} \\
+ & C4 & 52.9 & 52.5 & 53.4 & 61.9 \\
+\midrule
+Proposed, up to 8 starts & any & \limebox{99.7} & \limebox{99.0} & \limebox{99.3} & \limebox{98.8} \\
 \bottomrule
 \end{tabular}
 \begin{tablenotes}\footnotesize
-\item Feas.: known feasible; the beam search was also run in rows 3--8. Prop.: proposed, up to 8 starts. Ref.: sequential trying, up to 128 starts. Time ratio: time of Ref.\ over time of Prop.
-\item[a] Generation time without verification.
+\item Known feasible: 295, 297, 292, and 247 requests. Gray: the requested level is tighter than the demonstrated one. \item[a] With perfect tracking of the transformed tool poses, its replay completes 43.4\% to 57.5\% in the white cells.
 \end{tablenotes}
 \end{threeparttable}
 \end{table}
 
-\subsection{Other Tolerances, Manipulators, Constraints, and Surfaces}
+\hyp{2} also predicts that a variant does not need the demonstrated tool motion. To test this, a plate tool is requested at the four constraint levels, with demonstrations given at each level and 320 requests per level that vary the size, place, and orientation. Table~\ref{tab:constraint} presents the results. The results show that the baselines, which copy the demonstrated tool motion, complete at most 16.2\% when the requested level is tighter than the demonstrated one, and 29.6\% to 61.9\% otherwise. The proposed generator takes the level from the request and completes 98.8\% to 99.7\% at every level, which is within about one percentage point of the exhaustive reference at each level. These results support \hyp{2}.
 
-To examine the scope of \hyp{1} and \hyp{2}, we repeat the protocol in the settings of Table~\ref{tab:scope}. The results show that the proposed generator stays within 0.6 percentage points of the exhaustive reference for cones of 5$^{\circ}$ and 30$^{\circ}$ and for requests rotated by 45$^{\circ}$ to 180$^{\circ}$, at 7.3 to 10.7 times less time. On the Franka FR3, only the robot description was replaced and no parameter was changed, and the generator completes 99.2\% against 99.8\%. The plate tool is tested under four constraint levels, from the point path with the cone (C1) through a second tool point on the surface (C2) and the tool face on the surface (C3) to a fixed heading, i.e., the full pose (C4). The generator stays within about one percentage point of the reference at all four levels. The number of known-feasible requests falls from 295 at C1 to 247 at C4, which indicates that constraining only what the task requires widens the range of the augmentation. On twelve surfaces raised by 0.10~m or 0.25~m and inclined by up to 30$^{\circ}$, for which one table is built per surface, the generator completes all 319 known-feasible requests. In every setting, no request answered as having no solution is known feasible. These results indicate that \hyp{1} and \hyp{2} are not specific to one manipulator, tolerance, or constraint.
+In further settings, the proposed generator stays within 0.6 percentage points of the exhaustive reference for cones of 5$^{\circ}$ and 30$^{\circ}$, for rotated requests, and on the Franka FR3, for which only the robot description was replaced. On twelve surfaces raised by up to 0.25~m and inclined by up to 30$^{\circ}$, it completes all 319 known-feasible requests.
+
+\subsection{H3: Range Transfers to Policies}
+
+To test \hyp{3}, state-based policies are trained by behavior cloning for the marker task from one demonstration, with 500 generated trajectories per data set, three test sources, and three seeds. A policy outputs joint increments and is rolled out without correction from the start of the nearest training variant, and its joint path is verified with a position tolerance of 5~mm. Table~\ref{tab:policy} reports the completion on four groups of requests. The results show that the policies trained on the data of the proposed generator complete 76\% of the held-out combinations of a large size and a far place and 42\% of the requests beyond the largest training size, against 31\% and 11\% with augmentation of conventional range. With starts given by a reference solver, the completions are 75\% and 41\% against 4\% and 11\%. These results support \hyp{3} for state-based policies.
+
+\begin{table}[!t]
+\centering
+\begin{threeparttable}
+\caption{Completion (\%) of Policies Trained from One Demonstration}
+\label{tab:policy}
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Training data & In & Held-out & Held-out & Larger \\
+ & range & side & combination & size \\
+\midrule
+Demonstration only & \pinkbox{33} & \pinkbox{56} & \pinkbox{4} & \pinkbox{0} \\
+Conventional range\tnote{a} & 64 & 82 & 31 & 11 \\
+Proposed generator\tnote{b} & \limebox{98} & \limebox{100} & \limebox{76} & \limebox{42} \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}\footnotesize
+\item[a] Diameters of 5.6~cm to 8.4~cm, centers within $0.1L$. \item[b] Diameters of 3.5~cm to 42~cm over the work area.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
 
 \section{Planned Evaluation}
 \label{sec:plan}
 
-\textit{Learning from the generated data (H3).}
-To test \hyp{3}, we will train state-based policies by behavior cloning for two tasks, a tool-point path with a marker and a face constraint with an eraser, each from one demonstration. Four data sets of equal size will be compared: (i) the demonstration alone, (ii) augmentation of conventional range, with scales of 0.8 to 1.2 and centers within $0.1L$, (iii) extreme augmentation generated by sequential trying, and (iv) extreme augmentation generated by the proposed generator. A second comparison will give (iii) and (iv) equal generation time. All policies will share the network, the number of updates, and three seeds, and will be evaluated on 200 requests per task with fixed reference starts in four groups: inside the training range, a held-out lateral region, the held-out combination of large scale and far location, and scales beyond those used in training. \hyp{3} predicts that (iii) and (iv) exceed (ii) in the last three groups. If they do not, the range of the data is not what limits spatial generalization in these tasks, and we will examine the consistency of the arm postures across neighboring variants as a second cause.
-
-\textit{External generators.}
-The demonstrated-posture control of Table~\ref{tab:main} stands in for the replay of end-effector trajectories. In the second stage, an operational-space replay as in~\cite{mandlekar2023mimicgen} and a per-step constraint optimization as in~\cite{lin2025constraint} will be run on the same requests with the same verifier, and CppFlow~\cite{morgan2024cppflow} will be run at the full pose level.
+\textit{Visuomotor policies.}
+The comparison of Table~\ref{tab:policy} will be repeated with image observations and Diffusion Policy in simulation, for the marker task and for a face contact with an eraser. If the gain does not carry over, the range of the data is not what limits the spatial generalization of visuomotor policies in these tasks.
 
 \textit{Real robot.}
-The xArm7 will execute the generated trajectories for drawing with a marker, brushing along a center line, and wiping with a flat eraser. For each task, twelve requests fixed in advance (ordinary, extreme scale, extreme location, and combined, three each) will be executed three times, and the drawn or wiped result will be evaluated from images.
+The xArm7 will execute the generated trajectories for drawing with a marker, brushing along a center line, and wiping with a flat eraser. For each task, twelve requests fixed in advance will be executed three times, and the drawn or wiped result will be evaluated from images.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-This paper studied demonstration augmentation at extreme scale and location. We hypothesized that the start configuration and the footprint of the path decide the outcome, and we proposed a generator that looks up the start in tables built before any demonstration is seen. Preliminary results demonstrated that the first looked-up start completes 98.4\% of the feasible requests in 3.8~ms per request and that infeasible requests are identified without a trial. Future work will focus on testing whether this range transfers to learned policies and on executing the generated trajectories on the real robot.
+This paper studied demonstration augmentation across the workspace and across constraints. We hypothesized that the start configuration decides the outcome, and we proposed a generator that selects the start from tables built before any demonstration is seen. Preliminary results demonstrated that the proposed generator completes 98.2\% of the feasible requests where the official implementations of MimicGen and CP-Gen complete 54.4\% and 60.9\%, that it reaches four constraint levels from one demonstration, and that the range transfers to state-based policies. Future work will focus on training visuomotor policies and on executing the generated trajectories on the real robot.
 
 %% Use plainnat to work nicely with natbib.
 \bibliographystyle{plainnat}

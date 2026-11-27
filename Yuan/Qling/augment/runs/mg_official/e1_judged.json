@@ -1,0 +1,17 @@
+{
+ "name": "e1",
+ "n": 3600,
+ "done": 3600,
+ "kinematics_max_diff": 0.0029845162621432025,
+ "t_median": 9.263412492349744,
+ "t_sum": 45853.439840501174,
+ "valid3": 1584,
+ "valid5": 1692,
+ "valid10": 1762,
+ "reasons": {
+  "": 1584,
+  "joint": 25,
+  "path": 1314,
+  "self-collision": 677
+ }
+}

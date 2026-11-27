@@ -1,0 +1,277 @@
+{
+ "known": {
+  "C1": 295,
+  "C2": 297,
+  "C3": 292,
+  "C4": 247
+ },
+ "ours": {
+  "C1": [
+   288,
+   294
+  ],
+  "C2": [
+   288,
+   294
+  ],
+  "C3": [
+   271,
+   290
+  ],
+  "C4": [
+   225,
+   244
+  ]
+ },
+ "replay": {
+  "valid_known": [
+   [
+    136,
+    44,
+    0,
+    0
+   ],
+   [
+    129,
+    129,
+    18,
+    0
+   ],
+   [
+    151,
+    151,
+    151,
+    0
+   ],
+   [
+    143,
+    143,
+    143,
+    142
+   ]
+  ],
+  "valid_not_known": 0,
+  "t_median": 0.3642062316648662,
+  "reasons": {
+   "C1->C1": {
+    "path": 106,
+    "self-collision": 44,
+    "table clearance": 9
+   },
+   "C1->C2": {
+    "path": 92,
+    "plane": 131,
+    "self-collision": 21,
+    "table clearance": 9
+   },
+   "C1->C3": {
+    "path": 90,
+    "plane": 187,
+    "self-collision": 12,
+    "table clearance": 3
+   },
+   "C1->C4": {
+    "path": 72,
+    "plane": 161,
+    "self-collision": 11,
+    "table clearance": 3
+   },
+   "C2->C1": {
+    "path": 111,
+    "self-collision": 19,
+    "tool penetration": 36
+   },
+   "C2->C2": {
+    "path": 133,
+    "self-collision": 33,
+    "tool penetration": 2
+   },
+   "C2->C3": {
+    "path": 109,
+    "plane": 146,
+    "self-collision": 19
+   },
+   "C2->C4": {
+    "heading": 19,
+    "path": 88,
+    "plane": 126,
+    "self-collision": 14
+   },
+   "C3->C1": {
+    "path": 77,
+    "self-collision": 20,
+    "tool penetration": 47
+   },
+   "C3->C2": {
+    "path": 78,
+    "self-collision": 21,
+    "tool penetration": 47
+   },
+   "C3->C3": {
+    "path": 99,
+    "self-collision": 41,
+    "table clearance": 1
+   },
+   "C3->C4": {
+    "heading": 180,
+    "path": 59,
+    "self-collision": 8
+   },
+   "C4->C1": {
+    "path": 78,
+    "self-collision": 19,
+    "tool penetration": 55
+   },
+   "C4->C2": {
+    "path": 79,
+    "self-collision": 21,
+    "tool penetration": 54
+   },
+   "C4->C3": {
+    "path": 107,
+    "self-collision": 41,
+    "tool penetration": 1
+   },
+   "C4->C4": {
+    "heading": 2,
+    "path": 84,
+    "self-collision": 18,
+    "tool penetration": 1
+   }
+  }
+ },
+ "cpgen": {
+  "valid_known": [
+   [
+    135,
+    48,
+    0,
+    0
+   ],
+   [
+    119,
+    119,
+    26,
+    0
+   ],
+   [
+    177,
+    177,
+    177,
+    0
+   ],
+   [
+    156,
+    156,
+    156,
+    153
+   ]
+  ],
+  "valid_not_known": 0,
+  "t_median": 8.577403325587511,
+  "reasons": {
+   "C1->C1": {
+    "cone": 4,
+    "path": 63,
+    "self-collision": 45,
+    "table clearance": 3,
+    "tool penetration": 45
+   },
+   "C1->C2": {
+    "cone": 2,
+    "path": 51,
+    "plane": 170,
+    "self-collision": 23,
+    "table clearance": 3
+   },
+   "C1->C3": {
+    "cone": 2,
+    "path": 47,
+    "plane": 227,
+    "self-collision": 13,
+    "table clearance": 3
+   },
+   "C1->C4": {
+    "cone": 2,
+    "heading": 1,
+    "path": 36,
+    "plane": 196,
+    "self-collision": 10,
+    "table clearance": 2
+   },
+   "C2->C1": {
+    "cone": 1,
+    "path": 52,
+    "self-collision": 19,
+    "tool penetration": 104
+   },
+   "C2->C2": {
+    "cone": 2,
+    "path": 58,
+    "plane": 4,
+    "self-collision": 36,
+    "tool penetration": 78
+   },
+   "C2->C3": {
+    "cone": 1,
+    "path": 53,
+    "plane": 188,
+    "self-collision": 22,
+    "tool penetration": 2
+   },
+   "C2->C4": {
+    "cone": 1,
+    "heading": 29,
+    "path": 40,
+    "plane": 164,
+    "self-collision": 13
+   },
+   "C3->C1": {
+    "path": 50,
+    "self-collision": 16,
+    "tool penetration": 52
+   },
+   "C3->C2": {
+    "path": 54,
+    "self-collision": 17,
+    "tool penetration": 49
+   },
+   "C3->C3": {
+    "path": 56,
+    "plane": 9,
+    "self-collision": 40,
+    "table clearance": 1,
+    "tool penetration": 9
+   },
+   "C3->C4": {
+    "heading": 199,
+    "path": 36,
+    "self-collision": 10,
+    "tool penetration": 2
+   },
+   "C4->C1": {
+    "path": 48,
+    "self-collision": 6,
+    "tool penetration": 85
+   },
+   "C4->C2": {
+    "path": 52,
+    "self-collision": 8,
+    "tool penetration": 81
+   },
+   "C4->C3": {
+    "path": 59,
+    "plane": 11,
+    "self-collision": 43,
+    "tool penetration": 23
+   },
+   "C4->C4": {
+    "heading": 19,
+    "path": 34,
+    "plane": 4,
+    "self-collision": 21,
+    "tool penetration": 16
+   }
+  }
+ }
+}

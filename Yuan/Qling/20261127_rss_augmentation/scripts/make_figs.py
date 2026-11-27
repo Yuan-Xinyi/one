@@ -16,7 +16,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Circle, Wedge, Rectangle
 import figstyle
 
-BLUE, ORANGE, INK, INK2, GRID, REACH, FOOT = '#2a78d6', '#eb6834', '#1f1f1d', '#6b6b66', '#e3e3de', '#ecece7', '#9cc2ec'
+BLUE, ORANGE, INK, INK2, GRID, REACH, FOOT, TEAL = '#2a78d6', '#eb6834', '#1f1f1d', '#6b6b66', '#e3e3de', '#ecece7', '#9cc2ec', '#1b9e77'
 RAMP = LinearSegmentedColormap.from_list('ramp', ['#dce9f8', '#9cc2ec', '#5a98dd', '#2a78d6', '#174a8c']); LW = figstyle.LINE_PT
 
 
@@ -48,7 +48,7 @@ def overview():
     fig = new('half'); W, H = figstyle.size_in('half'); fr = (h / w) * W / H; ax = fig.add_axes([0.0, 1.0 - fr, 1.0, fr]); ax.imshow(im); ax.axis('off')
     def note(txt, xy_, xt, ha='left', col=INK):
         ax.annotate(txt, xy=xy_, xytext=xt, color=col, ha=ha, va='center', arrowprops=dict(arrowstyle='-', color=INK2, lw=LW, shrinkA=2, shrinkB=3))
-    note('demonstration (7 cm)', (742, 590), (770, 700)); note('scaled by 8', (876, 520), (960, 610), col=BLUE); note('looked-up start', (500, 330), (30, 120)); note('end of path', (850, 380), (960, 190), col=INK2)
+    note('demonstration (7 cm)', (742, 590), (770, 700)); note('request, 56 cm', (884, 505), (1255, 590), ha='right', col=BLUE); note('selected start', (500, 330), (30, 120)); note('end of path', (850, 380), (960, 190), col=INK2)
     lab = [(1, 'moved left', 'verified, %.1f ms' % (1e3 * float(z['t1']))), (2, 'rotated', 'verified, %.1f ms' % (1e3 * float(z['t2']))), (3, 'moved outward', 'none, %.1f ms' % (1e3 * float(z['t3'])))]
     for n, (k, t1, t2) in enumerate(lab):
         a = fig.add_axes([0.01 + 0.33 * n, 0.0, 0.32, 0.27]); top(a, (-0.64, 0.64, -0.14, 0.90)); a.add_patch(Wedge((0, 0), r1, 0, 360, width=r1 - r0, color=REACH, lw=0, zorder=0)); a.add_patch(Circle((0, 0), 0.055, color=INK, zorder=3))
@@ -103,11 +103,12 @@ def results():
     os.environ['AUG_SET'] = 'e1'
     from augment import e1_stats as ES
     importlib.reload(ES); rq, known, src, cl, grp, M, zz = ES.load(); keys = list(M); tr = np.load(os.path.join(RUNS, 'e1', 'trial.npz')); a = np.array([r.a for r in rq]); scales = sorted(set(a))
-    series = [('proposed', M[keys[1]][0], BLUE, 'D'), ('one sampled start', tr['valid'][:, 0].astype(bool), ORANGE, 's'), ('demonstrated posture', tr['src_valid'].astype(bool), INK2, 'o')]
+    mg = np.load(os.path.join(RUNS, 'mg_official', 'e1_judged.npz'))['valid3']; cp = np.load(os.path.join(RUNS, 'e1', 'cpgen_kp.npz'))['valid']          # official MimicGen (simulation) and CP-Gen (per-step optimisation) on the same requests
+    series = [('proposed', M[keys[1]][0], BLUE, 'D'), ('demonstrated posture', tr['src_valid'].astype(bool), INK2, 'o'), ('MimicGen', mg, TEAL, '^'), ('CP-Gen', cp, ORANGE, 's')]
     fig, (ax, bx) = figstyle.figure('half', nrows=2)
     for nm, v, col, mk in series:
         y = [100 * (v & known)[a == s].sum() / known[a == s].sum() for s in scales]; ax.plot(range(len(scales)), y, color=col, marker=mk, ms=7, mfc=col, mec='white', label=nm, zorder=3 if col == BLUE else 2, clip_on=False); print(nm, [round(t, 1) for t in y], int((v & known).sum()))
-    ax.set_xticks(range(len(scales))); ax.set_xticklabels(['%g' % s for s in scales]); ax.set_ylim(0, 104); ax.set_yticks([0, 50, 100]); ax.set_xlabel('scale'); ax.set_ylabel(r'completed (\%)'); ax.legend(loc='lower left', frameon=False, handlelength=1.2, borderaxespad=0.2, labelspacing=0.25)
+    ax.set_xticks(range(len(scales))); ax.set_xticklabels(['%g' % (100 * s * 0.07) for s in scales]); ax.set_ylim(0, 104); ax.set_yticks([0, 50, 100]); ax.set_xlabel('diameter of the path (cm)'); ax.set_ylabel(r'completed (\%)'); ax.legend(loc='lower left', frameon=False, handlelength=1.2, borderaxespad=0.2, labelspacing=0.2)
     e = json.load(open(os.path.join(RUNS, 'e1b', 'e4.json'))); kn = json.load(open(os.path.join(RUNS, 'e1b', 'stats_v3.json')))['known']
     for names, lab, col, mk in (([('try1', 1), ('try8', 8), ('try32', 32), ('try128', 128)], 'sequential trying', ORANGE, 's'), ([('full1', 1), ('k2', 2), ('k4', 4), ('full8', 8)], 'proposed', BLUE, 'D')):
         x = [1e3 * e[n]['t_sum'] / 3600 for n, _ in names]; y = [100 * e[n]['valid'] / kn for n, _ in names]; bx.plot(x, y, color=col, marker=mk, ms=7, mfc=col, mec='white', clip_on=False); print(lab, [(round(u, 2), round(v, 2)) for u, v in zip(x, y)])
@@ -117,7 +118,7 @@ def results():
     bx.set_xscale('log'); bx.set_xlim(2.6, 75); bx.set_xticks([3, 10, 30]); bx.set_xticklabels(['3', '10', '30']); bx.minorticks_off(); bx.set_ylim(86, 100.6); bx.set_yticks([90, 95, 100]); bx.set_xlabel('time per request (ms)'); bx.set_ylabel(r'completed (\%)')
     bx.text(3.0, 96.0, 'proposed', color=BLUE, va='center'); bx.text(15.5, 90.4, 'sequential trying', color=ORANGE, va='center')
     for x_, t in ((ax, '(a)'), (bx, '(b)')):
-        x_.grid(axis='y', color=GRID); x_.set_axisbelow(True); x_.text(0.985, 0.06, t, transform=x_.transAxes, ha='right', va='bottom', color=INK)
+        x_.grid(axis='y', color=GRID); x_.set_axisbelow(True); x_.text(0.985, 0.50 if t == '(a)' else 0.06, t, transform=x_.transAxes, ha='right', va='bottom', color=INK)
         for s in ('top', 'right'):
             x_.spines[s].set_visible(False)
     print('results', figstyle.save(fig, os.path.join(IMGS, 'results_half.png'))); plt.close(fig)

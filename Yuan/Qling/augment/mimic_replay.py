@@ -29,19 +29,21 @@ DS_APP = 0.002; DR_APP = math.radians(0.5)          # approach: one target every
 _A = [(math.cos(al), math.sin(al), a, d) for al, a, d in SC.MDH]; _W = {}
 
 
-def fkj(q):
-    """Tool point (3,), flange rotation (3,3) and the 6x7 Jacobian of (tool point, rotation) at q (modified DH table of the scene)."""
+def fkj(q, tip=None):
+    """Tool point (3,), flange rotation (3,3) and the 6x7 Jacobian of (tool point, rotation) at q (modified DH table of the scene).
+    tip: the tool point in the flange frame (default: the marker's tip)."""
+    tip = TIP if tip is None else tip
     Tc = np.eye(4); z = np.zeros((7, 3)); o = np.zeros((7, 3))
     for i, (ca, sa, a, d) in enumerate(_A):
         c, s = math.cos(q[i]), math.sin(q[i]); Tc = Tc @ np.array([[c, -s, 0.0, a], [s * ca, c * ca, -sa, -sa * d], [s * sa, c * sa, ca, ca * d], [0.0, 0.0, 0.0, 1.0]]); z[i] = Tc[:3, 2]; o[i] = Tc[:3, 3]
-    R = Tc[:3, :3]; p = Tc[:3, 3] + R @ TIP; J = np.zeros((6, 7)); J[:3] = np.cross(z, p - o).T; J[3:] = z.T
+    R = Tc[:3, :3]; p = Tc[:3, 3] + R @ tip; J = np.zeros((6, 7)); J[:3] = np.cross(z, p - o).T; J[3:] = z.T
     return p, R, J
 
 
-def track(q, pt, Rt, q0, kn_ds):
+def track(q, pt, Rt, q0, kn_ds, tip=None):
     """One target: the null-space posture step (once), then damped least-squares steps on the pose error; joints stop at their range."""
     for it in range(N_IT):
-        p, R, J = fkj(q); e = np.concatenate([pt - p, Rot.from_matrix(Rt @ R.T).as_rotvec()])
+        p, R, J = fkj(q, tip); e = np.concatenate([pt - p, Rot.from_matrix(Rt @ R.T).as_rotvec()])
         if it and np.linalg.norm(e[:3]) < EPS_P and np.linalg.norm(e[3:]) < EPS_R:
             break
         Jp = J.T @ np.linalg.inv(J @ J.T + LAM * np.eye(6)); dq = Jp @ e
@@ -57,16 +59,17 @@ def targets(req, src):
     k = np.clip(np.searchsorted(us, S / S[-1]), 0, len(us) - 1); Rz = np.eye(3); Rz[:2, :2] = req.R2; return S, P, Rz[None] @ Rs[k]
 
 
-def solve(req, src, version='osc', verifier=None, tol_pos=0.003):
+def solve(req, src, version='osc', verifier=None, tol_pos=0.003, tip=None):
+    """tip: tool point of another tool in the flange frame (the plate's reference corner in augment/e7.py); the request's own tool otherwise."""
     t0 = time.perf_counter(); kn = KN if version == 'osc' else 0.0; S, P, Rt = targets(req, src); q0 = np.asarray(src['Q'][0], float).copy(); q = q0.copy()
-    p0, R0, _ = fkj(q); ang = np.linalg.norm(Rot.from_matrix(Rt[0] @ R0.T).as_rotvec()); dist = float(np.linalg.norm(P[0] - p0)); n = int(max(1, math.ceil(dist / DS_APP), math.ceil(ang / DR_APP)))
+    p0, R0, _ = fkj(q, tip); ang = np.linalg.norm(Rot.from_matrix(Rt[0] @ R0.T).as_rotvec()); dist = float(np.linalg.norm(P[0] - p0)); n = int(max(1, math.ceil(dist / DS_APP), math.ceil(ang / DR_APP)))
     sl = Slerp([0.0, 1.0], Rot.from_matrix(np.stack([R0, Rt[0]])))
     for u in np.arange(1, n + 1) / n:          # approach: from the reset pose to the first target
-        q = track(q, p0 + u * (P[0] - p0), sl([u]).as_matrix()[0], q0, kn * dist / n)
+        q = track(q, p0 + u * (P[0] - p0), sl([u]).as_matrix()[0], q0, kn * dist / n, tip)
     Q = np.zeros((len(S), 7)); Q[0] = q; ds = np.diff(S)
     for k in range(1, len(S)):
-        q = track(q, P[k], Rt[k], q0, kn * ds[k - 1]); Q[k] = q
-    out = dict(t_gen=time.perf_counter() - t0, n=len(S), n_app=n, start_err=float(np.linalg.norm(fkj(Q[0])[0] - P[0])))
+        q = track(q, P[k], Rt[k], q0, kn * ds[k - 1], tip); Q[k] = q
+    out = dict(t_gen=time.perf_counter() - t0, n=len(S), n_app=n, start_err=float(np.linalg.norm(fkj(Q[0], tip)[0] - P[0])))
     v = (V.verify if verifier is None else verifier.verify)(req, S, Q, tol_pos=tol_pos); out.update(valid=v['status'] == 'valid', reason='' if v['status'] == 'valid' else str(v.get('reason', v['status'])), fail_s=float(v.get('fail_s', 0.0)), t_total=time.perf_counter() - t0, path=(S, Q))
     return out
 

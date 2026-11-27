@@ -1,5 +1,5 @@
 """Numbers of the extended abstract, pooled from the stored results of the formal runs (nothing is run here).
-    python -m paper_rss_aug.paper_numbers          # -> paper_rss_aug/numbers.json and a printed summary
+    python paper_numbers.py          # run from this folder -> numbers.json and a printed summary
 Per test batch (e1b, e1, e1c; 3600 requests each, cone 15 deg): known feasible, valid outputs and times of sequential trying and of
 the table pipeline (first start; up to eight starts), requests returned without a trial; per (scale, centre) cell the number of the
 24 patterns that are known feasible (the 'place, not pattern' statistic); the same per cell for the valid outputs.
@@ -7,7 +7,8 @@ the table pipeline (first start; up to eight starts), requests returned without 
 import importlib, json, os
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__)); SETS = ('e1', 'e1b', 'e1c')
+import sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.abspath(os.path.join(HERE, '..', '..'))); SETS = ('e1', 'e1b', 'e1c')
 
 
 def load(name):

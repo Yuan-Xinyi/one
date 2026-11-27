@@ -1,13 +1,15 @@
 """Data of the illustrative figures of the extended abstract (Fig. 1 examples, Fig. 2 method): one development source (S-curve)
 and a few requests answered by the formal pipeline (third version: radial table, configuration families), plus the table data drawn
 in the method figure.  Illustration only, no statistics.
-    python -m paper_rss_aug.figdata          # -> paper_rss_aug/figs/fig_data.npz
+    python figdata.py          # run from this folder -> ../imgs/fig_data.npz
 """
 import os
 import numpy as np
+import sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.abspath(os.path.join(HERE, '..', '..')))
 from augment import task as T, scene as SC, fast as F, fastver as FV, fastpipe as FP, planepipe as PP, radial as RD, sheets as SH, verify as V
 
-HERE = os.path.dirname(os.path.abspath(__file__)); L = SC.L_REACH; CONE = 15.0
+L = SC.L_REACH; CONE = 15.0
 REQS = [('source', 1, (0.55, 0.0), 0), ('x8 left', 8, (0.55, 0.20), 0), ('x8 rotated', 8, (0.55, 0.0), 90), ('x8 outward', 8, (0.85, 0.0), 0), ('x4', 4, (0.55, 0.20), 0), ('x2 far', 2, (0.40, -0.40), 90)]
 
 
@@ -33,7 +35,7 @@ def main():
             arms.append(arm_xy(sh.Q[fam, i * sh.ny + j].astype(float))); used.append((x, y))
     out['fam_arms'] = np.stack(arms); out['fam_pts'] = np.array(used); print('family', fam, 'arms at', used)
     out['names'] = np.array(names); out['has'] = rd.has; out['HR'] = RD.HR; out['HS'] = SH.HS; out['x0'] = sh.x0; out['y0'] = sh.y0; out['reached'] = sh.reached; out['margin'] = sh.M.reshape(sh.reached.shape); out['cls'] = sh.cls
-    out['area'] = np.array(SC.AREA); out['n_fam'] = len(sh.cls); np.savez_compressed(os.path.join(HERE, 'figs', 'fig_data.npz'), **out)
+    out['area'] = np.array(SC.AREA); out['n_fam'] = len(sh.cls); np.savez_compressed(os.path.join(HERE, '..', 'imgs', 'fig_data.npz'), **out)
 
 
 if __name__ == '__main__':

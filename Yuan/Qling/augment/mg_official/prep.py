@@ -46,9 +46,29 @@ def sources(reqs):
     return out
 
 
+def e7_records(dev=False):
+    """(request, source) of the constraint-change experiment (augment/e7.py), ordered by source level then transform; the request's
+    own level plays no role here (the path and the demonstration decide the execution).  dev: the 32 sources at their own pose."""
+    from .. import e7 as E7, e2 as E2
+    src = E7.load_sources()
+    if dev:
+        return [(E7.src_request(f, i, lv), src[(f, i, lv)]) for lv in E7.LEVELS for f, i in E7.SOURCES]
+    return [(r, src[(r.family, r.inst, lv)]) for lv in E7.LEVELS for r in E2.requests(lv)]
+
+
+def write_e7(name, dev=False):
+    rec = e7_records(dev); pos, rot, obj, q0, off = [], [], [], [], [0]
+    for r, s in rec:
+        p, R, o, q = one(r, s); pos.append(p); rot.append(R); obj.append(o); q0.append(q); off.append(off[-1] + len(p))
+    so = np.eye(4); so[:2, 3] = T.SRC_CENTRE; so[2, 3] = SC.PLANE_Z
+    np.savez_compressed(f'{OUT}/{name}_in.npz', off=np.array(off), pos=np.concatenate(pos), rot=np.concatenate(rot), obj=np.array(obj), q0=np.array(q0), src_obj=so); print(f'{name}: {len(rec)} requests, {off[-1]} control steps of drawing', flush=True)
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'dev':
         rq = dev_requests(); write(rq, sources(rq), 'dev')
+    elif sys.argv[1] in ('e7', 'e7dev'):
+        write_e7(sys.argv[1], dev=sys.argv[1] == 'e7dev')
     else:
         from .. import e1_stats as ES
         rq = ES.reqs(); write(rq, sources(rq), ES.SET)

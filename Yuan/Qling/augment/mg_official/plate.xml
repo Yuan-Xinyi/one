@@ -1,0 +1,24 @@
+<mujoco model="plate_tool">
+    <!-- The plate of augment/plate.py (100 x 50 mm face, 0.12 m from the flange) as a robosuite tool without actuation.  Body frame =
+         flange frame of the kinematic model (see marker.xml); the control site is the reference corner r0 of the face, with the
+         flange orientation.  No collision geometry (the tool may touch the table; the common verifier judges penetration). -->
+    <worldbody>
+        <body name="plate_tool" pos="0 0 0.027" quat="0 0 0 1">
+            <site name="ft_frame" pos="0 0 0" size="0.005 0.005 0.005" rgba="1 0 0 0" type="sphere" group="1"/>
+            <inertial pos="0 0 0.07" mass="0.15" diaginertia="2.5e-4 3.0e-4 1.5e-4"/>
+            <geom name="plate_stem_vis" type="cylinder" fromto="0 0 0 0 0 0.11" size="0.012" contype="0" conaffinity="0" group="1" rgba="0.1 0.1 0.1 1"/>
+            <geom name="plate_face_vis" type="box" pos="0 0 0.115" size="0.05 0.025 0.005" contype="0" conaffinity="0" group="1" rgba="0.25 0.25 0.25 1"/>
+            <body name="eef" pos="0.05 0.025 0.12" quat="1 0 0 0">
+                <site name="grip_site" pos="0 0 0" size="0.004 0.004 0.004" rgba="1 0 0 0.5" type="sphere" group="1"/>
+                <site name="ee_x" pos="0.1 0 0" size="0.005 .1" quat="0.707105 0 0.707108 0" rgba="1 0 0 0" type="cylinder" group="1"/>
+                <site name="ee_y" pos="0 0.1 0" size="0.005 .1" quat="0.707105 0.707108 0 0" rgba="0 1 0 0" type="cylinder" group="1"/>
+                <site name="ee_z" pos="0 0 0.1" size="0.005 .1" quat="1 0 0 0" rgba="0 0 1 0" type="cylinder" group="1"/>
+                <site name="grip_site_cylinder" pos="0 0 0" size="0.005 10" rgba="0 1 0 0" type="cylinder" group="1"/>
+            </body>
+        </body>
+    </worldbody>
+    <sensor>
+        <force name="force_ee" site="ft_frame"/>
+        <torque name="torque_ee" site="ft_frame"/>
+    </sensor>
+</mujoco>

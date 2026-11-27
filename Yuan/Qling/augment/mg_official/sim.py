@@ -28,6 +28,7 @@ from mimicgen.env_interfaces.robosuite import RobosuiteInterface
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ASSETS = os.environ.get('MG_XARM7', '/home/lqin/ext/mimicgen_official/xarm7_assets')
 LO = (-np.pi, -2.18, -np.pi, -0.11, -np.pi, -1.75, -np.pi); UP = (np.pi, 2.18, np.pi, np.pi, np.pi, np.pi, np.pi)          # augment/scene.py
+TOOL = os.environ.get('MG_TOOL', 'marker')          # marker | plate
 CFG = dict(friction=os.environ.get('MG_FRICTION', 'file'), n_interp=int(os.environ.get('MG_INTERP', '5')), n_fixed=int(os.environ.get('MG_FIXED', '0')), n_hold=int(os.environ.get('MG_HOLD', '20')),
            noise=float(os.environ.get('MG_NOISE', '0.0')), init_noise=os.environ.get('MG_INIT_NOISE', 'default'))
 
@@ -77,7 +78,7 @@ class XArm7Aug(ManipulatorModel):
 
 class MarkerTool(GripperModel):
     def __init__(self, idn=0):
-        super().__init__(os.path.join(HERE, 'marker.xml'), idn=idn)
+        super().__init__(os.path.join(HERE, TOOL + '.xml'), idn=idn)
 
     def format_action(self, action):
         return action

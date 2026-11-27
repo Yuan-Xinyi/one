@@ -1,0 +1,130 @@
+{
+ "s_curve0/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve1/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral0/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral1/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect0/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect1/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops0/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops1/C1": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve0/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve1/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral0/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral1/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect0/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect1/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops0/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops1/C2": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve0/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve1/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral0/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral1/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect0/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect1/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops0/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops1/C3": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve0/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "s_curve1/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral0/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "spiral1/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect0/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "round_rect1/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops0/C4": {
+  "valid": true,
+  "attempts": 1
+ },
+ "loops1/C4": {
+  "valid": true,
+  "attempts": 1
+ }
+}

@@ -177,7 +177,7 @@ def _eval(a):
     import torch
     from . import fast as F, fastver as FV
     fam, inst, g, size, seed = a; torch.set_num_threads(1); d = f'{OUT}/{fam}{inst}'; z = np.load(f'{d}/data.npz'); ck = torch.load(f'{d}/pol_{g}_{size}_s{seed}.pt'); step = mlp(25, 7); step.load_state_dict(ck['step']); start = mlp(3, 7); start.load_state_dict(ck['start'])
-    f = F.Fast(); fv = FV.FastVer(); res = {}
+    f = F.Fast(); fv = FV.FastVer(); res = {}; nt = 1 if g == 'src' else size; ttr, tlen = z[f'{g}_tr'][:nt], z[f'{g}_len'][:nt]; tq0 = z[f'{g}_Q'][np.concatenate([[0], np.cumsum(tlen)[:-1]])]; nrm = lambda x: np.stack([x[:, 0] / 8.0, x[:, 1] / L, x[:, 2] / L], 1)
     for k in TESTS:
         trs = z[f'test_{k}_tr']; n = len(trs)
         if n == 0:
@@ -185,10 +185,13 @@ def _eval(a):
         # protocol B: the policy gives the start, projected onto the first path point by the generators' projection
         with torch.no_grad():
             qs = MID + HALF * start(torch.as_tensor(np.stack([trs[:, 0] / 8.0, trs[:, 1] / L, trs[:, 2] / L], 1).astype(np.float32))).numpy().astype(float)
-        qb = np.zeros((n, 7)); okb = np.zeros(n, bool)
+        # protocol C: the start of the training trajectory whose transform is nearest (a start model that keeps several postures apart), projected likewise
+        qn = tq0[np.argmin(((nrm(trs)[:, None] - nrm(ttr)[None]) ** 2).sum(-1), 1)]; qb = np.zeros((n, 7)); okb = np.zeros(n, bool); qc = np.zeros((n, 7)); okc = np.zeros(n, bool)
         for i, tr in enumerate(trs):
-            r = req(fam, inst, tr, 'x', 0); p0 = r.at(np.array([0.0]))[0][0]; qq = np.clip(qs[i], LO + 1e-3, UP - 1e-3); q1, ok = f.project(qq[None], p0, f.pack(qq)['z'][None], CONE, max_iters=50); qb[i] = q1[0] if ok[0] else qq; okb[i] = bool(ok[0])
-        for proto, q0, legal in (('A', z[f'test_{k}_q0'], np.ones(n, bool)), ('B', qb, okb)):
+            r = req(fam, inst, tr, 'x', 0); p0 = r.at(np.array([0.0]))[0][0]
+            for src_q, dst, flag in ((qs[i], qb, okb), (qn[i], qc, okc)):
+                qq = np.clip(src_q, LO + 1e-3, UP - 1e-3); q1, ok = f.project(qq[None], p0, f.pack(qq)['z'][None], CONE, max_iters=50); dst[i] = q1[0] if ok[0] else qq; flag[i] = bool(ok[0])
+        for proto, q0, legal in (('A', z[f'test_{k}_q0'], np.ones(n, bool)), ('B', qb, okb), ('C', qc, okc)):
             out = rollout(step, fam, inst, trs, q0); ok = np.zeros((n, len(TOLS)), bool); err = np.zeros(n)
             for i, (r, s, Q) in enumerate(out):
                 tip, _ = tip_axis(Q); err[i] = float(np.linalg.norm(tip - r.at(s)[0], axis=1).max())
@@ -214,15 +217,15 @@ def table():
     for f in sorted(glob.glob(f'{OUT}/*/eval.json')):
         R = json.load(open(f)); src = os.path.basename(os.path.dirname(f)); info = json.load(open(os.path.dirname(f) + '/data.json'))
         lines += [f'## {src}', '', 'data: ' + json.dumps({k: info[k] for k in info if k not in ('source', 'split', 'wall')}), '']
-        for proto in ('B', 'A'):
+        for proto in ('A', 'C', 'B'):
             for j, tol in enumerate(TOLS):
-                lines += [f'protocol {proto}, position tolerance {1e3 * tol:g} mm: completed requests, sum over three seeds (of 3 x n)', '', '| data | size | ' + ' | '.join(f'{k} (n={R[next(iter(R))][f"{k}_{proto}"]["n"] if f"{k}_{proto}" in R[next(iter(R))] else 0})' for k in TESTS) + ' | start legal (B) |', '|---|---|' + '---|' * (len(TESTS) + 1)]
+                lines += [f'protocol {proto}, position tolerance {1e3 * tol:g} mm: completed requests, sum over three seeds (of 3 x n)', '', '| data | size | ' + ' | '.join(f'{k} (n={R[next(iter(R))][f"{k}_{proto}"]["n"] if f"{k}_{proto}" in R[next(iter(R))] else 0})' for k in TESTS) + ' | start legal |', '|---|---|' + '---|' * (len(TESTS) + 1)]
                 for g in GROUPS:
                     for size in ((SIZES[-1],) if g == 'src' else SIZES):
                         row = []; leg = []
                         for k in TESTS:
                             v = [R[f'{g}_{size}_s{s}'].get(f'{k}_{proto}') for s in SEEDS]; row.append('-' if v[0] is None else f"{sum(x['ok'][j] for x in v)} / {sum(x['n'] for x in v)}"); leg.append(0 if v[0] is None else sum(x['start_legal'] for x in v))
-                        lines.append(f"| {NM[g]} | {1 if g == 'src' else size} | " + ' | '.join(row) + f" | {sum(leg) if proto == 'B' else ''} |")
+                        lines.append(f"| {NM[g]} | {1 if g == 'src' else size} | " + ' | '.join(row) + f" | {sum(leg) if proto != 'A' else ''} |")
                 lines.append('')
     open(f'{OUT}/tables.md', 'w').write('\n'.join(lines)); print('\n'.join(lines))
 

@@ -1,0 +1,82 @@
+{
+ "index": 316,
+ "pattern": [
+  "loops",
+  1
+ ],
+ "diameter_cm": 46.1,
+ "psi": -80.40246518522613,
+ "length": 1.0329794687204048,
+ "demo_level": "C1",
+ "req_level": "C3",
+ "heading": 9.597534814773866,
+ "mg": {
+  "raw": [
+   true,
+   false,
+   false,
+   false
+  ],
+  "reason": [
+   "ok",
+   "plane",
+   "plane",
+   "plane"
+  ],
+  "fail_frac": [
+   1.0,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "cp": {
+  "raw": [
+   true,
+   false,
+   false,
+   false
+  ],
+  "reason": [
+   "ok",
+   "plane",
+   "plane",
+   "plane"
+  ],
+  "fail_frac": [
+   1.0,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "tabC1": {
+  "valid": true
+ },
+ "tabC2": {
+  "valid": true
+ },
+ "tabC3": {
+  "valid": true
+ },
+ "tabC4": {
+  "valid": true
+ },
+ "known": {
+  "C1": 295,
+  "C2": 297,
+  "C3": 292,
+  "C4": 247
+ },
+ "rate": {
+  "mg": 0.0,
+  "cp": 0.0
+ },
+ "rate_tab": {
+  "C1": 97.62711864406779,
+  "C2": 96.96969696969697,
+  "C3": 92.8082191780822,
+  "C4": 91.09311740890688
+ },
+ "tight_max": 16.161616161616163
+}

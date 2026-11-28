@@ -1,0 +1,82 @@
+{
+ "s14": {
+  "index": 1862,
+  "diameter_cm": 14.0,
+  "length": 0.3954525250848152,
+  "known": 600,
+  "rate": {
+   "mg": 68.66666666666667,
+   "cp": 75.0,
+   "src": 77.5,
+   "tab": 100.0
+  },
+  "src_term": "complete",
+  "mg": {
+   "valid": true,
+   "reason": "ok",
+   "fail_frac": 1.0,
+   "pair": []
+  },
+  "cp": {
+   "valid": true,
+   "reason": "ok",
+   "fail_frac": 1.0,
+   "pair": []
+  },
+  "src": {
+   "valid": true,
+   "reason": "ok",
+   "fail_frac": 1.0,
+   "pair": []
+  },
+  "tab": {
+   "valid": true,
+   "reason": "ok",
+   "fail_frac": 1.0,
+   "pair": []
+  }
+ },
+ "s42": {
+  "index": 1912,
+  "diameter_cm": 42.0,
+  "length": 1.1863575752544455,
+  "known": 385,
+  "rate": {
+   "mg": 18.441558441558442,
+   "cp": 24.155844155844157,
+   "src": 49.35064935064935,
+   "tab": 97.14285714285714
+  },
+  "src_term": "cone",
+  "mg": {
+   "valid": false,
+   "reason": "self-collision",
+   "fail_frac": 0.584597555836494,
+   "pair": [
+    2,
+    5
+   ]
+  },
+  "cp": {
+   "valid": false,
+   "reason": "self-collision",
+   "fail_frac": 0.5856481481481629,
+   "pair": [
+    2,
+    5
+   ]
+  },
+  "src": {
+   "valid": false,
+   "reason": "incomplete",
+   "fail_frac": 0.6257891414141572,
+   "pair": []
+  },
+  "tab": {
+   "valid": true,
+   "reason": "ok",
+   "fail_frac": 1.0,
+   "pair": []
+  }
+ }
+}

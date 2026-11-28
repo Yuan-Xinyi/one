@@ -82,11 +82,12 @@ class Conf:
         return self.kp
 
 
-def _cpgen(job):
+def cpgen_path(i, s):
+    """CP-Gen's official per-step optimisation for transform i from the demonstration at level s: (S, Q, time), or (None, error, time)."""
     from . import cpgen_kp as CK, verify as V
-    i, s = job; _init(); r = _W['rq'][LEVELS[s]][i]; src = _W['src'].get((r.family, r.inst, LEVELS[s]))
+    _init(); r = _W['rq'][LEVELS[s]][i]; src = _W['src'].get((r.family, r.inst, LEVELS[s]))
     if src is None:
-        return [(False, 'no source', 0.0, False)] * 4, 0.0
+        return None, 'no source', 0.0
     fn = CK.official('kp'); np.random.seed(zlib.crc32(f'{r.id}-{s}'.encode()) % (2 ** 32)); t0 = time.perf_counter(); S = r.sample(); P = r.at(S)[0]; Tf = V.fk(np.asarray(src['Q'], float))[:, -1]; us = np.asarray(src['S'], float) / src['S'][-1]
     k = np.clip(np.searchsorted(us, S / S[-1]), 0, len(us) - 1); Rz = np.eye(3); Rz[:2, :2] = r.R2; Rt = Rz[None] @ Tf[k][:, :3, :3]; tg = P[:, None, :] + np.einsum('nij,kj->nki', Rt, PTS - PTS[0])          # the three corners: r0 on the path, the others from the source's orientation
     cf = Conf(); kw = dict(verbose=False, constraint_gripper_symmetry=False, qmin=CK.LO, qmax=CK.UP); q = np.asarray(src['Q'][0], float).copy(); Q = np.zeros((len(S), 7))
@@ -96,8 +97,13 @@ def _cpgen(job):
         for j in range(len(S)):
             q = fn(cf, tg[j], q, max_iter=CK.MAX_ITER, global_opt=False, **kw); Q[j] = q
     except Exception as e:
-        return [(False, 'optimiser: ' + type(e).__name__, 0.0, False)] * 4, time.perf_counter() - t0
-    return _judge(i, S, Q), time.perf_counter() - t0
+        return None, 'optimiser: ' + type(e).__name__, time.perf_counter() - t0
+    return S, Q, time.perf_counter() - t0
+
+
+def _cpgen(job):
+    i, s = job; S, Q, t = cpgen_path(i, s)
+    return ([(False, Q, 0.0, False)] * 4, t) if S is None else (_judge(i, S, Q), t)
 
 
 def run(name, proc=8):
